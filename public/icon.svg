@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="110" fill="#0b6b3a"/>
+  <rect x="56" y="150" width="400" height="270" rx="28" fill="#fffdf6"/>
+  <path d="M116 210h280l-24 150H140z" fill="#c9a227"/>
+  <path d="M176 210c0-52 36-84 80-84s80 32 80 84" fill="none" stroke="#0b6b3a" stroke-width="26"/>
+  <circle cx="186" cy="452" r="26" fill="#0b6b3a"/>
+  <circle cx="336" cy="452" r="26" fill="#0b6b3a"/>
+  <path d="M330 56c28 22 34 52 24 84-30-6-52-28-56-54-2-14 10-26 32-30z" fill="#7ed491"/>
+  <text x="256" y="382" text-anchor="middle" font-size="42" font-family="Tahoma,Arial" fill="#0b6b3a" font-weight="bold">جنة</text>
+</svg>

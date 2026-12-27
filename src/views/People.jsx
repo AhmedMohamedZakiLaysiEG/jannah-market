@@ -1,0 +1,207 @@
+import { useState } from 'react';
+import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
+import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
+
+export default function People({ db, mutate, notify }) {
+  const [tab, setTab] = useState('customers');
+  const [q, setQ] = useState('');
+  const [custForm, setCustForm] = useState(null);
+  const [supForm, setSupForm] = useState(null);
+  const [statement, setStatement] = useState(null); // {kind:'customer'|'supplier', party}
+  const [payFor, setPayFor] = useState(null);
+  const [payAmt, setPayAmt] = useState('');
+
+  const f = (list) => list.filter((x) => !q || x.name.includes(q) || (x.phone || '').includes(q));
+
+  const payParty = () => {
+    const amt = parseFloat(payAmt);
+    if (!amt || amt <= 0) return notify('أدخل مبلغاً صحيحاً', 'err');
+    if (payFor.kind === 'customer') {
+      mutate((d) => {
+        const c = d.customers.find((x) => x.id === payFor.party.id); if (!c) return;
+        c.balance = Math.max(0, Math.round(((c.balance || 0) - amt) * 100) / 100);
+        d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'customer', partyId: c.id, amount: amt, method: 'نقدي بالخزنة', notes: 'سداد آجل' });
+      });
+      notify('تم تسجيل دفعة العميل ✅ راحت الخزنة');
+    } else {
+      mutate((d) => {
+        const sup = d.suppliers.find((x) => x.id === payFor.party.id); if (!sup) return;
+        let left = amt;
+        const pos = d.purchases.filter((p) => p.supplierId === sup.id && p.status === 'مستلم' && p.paid < p.total).sort((a, b) => a.date.localeCompare(b.date));
+        for (const po of pos) { const due = po.total - po.paid; const part = Math.min(due, left); po.paid = Math.round((po.paid + part) * 100) / 100; left = Math.round((left - part) * 100) / 100; if (left <= 0) break; }
+        sup.balance = Math.max(0, Math.round(((sup.balance || 0) - amt) * 100) / 100);
+        d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'supplier', partyId: sup.id, amount: amt, method: 'من الخزنة', notes: 'سداد مورد' });
+      });
+      notify('تم سداد المورد من الخزنة ✅');
+    }
+    setPayFor(null); setPayAmt('');
+  };
+
+  const saveCustomer = () => {
+    if (!custForm.name.trim()) return notify('اكتب اسم العميل', 'err');
+    const payload = { ...custForm, creditLimit: parseFloat(custForm.creditLimit) || 0, balance: parseFloat(custForm.balance) || 0, points: parseFloat(custForm.points) || 0 };
+    if (custForm.id) mutate((d) => { const c = d.customers.find((x) => x.id === custForm.id); if (c) Object.assign(c, payload); });
+    else mutate((d) => d.customers.push({ ...payload, id: uid('cus'), lifetime: 0, lastPurchase: '' }));
+    notify('تم حفظ العميل ✅'); setCustForm(null);
+  };
+
+  const saveSupplier = () => {
+    if (!supForm.name.trim()) return notify('اكتب اسم المورد', 'err');
+    const payload = { ...supForm, balance: parseFloat(supForm.balance) || 0 };
+    if (supForm.id) mutate((d) => { const s2 = d.suppliers.find((x) => x.id === supForm.id); if (s2) Object.assign(s2, payload); });
+    else mutate((d) => d.suppliers.push({ ...payload, id: uid('sup'), active: true }));
+    notify('تم حفظ المورد ✅'); setSupForm(null);
+  };
+
+  const partySales = (party, kind) => kind === 'customer'
+    ? db.sales.filter((s) => s.customerId === party.id).sort((a, b) => b.date.localeCompare(a.date))
+    : db.purchases.filter((p) => p.supplierId === party.id).sort((a, b) => b.date.localeCompare(a.date));
+  const partyPays = (party, kind) => db.cashPayments.filter((p) => p.partyType === kind && p.partyId === party.id).sort((a, b) => b.date.localeCompare(a.date));
+
+  return (
+    <div>
+      <div className="tabs">
+        <button className={tab === 'customers' ? 'on' : ''} onClick={() => setTab('customers')}>👥 العملاء ({db.customers.length})</button>
+        <button className={tab === 'suppliers' ? 'on' : ''} onClick={() => setTab('suppliers')}>🚚 الموردون ({db.suppliers.length})</button>
+      </div>
+      <div className="search" style={{ marginBottom: 14, maxWidth: 420 }}><span className="sic">🔍</span><input placeholder="بحث بالاسم أو الموبايل..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+
+      {tab === 'customers' ? (
+        <div className="card">
+          <div className="spread" style={{ marginBottom: 12 }}>
+            <h3 style={{ margin: 0 }}>العملاء — آجل ونقاط ولاء وكشف حساب</h3>
+            <button className="btn sm" onClick={() => setCustForm({ name: '', phone: '', address: '', creditLimit: 0, balance: 0, points: 0, active: true, notes: '' })}>➕ عميل جديد</button>
+          </div>
+          <div className="tbl-wrap"><table>
+            <thead><tr><th>العميل</th><th>الموبايل</th><th>الرصيد الآجل (عليه)</th><th>حد الائتمان</th><th>النقاط ⭐</th><th>إجمالي مشترياته</th><th>آخر شراء</th><th>إجراءات</th></tr></thead>
+            <tbody>
+              {f(db.customers).map((c) => (
+                <tr key={c.id} style={c.active === false ? { opacity: .55 } : undefined}>
+                  <td><b>{c.name}</b>{c.notes && <><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{c.notes}</span></>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{c.address}</span></td>
+                  <td dir="ltr" style={{ textAlign: 'right' }}>{c.phone || '—'}</td>
+                  <td>{c.balance > 0 ? <span className="badge red">{money(c.balance)}</span> : <span className="badge ok">خالص ✓</span>}</td>
+                  <td>{c.creditLimit > 0 ? money(c.creditLimit) : 'بدون حد'}</td>
+                  <td><span className="badge gold">⭐ {num(c.points, 0)}</span></td>
+                  <td>{money(c.lifetime || 0)}</td>
+                  <td>{c.lastPurchase ? fmtDate(c.lastPurchase) : '—'}</td>
+                  <td>
+                    <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+                      <button className="btn ghost sm" onClick={() => setStatement({ kind: 'customer', party: c })}>📑 كشف حساب</button>
+                      {c.balance > 0 && <button className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
+                      <button className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
+                      <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {f(db.customers).length === 0 && <tr><td colSpan={8}><Empty icon="👥" text="لا عملاء بعد — أضف أول عميل" /></td></tr>}
+            </tbody>
+          </table></div>
+        </div>
+      ) : (
+        <div className="card">
+          <div className="spread" style={{ marginBottom: 12 }}>
+            <h3 style={{ margin: 0 }}>الموردون — مستحقات وكشف حساب</h3>
+            <button className="btn sm" onClick={() => setSupForm({ name: '', company: '', phone: '', email: '', address: '', balance: 0, active: true })}>➕ مورد جديد</button>
+          </div>
+          <div className="tbl-wrap"><table>
+            <thead><tr><th>المورد</th><th>الاتصال</th><th>إجمالي مشترياتنا منه</th><th>المستحق له (علينا)</th><th>إجراءات</th></tr></thead>
+            <tbody>
+              {f(db.suppliers).map((sp) => {
+                const totalBuy = db.purchases.filter((p) => p.supplierId === sp.id).reduce((a, p) => a + p.total, 0);
+                return (
+                  <tr key={sp.id} style={sp.active === false ? { opacity: .55 } : undefined}>
+                    <td><b>{sp.name}</b><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{sp.company}</span></td>
+                    <td><span dir="ltr">{sp.phone}</span><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{sp.address}</span></td>
+                    <td>{money(totalBuy)}</td>
+                    <td>{sp.balance > 0 ? <span className="badge warn">{money(sp.balance)}</span> : <span className="badge ok">خالص ✓</span>}</td>
+                    <td>
+                      <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+                        <button className="btn ghost sm" onClick={() => setStatement({ kind: 'supplier', party: sp })}>📑 كشف حساب</button>
+                        {sp.balance > 0 && <button className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
+                        <button className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
+                        <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {f(db.suppliers).length === 0 && <tr><td colSpan={5}><Empty icon="🚚" text="لا موردين بعد" /></td></tr>}
+            </tbody>
+          </table></div>
+        </div>
+      )}
+
+      {custForm && (
+        <Modal title={custForm.id ? 'تعديل عميل' : '➕ عميل جديد'} onClose={() => setCustForm(null)}>
+          <div className="form-grid">
+            <Field label="الاسم *"><input className="input" value={custForm.name} onChange={(e) => setCustForm({ ...custForm, name: e.target.value })} /></Field>
+            <Field label="الموبايل"><input className="input" value={custForm.phone} onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })} /></Field>
+            <Field label="العنوان"><input className="input" value={custForm.address} onChange={(e) => setCustForm({ ...custForm, address: e.target.value })} /></Field>
+            <Field label="رصيد آجل مستحق عليه (ج.م)"><input className="input" type="number" value={custForm.balance} onChange={(e) => setCustForm({ ...custForm, balance: e.target.value })} /></Field>
+            <Field label="حد الائتمان الأقصى (0 = بدون حد)"><input className="input" type="number" value={custForm.creditLimit} onChange={(e) => setCustForm({ ...custForm, creditLimit: e.target.value })} /></Field>
+            <Field label="نقاط الولاء الحالية"><input className="input" type="number" value={custForm.points} onChange={(e) => setCustForm({ ...custForm, points: e.target.value })} /></Field>
+            <Field label="الحالة"><select className="select" value={custForm.active === false ? '0' : '1'} onChange={(e) => setCustForm({ ...custForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
+            <Field label="ملاحظات"><input className="input" value={custForm.notes || ''} onChange={(e) => setCustForm({ ...custForm, notes: e.target.value })} /></Field>
+          </div>
+          <button className="btn block" onClick={saveCustomer}>💾 حفظ العميل</button>
+        </Modal>
+      )}
+
+      {supForm && (
+        <Modal title={supForm.id ? 'تعديل مورد' : '➕ مورد جديد'} onClose={() => setSupForm(null)}>
+          <div className="form-grid">
+            <Field label="الاسم التجاري *"><input className="input" value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} /></Field>
+            <Field label="الشركة"><input className="input" value={supForm.company} onChange={(e) => setSupForm({ ...supForm, company: e.target.value })} /></Field>
+            <Field label="الموبايل"><input className="input" value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} /></Field>
+            <Field label="الإيميل"><input className="input" value={supForm.email} onChange={(e) => setSupForm({ ...supForm, email: e.target.value })} /></Field>
+            <Field label="العنوان"><input className="input" value={supForm.address} onChange={(e) => setSupForm({ ...supForm, address: e.target.value })} /></Field>
+            <Field label="المستحق له حالياً (علينا)"><input className="input" type="number" value={supForm.balance} onChange={(e) => setSupForm({ ...supForm, balance: e.target.value })} /></Field>
+            <Field label="الحالة"><select className="select" value={supForm.active === false ? '0' : '1'} onChange={(e) => setSupForm({ ...supForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
+          </div>
+          <button className="btn block" onClick={saveSupplier}>💾 حفظ المورد</button>
+        </Modal>
+      )}
+
+      {payFor && (
+        <Modal title={payFor.kind === 'customer' ? `💰 دفعة من ${payFor.party.name}` : `💸 سداد ${payFor.party.name}`} sub={payFor.kind === 'customer' ? `الرصيد المستحق عليه: ${money(payFor.party.balance)} — ستُضاف للخزنة` : `المستحق له: ${money(payFor.party.balance)} — ستُخصم من الخزنة`} onClose={() => setPayFor(null)}>
+          <Field label="المبلغ (ج.م)"><input className="input" type="number" value={payAmt} onChange={(e) => setPayAmt(e.target.value)} autoFocus /></Field>
+          <button className="btn block" onClick={payParty}>✅ تأكيد العملية</button>
+        </Modal>
+      )}
+
+      {statement && (
+        <Modal title={`📑 كشف حساب — ${statement.party.name}`} sub={statement.kind === 'customer' ? `الرصيد الحالي المستحق عليه: ${money(statement.party.balance)}` : `المستحق له حالياً: ${money(statement.party.balance)}`} onClose={() => setStatement(null)} wide>
+          <h3 style={{ fontSize: 15 }}>العمليات</h3>
+          <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>التاريخ</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الطريقة / الحالة</th></tr></thead>
+              <tbody>
+                {partySales(statement.party, statement.kind).map((x) => (
+                  <tr key={x.id}>
+                    <td>{fmtDateTime(x.date)}</td>
+                    <td>{statement.kind === 'customer' ? `فاتورة بيع ${x.invoiceNo} (${x.items.length} صنف)` : `أمر شراء ${x.poNo} (${x.items.length} صنف)`}</td>
+                    <td>{statement.kind === 'customer' ? (x.payment === 'آجل' ? money(x.total) : '—') : money(x.total)}</td>
+                    <td>{statement.kind === 'customer' ? (x.payment !== 'آجل' ? money(x.total) : '—') : money(x.paid || 0)}</td>
+                    <td>{statement.kind === 'customer' ? x.payment : x.status}</td>
+                  </tr>
+                ))}
+                {partyPays(statement.party, statement.kind).map((x) => (
+                  <tr key={x.id} style={{ background: '#f0faf3' }}>
+                    <td>{fmtDateTime(x.date)}</td><td>{x.notes || 'دفعة'}</td>
+                    <td>{statement.kind === 'supplier' ? money(x.amount) : '—'}</td>
+                    <td>{statement.kind === 'customer' ? money(x.amount) : '—'}</td>
+                    <td>{x.method}</td>
+                  </tr>
+                ))}
+                {partySales(statement.party, statement.kind).length === 0 && partyPays(statement.party, statement.kind).length === 0 && <tr><td colSpan={5}><Empty text="لا عمليات مسجلة بعد" /></td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <div className="alertbox ok" style={{ marginTop: 12 }}>الرصيد الحالي: <b>{money(statement.party.balance || 0)}</b> {statement.kind === 'customer' ? 'مستحق على العميل' : 'مستحق للمورد'}</div>
+          <button className="btn ghost block" onClick={() => setStatement(null)}>إغلاق</button>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "name": "جنة ماركت — إدارة السوبر ماركت",
+  "short_name": "جنة ماركت",
+  "description": "نظام إدارة سوبر ماركت متكامل: كاشير POS ومخزون ومشتريات وتقارير",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#f6f3ea",
+  "theme_color": "#0b6b3a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

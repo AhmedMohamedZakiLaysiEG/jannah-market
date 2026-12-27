@@ -1,0 +1,140 @@
+import { useMemo } from 'react';
+import { money, num, todayStr, addDays, fmtDate, productAlerts } from '../lib/utils.js';
+import { Stat, Empty } from '../components/ui.jsx';
+
+export default function Dashboard({ db, go }) {
+  const today = todayStr();
+  const monthPrefix = today.slice(0, 7);
+
+  const data = useMemo(() => {
+    const sold = db.sales.filter((s) => s.type === 'sale');
+    const rets = db.sales.filter((s) => s.type === 'return');
+    const netOf = (list) => list.reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
+    const profitOf = (list) => list.reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.profit || 0) : (s.profit || 0)), 0);
+    const dayOf = (s) => (s.date || '').slice(0, 10);
+    const todaySales = sold.filter((s) => dayOf(s) === today);
+    const todayRets = rets.filter((s) => dayOf(s) === today);
+    const monthSales = sold.filter((s) => dayOf(s).startsWith(monthPrefix));
+    const stockValueCost = db.products.reduce((a, p) => a + p.stock * (p.cost || 0), 0);
+    const stockValueSale = db.products.reduce((a, p) => a + p.stock * (p.price || 0), 0);
+    const low = db.products.filter((p) => p.active !== false && productAlerts(p).length);
+    // 7 days chart
+    const days = [];
+    for (let d = 6; d >= 0; d--) {
+      const day = addDays(today, -d);
+      const v = netOf(db.sales.filter((s) => dayOf(s) === day));
+      days.push({ day, v, label: d === 0 ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(day + 'T12:00:00')) });
+    }
+    // top products
+    const agg = new Map();
+    sold.forEach((s) => s.items.forEach((it) => {
+      const cur = agg.get(it.productId) || { name: it.name, qty: 0, rev: 0, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦' };
+      cur.qty += Number(it.qty) || 0; cur.rev += (it.qty || 0) * (it.price || 0);
+      agg.set(it.productId, cur);
+    }));
+    const top = [...agg.values()].sort((a, b) => b.rev - a.rev).slice(0, 6);
+    const cashSales = [...todaySales, ...todayRets].filter((s) => s.payment === 'نقدي').reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
+    const expensesToday = db.expenses.filter((e) => e.date === today).reduce((a, e) => a + e.amount, 0);
+    const debtCustomers = db.customers.filter((c) => c.balance > 0).reduce((a, c) => a + c.balance, 0);
+    const paySuppliers = db.suppliers.reduce((a, s) => a + Math.max(0, s.balance || 0), 0);
+    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf(monthSales), monthProfit: profitOf(monthSales), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
+  }, [db, today, monthPrefix]);
+
+  const maxDay = Math.max(...data.days.map((d) => d.v), 1);
+
+  return (
+    <div>
+      <div className="grid g4" style={{ marginBottom: 16 }}>
+        <Stat label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
+        <Stat label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />
+        <Stat label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
+        <Stat label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />
+        <Stat label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />
+        <Stat label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
+        <Stat label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
+        <Stat label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <h3>📊 مبيعات آخر ٧ أيام</h3>
+          <div className="chart">
+            {data.days.map((d) => (
+              <div className="col" key={d.day} title={`${fmtDate(d.day)}: ${money(d.v)}`}>
+                <div className="v">{d.v >= 1000 ? `${num(d.v / 1000, 1)}K` : num(d.v, 0)}</div>
+                <div className={`bar ${d.day === today ? 'today' : ''}`} style={{ height: `${Math.max(3, (d.v / maxDay) * 118)}px` }} />
+                <div className="d">{d.label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="spread" style={{ marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>
+            <span>إجمالي الأسبوع: <b style={{ color: 'var(--green-dark)' }}>{money(data.days.reduce((a, d) => a + d.v, 0))}</b></span>
+            <button className="btn ghost sm" onClick={() => go('reports')}>كل التقارير ←</button>
+          </div>
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <h3>🏆 الأكثر مبيعاً</h3>
+          {data.top.length === 0 ? <Empty icon="🛒" text="لا توجد مبيعات بعد — ابدأ من شاشة الكاشير" /> : data.top.map((t, i) => (
+            <div className="leader" key={i}>
+              <div className="rk">{i + 1}</div>
+              <div style={{ fontSize: 22 }}>{t.icon}</div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>بيع {num(t.qty, 1)} وحدة</div>
+              </div>
+              <b style={{ color: 'var(--green-dark)' }}>{money(t.rev)}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 16 }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="spread"><h3 style={{ margin: 0 }}>🚨 مركز التنبيهات ({data.low.length})</h3>
+            <button className="btn ghost sm" onClick={() => go('inventory')}>المخزون ←</button></div>
+          {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
+            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {data.low.slice(0, 8).map((p) => (
+                <div key={p.id} className="spread" style={{ background: '#fffaf0', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
+                  <span>{p.icon || '📦'} <b style={{ fontSize: 14 }}>{p.name}</b></span>
+                  <span>
+                    {productAlerts(p).map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : 'warn'}`} style={{ marginInlineStart: 4 }}>{a.label}</span>)}
+                  </span>
+                </div>
+              ))}
+              {data.low.length > 8 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>وتنبيهات أخرى ({data.low.length - 8}) في شاشة المخزون…</div>}
+            </div>
+          )}
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="spread"><h3 style={{ margin: 0 }}>🧾 أحدث الفواتير</h3>
+            <button className="btn ghost sm" onClick={() => go('sales')}>كل الفواتير ←</button></div>
+          <div className="tbl-wrap" style={{ marginTop: 8 }}>
+            <table>
+              <thead><tr><th>رقم</th><th>الوقت</th><th>الدفع</th><th>الإجمالي</th></tr></thead>
+              <tbody>
+                {data.lastSales.map((s) => (
+                  <tr key={s.id}><td><b>{s.invoiceNo}</b></td><td>{fmtDate(s.date)}</td><td>{s.payment}</td><td><b>{money(s.total)}</b></td></tr>
+                ))}
+                {data.lastSales.length === 0 && <tr><td colSpan={4}><Empty text="لا فواتير بعد" /></td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <h3>⚡ إجراءات سريعة</h3>
+        <div className="row">
+          <button className="btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
+          <button className="btn gold" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
+          <button className="btn ghost" onClick={() => go('products')}>📦 إضافة صنف جديد</button>
+          <button className="btn ghost" onClick={() => go('treasury')}>💰 تسجيل مصروف / دفع مورد</button>
+          <button className="btn ghost" onClick={() => go('reports')}>📑 تقرير اليوم وإقفال الوردية</button>
+        </div>
+      </div>
+    </div>
+  );
+}

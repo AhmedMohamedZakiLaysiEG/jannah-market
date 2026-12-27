@@ -1,0 +1,156 @@
+import { useMemo, useState } from 'react';
+import { money, num, todayStr, addDays, fmtDate, exportCSV } from '../lib/utils.js';
+import { Empty, Stat } from '../components/ui.jsx';
+
+export default function Reports({ db, printDoc }) {
+  const [period, setPeriod] = useState('month');
+  const [from, setFrom] = useState(addDays(todayStr(), -29));
+  const [to, setTo] = useState(todayStr());
+
+  const range = useMemo(() => {
+    const t = todayStr();
+    if (period === 'today') return { f: t, t: t, label: 'اليوم' };
+    if (period === 'week') return { f: addDays(t, -6), t, label: 'آخر ٧ أيام' };
+    if (period === 'month') return { f: t.slice(0, 8) + '01', t, label: 'هذا الشهر' };
+    if (period === 'year') return { f: t.slice(0, 5) + '01-01', t, label: 'هذا العام' };
+    return { f: from, t: to, label: `${fmtDate(from)} ← ${fmtDate(to)}` };
+  }, [period, from, to]);
+
+  const inRange = (s) => { const d = (s.date || '').slice(0, 10); return d >= range.f && d <= range.t; };
+  const sales = db.sales.filter((s) => s.type === 'sale' && inRange(s));
+  const rets = db.sales.filter((s) => s.type === 'return' && inRange(s));
+  const net = sales.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0);
+  const gross = sales.reduce((a, s) => a + s.total, 0);
+  const profit = sales.reduce((a, s) => a + (s.profit || 0), 0) - rets.reduce((a, s) => a + (s.profit || 0), 0);
+  const taxTotal = sales.reduce((a, s) => a + (s.tax || 0), 0) - rets.reduce((a, s) => a + (s.tax || 0), 0);
+
+  const byDay = useMemo(() => {
+    const m = new Map();
+    [...sales, ...rets].forEach((s) => {
+      const d = (s.date || '').slice(0, 10);
+      const cur = m.get(d) || { day: d, count: 0, ret: 0, total: 0, profit: 0 };
+      if (s.type === 'return') { cur.ret += s.total; cur.total -= s.total; cur.profit -= (s.profit || 0); }
+      else { cur.count++; cur.total += s.total; cur.profit += (s.profit || 0); }
+      m.set(d, cur);
+    });
+    return [...m.values()].sort((a, b) => b.day.localeCompare(a.day));
+  }, [sales, rets]);
+
+  const byProduct = useMemo(() => {
+    const m = new Map();
+    sales.forEach((s) => s.items.forEach((it) => {
+      const cur = m.get(it.productId) || { name: it.name, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦', qty: 0, rev: 0, cost: 0 };
+      cur.qty += it.qty; cur.rev += it.qty * it.price; cur.cost += it.qty * (it.cost || 0);
+      m.set(it.productId, cur);
+    }));
+    rets.forEach((s) => s.items.forEach((it) => {
+      const cur = m.get(it.productId); if (!cur) return;
+      cur.qty -= it.qty; cur.rev -= it.qty * it.price; cur.cost -= it.qty * (it.cost || 0);
+    }));
+    return [...m.values()].map((r) => ({ ...r, profit: r.rev - r.cost, margin: r.rev > 0 ? ((r.rev - r.cost) / r.rev) * 100 : 0 })).sort((a, b) => b.profit - a.profit);
+  }, [sales, rets, db.products]);
+
+  const byCategoryValue = useMemo(() => db.categories.map((c) => {
+    const ps = db.products.filter((p) => p.categoryId === c.id);
+    return { cat: `${c.icon} ${c.name}`, count: ps.length, units: ps.reduce((a, p) => a + p.stock, 0), atCost: ps.reduce((a, p) => a + p.stock * p.cost, 0), atSale: ps.reduce((a, p) => a + p.stock * p.price, 0) };
+  }).sort((a, b) => b.atCost - a.atCost), [db]);
+
+  const byCashier = useMemo(() => db.employees.map((e) => {
+    const mine = sales.filter((s) => s.cashierId === e.id);
+    const myRets = rets.filter((s) => s.cashierId === e.id);
+    return { name: `${e.name} (${e.role})`, count: mine.length, total: mine.reduce((a, s) => a + s.total, 0) - myRets.reduce((a, s) => a + s.total, 0), profit: mine.reduce((a, s) => a + (s.profit || 0), 0) - myRets.reduce((a, s) => a + (s.profit || 0), 0) };
+  }).sort((a, b) => b.total - a.total), [db.employees, sales, rets]);
+
+  const expInRange = db.expenses.filter((e) => e.date >= range.f && e.date <= range.t && (e.kind || 'مصروف') !== 'إيراد');
+  const expByCat = useMemo(() => {
+    const m = new Map(); expInRange.forEach((e) => m.set(e.category, (m.get(e.category) || 0) + e.amount));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db.expenses, range]);
+
+  const PeriodBtns = (
+    <div className="tabs" style={{ marginBottom: 0 }}>
+      {[['today', 'اليوم'], ['week', 'آخر ٧ أيام'], ['month', 'هذا الشهر'], ['year', 'هذا العام'], ['custom', 'مخصص']].map(([k, l]) => (
+        <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>
+      ))}
+      {period === 'custom' && (
+        <span className="row">
+          <input className="input" style={{ width: 160 }} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <span>←</span>
+          <input className="input" style={{ width: 160 }} type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </span>
+      )}
+    </div>
+  );
+
+  const Section = ({ title, headers, rows }) => (
+    <div className="card">
+      <div className="spread" style={{ marginBottom: 10 }}>
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <span className="row">
+          <button className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
+          <button className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${range.label}`, headers, rows })}>🖨️ طباعة</button>
+        </span>
+      </div>
+      <div className="tbl-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
+        <table>
+          <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} style={j === 0 ? { fontWeight: 700 } : undefined}>{c}</td>)}</tr>)}
+            {rows.length === 0 && <tr><td colSpan={headers.length}><Empty text="لا بيانات في هذه الفترة" /></td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="card" style={{ padding: '14px 18px' }}>
+        <div className="spread">
+          <div><b style={{ fontSize: 16 }}>📅 فترة التقرير:</b> <span className="badge gold">{range.label} ({fmtDate(range.f)} ← {fmtDate(range.t)})</span></div>
+          {PeriodBtns}
+        </div>
+      </div>
+
+      <div className="grid g4" style={{ marginBottom: 16 }}>
+        <Stat label="صافي المبيعات بالفترة" value={money(net)} hint={`إجمالي قبل المرتجعات ${money(gross)}`} icon="💵" />
+        <Stat label="صافي الربح التقديري" value={money(profit)} hint={`هامش: ${gross > 0 ? num((profit / gross) * 100, 1) : 0}٪ من المبيعات`} icon="📈" cls="gold" />
+        <Stat label="عدد الفواتير / مرتجعات" value={`${sales.length} / ${rets.length}`} hint={sales.length ? `متوسط الفاتورة ${money(gross / sales.length)}` : ''} icon="🧾" cls="blue" />
+        <Stat label="ضريبة القيمة المضافة بالفترة" value={money(taxTotal)} hint={`مصروفات الفترة: ${money(expInRange.reduce((a, e) => a + e.amount, 0))}`} icon="🏛️" cls="red" />
+      </div>
+
+      <Section title="📅 المبيعات اليومية" headers={['اليوم', 'فواتير', 'مبيعات إجمالية تقريبية', 'مرتجعات', 'صافي اليوم', 'ربح اليوم']}
+        rows={byDay.map((d) => [fmtDate(d.day), d.count, money(d.total + d.ret), money(d.ret), money(d.total), money(d.profit)])} />
+
+      <Section title="🏷️ أرباح الأصناف (مرتبة بالربح)" headers={['الصنف', 'المباع', 'الإيرادات', 'التكلفة', 'الربح', 'الهامش']}
+        rows={byProduct.map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev), money(p.cost), money(p.profit), `${num(p.margin, 1)}٪`])} />
+
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
+        <Section title="🏆 الأكثر مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+          rows={[...byProduct].sort((a, b) => b.qty - a.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
+        <Section title="🐌 الأقل مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+          rows={[...byProduct].filter((p) => p.qty > 0).sort((a, b) => a.qty - b.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
+      </div>
+
+      <Section title="🏭 تقييم المخزون حسب التصنيف" headers={['التصنيف', 'عدد الأصناف', 'الوحدات', 'القيمة بالتكلفة', 'القيمة بسعر البيع', 'ربح متوقع']}
+        rows={byCategoryValue.map((r) => [r.cat, r.count, num(r.units, 0), money(r.atCost), money(r.atSale), money(r.atSale - r.atCost)])} />
+
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
+        <Section title="👥 أرصدة العملاء (الآجل)" headers={['العميل', 'الموبايل', 'المستحق عليه', 'النقاط']}
+          rows={db.customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).map((c) => [c.name, c.phone || '—', money(c.balance), num(c.points, 0)])} />
+        <Section title="🚚 أرصدة الموردين (المستحق لهم)" headers={['المورد', 'الموبايل', 'المستحق له']}
+          rows={db.suppliers.filter((sp) => sp.balance > 0).sort((a, b) => b.balance - a.balance).map((sp) => [sp.name, sp.phone || '—', money(sp.balance)])} />
+      </div>
+
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
+        <Section title="👔 أداء الكاشيرين بالفترة" headers={['الموظف', 'فواتير', 'صافي المبيعات', 'الربح']}
+          rows={byCashier.filter((c) => c.count > 0).map((c) => [c.name, c.count, money(c.total), money(c.profit)])} />
+        <Section title="💸 مصروفات الفترة حسب التصنيف" headers={['التصنيف', 'المبلغ']}
+          rows={expByCat.map(([c, a]) => [c, money(a)])} />
+      </div>
+
+      <div className="alertbox ok">📌 ملاحظة الأرباح: تُحسب بعد خصم تكلفة البضاعة المباعة (سعر الشراء المسجل لكل صنف) ونسبة الخصم المؤثرة على الفاتورة — كلما حدّثت أسعار الشراء من أوامر الشراء كان التقرير أدق.</div>
+    </div>
+  );
+}

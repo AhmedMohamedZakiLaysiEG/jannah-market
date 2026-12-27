@@ -1,0 +1,12 @@
+{
+  "appId": "com.jannahmarket.app",
+  "appName": "جنة ماركت",
+  "webDir": "dist",
+  "backgroundColor": "#f6f3ea",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,188 @@
+import { useMemo, useState } from 'react';
+import { money, num, uid, fmtDateTime, todayStr, exportCSV } from '../lib/utils.js';
+import { Modal, Empty, Receipt, InvoiceA4 } from '../components/ui.jsx';
+
+export default function Sales({ db, mutate, notify, printDoc }) {
+  const [q, setQ] = useState('');
+  const [payF, setPayF] = useState('all');
+  const [dateF, setDateF] = useState('');
+  const [detail, setDetail] = useState(null);
+  const [returnFor, setReturnFor] = useState(null);
+  const [retMap, setRetMap] = useState({});
+
+  const custName = (id) => db.customers.find((c) => c.id === id)?.name || (id ? '—' : 'زبون عابر');
+  const cashierName = (id) => db.employees.find((e) => e.id === id)?.name || '—';
+
+  const filtered = useMemo(() => db.sales.filter((s) => {
+    if (payF !== 'all' && s.payment !== payF) return false;
+    if (dateF && !(s.date || '').startsWith(dateF)) return false;
+    if (q && !(s.invoiceNo.toLowerCase().includes(q.toLowerCase()) || custName(s.customerId).includes(q) || cashierName(s.cashierId).includes(q))) return false;
+    return true;
+  }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, q, payF, dateF]);
+
+  const today = todayStr();
+  const todayNet = db.sales.filter((s) => (s.date || '').startsWith(today)).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
+  const returnsCount = db.sales.filter((s) => s.type === 'return').length;
+
+  const exportSales = () => exportCSV('sales.csv',
+    ['رقم الفاتورة', 'التاريخ', 'النوع', 'العميل', 'الكاشير', 'عدد الأصناف', 'المجموع', 'الخصم', 'الضريبة', 'الإجمالي', 'الدفع', 'الحالة'],
+    filtered.map((s) => [s.invoiceNo, s.date, s.type === 'return' ? 'مرتجع' : 'بيع', custName(s.customerId), cashierName(s.cashierId), s.items.length, s.subtotal, s.discount, s.tax, s.total, s.payment, s.status]));
+
+  const openReturn = (sale) => {
+    const m = {};
+    sale.items.forEach((it, i) => { m[i] = Math.max(0, it.qty - (it.returnedQty || 0)); });
+    setRetMap(m); setReturnFor(sale);
+  };
+
+  const doReturn = () => {
+    const sale = returnFor;
+    const lines = sale.items.map((it, i) => ({ it, idx: i, qty: parseFloat(retMap[i]) || 0 })).filter((x) => x.qty > 0);
+    if (!lines.length) return notify('حدد كمية مرتجعة لصنف واحد على الأقل', 'err');
+    for (const { it, qty } of lines) {
+      if (qty > it.qty - (it.returnedQty || 0)) return notify(`كمية إرجاع «${it.name}» أكبر من المتبقي`, 'err');
+    }
+    const ratio = sale.subtotal > 0 ? (sale.discount || 0) / sale.subtotal : 0;
+    let refundSubtotal = 0, refundCogs = 0, refundTax = 0;
+    lines.forEach(({ it, qty }) => { refundSubtotal += qty * it.price; refundCogs += qty * (it.cost || 0); });
+    const refundDisc = refundSubtotal * ratio;
+    const refundNet = refundSubtotal - refundDisc;
+    refundTax = db.settings.taxIncluded ? refundNet * db.settings.taxRate / (100 + db.settings.taxRate) : refundNet * db.settings.taxRate / 100;
+    const refundTotal = db.settings.taxIncluded ? refundNet : refundNet + refundTax;
+    const refundProfit = (db.settings.taxIncluded ? refundNet - refundTax : refundNet) - refundCogs;
+    const retRecord = {
+      id: uid('sale'), invoiceNo: `${sale.invoiceNo}-R`, date: new Date().toISOString(),
+      items: lines.map(({ it, qty }) => ({ ...it, qty, returnedQty: qty })),
+      subtotal: Math.round(refundSubtotal * 100) / 100, discount: Math.round(refundDisc * 100) / 100,
+      tax: Math.round(refundTax * 100) / 100, total: Math.round(refundTotal * 100) / 100, profit: Math.round(refundProfit * 100) / 100,
+      payment: sale.payment === 'آجل' ? 'آجل' : sale.payment, tendered: 0, change: 0,
+      customerId: sale.customerId, cashierId: sale.cashierId, status: 'مرتجع بيع', type: 'return', pointsEarned: 0, pointsRedeemed: 0,
+    };
+    mutate((d) => {
+      d.sales.push(retRecord);
+      const orig = d.sales.find((x) => x.id === sale.id);
+      if (orig) {
+        lines.forEach(({ idx, qty }) => { orig.items[idx].returnedQty = (orig.items[idx].returnedQty || 0) + qty; });
+        const fully = orig.items.every((it) => (it.returnedQty || 0) >= it.qty);
+        orig.status = fully ? 'مرتجعة كلياً' : 'مرتجعة جزئياً';
+      }
+      lines.forEach(({ it, qty }) => {
+        const p = d.products.find((x) => x.id === it.productId);
+        if (p) { p.stock = Math.round((p.stock + qty) * 100) / 100; d.movements.push({ id: uid('mov'), date: retRecord.date, productId: p.id, productName: p.name, type: 'IN', qty, reason: `مرتجع بيع ${retRecord.invoiceNo}`, balanceAfter: p.stock }); }
+      });
+      if (sale.customerId) {
+        const cu = d.customers.find((x) => x.id === sale.customerId);
+        if (cu) {
+          if (sale.payment === 'آجل') cu.balance = Math.round(((cu.balance || 0) - refundTotal) * 100) / 100;
+          cu.lifetime = Math.max(0, (cu.lifetime || 0) - refundTotal);
+          cu.points = Math.max(0, (cu.points || 0) - Math.floor(refundTotal / 100) * (d.settings.pointsPer100 || 1));
+        }
+      }
+    });
+    notify(`تم إنشاء مرتجع ${retRecord.invoiceNo} بقيمة ${money(refundTotal)} ✅ — أُعيدت البضاعة للمخزون`);
+    setReturnFor(null); setDetail(null);
+  };
+
+  return (
+    <div>
+      <div className="grid g3" style={{ marginBottom: 16 }}>
+        <div className="stat"><div className="lbl">صافي مبيعات اليوم</div><div className="val">{money(todayNet)}</div><div className="hint">بعد خصم المرتجعات</div></div>
+        <div className="stat gold"><div className="lbl">إجمالي الفواتير المعروضة</div><div className="val">{num(filtered.length, 0)}</div><div className="hint">بيع ومرتجعات</div></div>
+        <div className="stat red"><div className="lbl">مرتجعات مسجلة</div><div className="val">{num(returnsCount, 0)}</div><div className="hint">تُعيد البضاعة للمخزون تلقائياً</div></div>
+      </div>
+
+      <div className="card">
+        <div className="row" style={{ marginBottom: 12 }}>
+          <div className="search"><span className="sic">🔍</span><input placeholder="بحث برقم الفاتورة أو العميل أو الكاشير..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <select className="select" style={{ width: 150 }} value={payF} onChange={(e) => setPayF(e.target.value)}>
+            <option value="all">كل طرق الدفع</option>{['نقدي', 'بطاقة', 'محفظة إلكترونية', 'آجل'].map((m) => <option key={m}>{m}</option>)}
+          </select>
+          <input className="input" style={{ width: 170 }} type="date" value={dateF} onChange={(e) => setDateF(e.target.value)} aria-label="تاريخ" />
+          <button className="btn ghost" onClick={exportSales}>📤 تصدير CSV</button>
+        </div>
+        <div className="tbl-wrap">
+          <table>
+            <thead><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>الكاشير</th><th>الأصناف</th><th>الدفع</th><th>الإجمالي</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+            <tbody>
+              {filtered.map((s) => (
+                <tr key={s.id} style={s.type === 'return' ? { background: '#fff7f7' } : undefined}>
+                  <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}</td>
+                  <td style={{ fontSize: 13 }}>{fmtDateTime(s.date)}</td>
+                  <td>{custName(s.customerId)}</td><td>{cashierName(s.cashierId)}</td>
+                  <td>{s.items.length}</td><td>{s.payment}</td>
+                  <td><b style={{ color: s.type === 'return' ? 'var(--danger)' : 'var(--green-dark)' }}>{s.type === 'return' ? `- ${money(s.total)}` : money(s.total)}</b></td>
+                  <td><span className={`badge ${s.status === 'مكتملة' ? 'ok' : s.status?.includes('كلياً') ? 'red' : 'warn'}`}>{s.status}</span></td>
+                  <td>
+                    <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
+                      <button className="btn ghost sm" onClick={() => setDetail(s)}>👁️</button>
+                      <button className="btn ghost sm" title="طباعة إيصال" onClick={() => printDoc('receipt', s)}>🖨️</button>
+                      <button className="btn ghost sm" title="فاتورة A4" onClick={() => printDoc('invoice', s)}>📄</button>
+                      {s.type === 'sale' && s.status !== 'مرتجعة كلياً' && <button className="btn danger sm" onClick={() => openReturn(s)}>↩️ مرتجع</button>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && <tr><td colSpan={9}><Empty icon="🧾" text="لا فواتير مطابقة" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {detail && (
+        <Modal title={`فاتورة ${detail.invoiceNo}`} sub={`${fmtDateTime(detail.date)} · ${detail.payment} · الحالة: ${detail.status}`} onClose={() => setDetail(null)} wide>
+          <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))' }}>
+            <div>
+              <table>
+                <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+                <tbody>
+                  {detail.items.map((it, i) => (
+                    <tr key={i}><td>{it.name}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>مُرجع: {num(it.returnedQty || 0, 1)} من {num(it.qty, 1)}</span></td><td>{num(it.qty, 1)}</td><td>{money(it.price)}</td><td><b>{money(it.qty * it.price)}</b></td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="totals" style={{ marginTop: 10 }}>
+                <div><span>المجموع</span><span>{money(detail.subtotal)}</span></div>
+                {detail.discount > 0 && <div><span>خصم</span><span>- {money(detail.discount)}</span></div>}
+                <div><span>الضريبة المحتواة</span><span>{money(detail.tax)}</span></div>
+                <div className="grand"><span>الإجمالي</span><span>{money(detail.total)}</span></div>
+              </div>
+              <div className="row" style={{ marginTop: 12 }}>
+                {detail.type === 'sale' && detail.status !== 'مرتجعة كلياً' && <button className="btn danger" onClick={() => openReturn(detail)}>↩️ إنشاء مرتجع بيع</button>}
+                <button className="btn ghost" onClick={() => printDoc('receipt', detail)}>🖨️ إيصال حراري</button>
+                <button className="btn gold" onClick={() => printDoc('invoice', detail)}>📄 فاتورة ضريبية</button>
+              </div>
+            </div>
+            <div>
+              <Receipt db={db} sale={detail} />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {returnFor && (
+        <Modal title={`↩️ مرتجع على فاتورة ${returnFor.invoiceNo}`} sub="حدد الكمية المرجعة لكل صنف — ستعود للمخزون ويُعدّل حساب العميل تلقائياً" onClose={() => setReturnFor(null)} wide>
+          <table>
+            <thead><tr><th>الصنف</th><th>المباع</th><th>المُرجع سابقاً</th><th>المتبقي</th><th style={{ width: 130 }}>كمية الإرجاع الآن</th><th>قيمة الاسترداد</th></tr></thead>
+            <tbody>
+              {returnFor.items.map((it, i) => {
+                const left = Math.round((it.qty - (it.returnedQty || 0)) * 100) / 100;
+                const qv = parseFloat(retMap[i]) || 0;
+                return (
+                  <tr key={i}>
+                    <td><b>{it.name}</b></td><td>{num(it.qty, 1)}</td><td>{num(it.returnedQty || 0, 1)}</td><td>{num(left, 1)}</td>
+                    <td><input className="input" type="number" step="0.25" min="0" max={left} value={retMap[i] ?? ''} onChange={(e) => setRetMap({ ...retMap, [i]: e.target.value })} /></td>
+                    <td><b style={{ color: 'var(--danger)' }}>{money(qv * it.price)}</b></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="alertbox warn">💡 سيُحتسب الاسترداد بعد خصم نسبة خصم الفاتورة الأصلية إن وُجدت، وستُضاف البضاعة للمخزون فوراً.</div>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn ghost" onClick={() => setReturnFor(null)}>إلغاء</button>
+            <button className="btn danger" onClick={doReturn}>✅ تأكيد المرتجع</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
