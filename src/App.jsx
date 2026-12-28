@@ -385,6 +385,21 @@ export default function App() {
   }, [theme]);
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
+  const progressRef = useRef(null);
+  useEffect(() => {
+    const el = progressRef.current;
+    if (!el) return undefined;
+    const onScroll = () => {
+      const h = document.documentElement;
+      const max = h.scrollHeight - h.clientHeight;
+      const p = max > 0 ? Math.min(1, Math.max(0, h.scrollTop / max)) : 0;
+      el.style.transform = `scaleX(${p})`;
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const printDoc = (kind, payload) => {
     setPrint({ kind, payload, nonce: Date.now() });
     if (printTimer.current) clearTimeout(printTimer.current);
@@ -400,6 +415,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand">
           <div className="logo"><img src="./logo.png" alt="جنة ماركت" /></div>
@@ -434,7 +450,7 @@ export default function App() {
           </div>
           <LiveClock compact />
         </div>
-        <div className="topbar">
+        <div className="topbar glass-top">
           <div>
             <h2>{TITLES[view][0]}</h2>
             <div className="sub">{TITLES[view][1]}</div>

@@ -114,7 +114,7 @@ export default function Dashboard({ db, go, askJanna }) {
           {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.low.slice(0, 8).map((p) => (
-                <div key={p.id} className="spread" style={{ background: '#fffaf0', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
+                <div key={p.id} className="spread alert-row" style={{ background: '#fffaf0', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
                   <span>{p.icon || '📦'} <b style={{ fontSize: 14 }}>{p.name}</b></span>
                   <span>
                     {productAlerts(p).map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : 'warn'}`} style={{ marginInlineStart: 4 }}>{a.label}</span>)}
@@ -153,7 +153,7 @@ export default function Dashboard({ db, go, askJanna }) {
         <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>تحليل منظم بيتجدد مع كل حركة في بياناتك — مبيعات وأرباح، منتجات ومخزون وصلاحية، آجل عملاء، موردون وسيولة، وفريق — مرتب بالأولوية: 🔴 عاجل ثم 🟠 مهم ثم 💡 فرصة.</p>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {analysis.topActions.map((pt, i) => (
-            <div key={i} className="spread" style={{ background: pt.level === 'urgent' ? '#fef2f2' : '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
+            <div key={i} className="spread insight-row" style={{ background: pt.level === 'urgent' ? '#fef2f2' : '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
               <span style={{ fontSize: 14, lineHeight: 1.7 }}><b>{LEVEL_ICON[pt.level]} {pt.title}</b> — {pt.detail}</span>
             </div>
           ))}
@@ -165,12 +165,12 @@ export default function Dashboard({ db, go, askJanna }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3>⚡ إجراءات سريعة</h3>
-        <div className="row">
-          <button type="button" className="btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
-          <button type="button" className="btn gold" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
-          <button type="button" className="btn ghost" onClick={() => go('products')}>📦 إضافة صنف جديد</button>
-          <button type="button" className="btn ghost" onClick={() => go('treasury')}>💰 تسجيل مصروف / دفع مورد</button>
-          <button type="button" className="btn ghost" onClick={() => go('reports')}>📑 تقرير اليوم وإقفال الوردية</button>
+        <div className="row qa-grid">
+          <button type="button" className="btn qa-btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
+          <button type="button" className="btn gold qa-btn" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
+          <button type="button" className="btn ghost qa-btn" onClick={() => go('products')}>📦 إضافة صنف جديد</button>
+          <button type="button" className="btn ghost qa-btn" onClick={() => go('treasury')}>💰 تسجيل مصروف / دفع مورد</button>
+          <button type="button" className="btn ghost qa-btn" onClick={() => go('reports')}>📑 تقرير اليوم وإقفال الوردية</button>
         </div>
       </div>
     </div>

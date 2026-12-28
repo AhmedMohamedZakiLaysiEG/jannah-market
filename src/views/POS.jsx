@@ -310,10 +310,12 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               {filtered.slice(0, posShown).map((p) => {
                 const cat = db.categories.find((c) => c.id === p.categoryId);
                 const low = p.stock <= (p.minStock || 5);
+                const inCart = cart.find((c) => c.productId === p.id);
                 return (
-                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}`} onClick={() => { buzz(8); addToCart(p); }}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} onClick={() => { buzz(8); addToCart(p); }}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
+                    {inCart && <span key={inCart.qty} className="pos-count" title="في السلة الآن">×{inCart.qty}</span>}
                     <div className="ic">{p.icon || cat?.icon || '📦'}</div>
                     <div className="nm">{p.name}</div>
                     <div className="pr">{money(p.price)}</div>
@@ -432,7 +434,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
             </>
           )}
 
-          <button type="button" className="btn block" disabled={!cart.length} style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — {money(total)}</button>
+          <button type="button" className={`btn block checkout-btn${cart.length ? ' glow' : ''}`} disabled={!cart.length} style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — <span className="checkout-amt" key={Math.round(total * 100)}>{money(total)}</span></button>
           <div className="row" style={{ marginTop: 8 }}>
             <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={holdBill}>📌 تعليق الفاتورة</button>
             <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={() => setShowHeld(true)}>📂 المعلّقة ({held.length})</button>
