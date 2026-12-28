@@ -1,13 +1,38 @@
 import { useRef, useState } from 'react';
-import { money, num, uid, fmtDate, download, todayStr } from '../lib/utils.js';
+import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
 import { seedDB } from '../lib/data.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 
-export default function Settings({ db, mutate, notify, replaceDB }) {
+export default function Settings({ db, mutate, notify, replaceDB, sync }) {
   const [form, setForm] = useState({ ...db.settings });
   const [couponForm, setCouponForm] = useState(null);
   const importRef = useRef(null);
+  const [pairCode, setPairCode] = useState(sync?.pendingCode || '');
+  const [syncBusy, setSyncBusy] = useState(false);
+
+  const syncStateText = !sync?.info?.storeId
+    ? 'غير مفعّلة بعد'
+    : !sync.info.enabled
+      ? 'متوقفة مؤقتاً (الكود محفوظ)'
+      : sync.status === 'syncing'
+        ? 'جارٍ التزامن الآن…'
+        : sync.status === 'error'
+          ? 'يوجد خطأ — تحقق من الإنترنت ثم اضغط «مزامنة الآن»'
+          : 'مفعّلة ومتزامنة ✓';
+  const lastSyncText = sync?.info?.lastSyncAt ? fmtDateTime(new Date(sync.info.lastSyncAt).toISOString()) : '—';
+
+  const copySyncCode = async () => {
+    try { await navigator.clipboard.writeText(sync.info.storeId); notify('تم نسخ كود الربط ✅ الصقه على الجهاز الآخر'); }
+    catch { notify('انسخ الكود يدوياً من الخانة بالأعلى', 'err'); }
+  };
+  const runSyncAction = async (fn, okMsg) => {
+    if (syncBusy) return;
+    setSyncBusy(true);
+    try { await fn(); if (okMsg) notify(okMsg); }
+    catch (e) { notify(e?.message || 'حدث خطأ أثناء المزامنة', 'err'); }
+    finally { setSyncBusy(false); }
+  };
 
   const saveSettings = () => {
     const taxRate = parseFloat(form.taxRate);
@@ -101,8 +126,46 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
+            <h3>☁️ المزامنة السحابية (الموبايل ↔ الموقع)</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
+              اربط نسخة الـAPK على الموبايل بنسخة الموقع <b dir="ltr">ganaamarket.web.app</b> بكود ربط واحد:
+              أي تعديل (بيع، صنف، مصروف…) على أي جهاز يصل إلى الآخر خلال ثوانٍ أثناء فتح التطبيق،
+              وبدون إنترنت تُحفظ البيانات محلياً ثم تُزامَن تلقائياً عند عودة الاتصال.
+            </p>
+            <div className="alertbox ok">الحالة: <b>{syncStateText}</b> · آخر مزامنة: {lastSyncText}</div>
+
+            {sync?.info?.storeId ? (
+              <>
+                <Field label="🔑 كود ربط هذا المتجر (سري — لا تشاركه مع أحد)"><input className="input sync-code" dir="ltr" readOnly value={sync.info.storeId} onFocus={(e) => e.target.select()} /></Field>
+                <div className="row">
+                  <button className="btn sm" onClick={copySyncCode}>📋 نسخ الكود</button>
+                  {sync.info.enabled
+                    ? <button className="btn ghost sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅')}>🔄 مزامنة الآن</button>
+                    : <button className="btn sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onResume(), 'تم استئناف المزامنة ☁️')}>▶️ استئناف المزامنة</button>}
+                  {sync.info.enabled && <button className="btn ghost sm" onClick={() => { sync.onDisable(); notify('تم إيقاف المزامنة — الكود محفوظ ويمكن الاستئناف لاحقاً'); }}>⏸️ إيقاف المزامنة</button>}
+                  <a className="btn ghost sm" href={`https://ganaamarket.web.app/#sync=${sync.info.storeId}`} target="_blank" rel="noreferrer">🌐 فتح الموقع بالكود جاهزاً</a>
+                </div>
+                <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, marginBottom: 0 }}>
+                  على الجهاز الآخر افتح «الإعدادات ← المزامنة السحابية»، الصق هذا الكود، واختر «سحب نسخة السحابة» ليأخذ بياناتك الحالية —
+                  بعدها كل جهازين مربوطين بنفس الكود يعملان على نسخة واحدة دائماً.
+                </p>
+              </>
+            ) : (
+              <>
+                <Field label="🔑 كود الربط من جهاز آخر (انسخه من إعدادات ذلك الجهاز)"><input className="input sync-code" dir="ltr" value={pairCode} onChange={(e) => setPairCode(e.target.value)} placeholder="jm-…" /></Field>
+                <div className="row">
+                  <ConfirmButton label="⬇️ سحب نسخة السحابة إلى هذا الجهاز" className="btn sm" title="استبدال بيانات هذا الجهاز؟" text="سيتم استبدال بيانات هذا الجهاز الحالية بنسخة السحابة المرتبطة بالكود. نزّل نسخة احتياطية JSON أولاً إن كانت لديك بيانات على هذا الجهاز لا تريد فقدها." onConfirm={() => runSyncAction(() => sync.onPair(pairCode, 'pull'), 'تم الربط وسحب بيانات السحابة بنجاح ☁️')} />
+                  <ConfirmButton label="⬆️ رفع بيانات هذا الجهاز إلى السحابة" className="btn danger sm" title="استبدال نسخة السحابة؟" text="سيتم رفع بيانات هذا الجهاز فوق نسخة السحابة الحالية (استبدال كامل لنسخة الأجهزة الأخرى). استخدم هذا الخيار إذا كانت بيانات هذا الجهاز هي الأحدث." onConfirm={() => runSyncAction(() => sync.onPair(pairCode, 'push'), 'تم رفع بياناتك إلى السحابة واستبدال النسخة السحابية ☁️')} />
+                </div>
+                <div className="alertbox warn" style={{ marginTop: 12 }}>ليس لديك كود بعد؟ أنشئ متجراً جديداً من هذا الجهاز — ستُرفع بياناته الحالية ويظهر كود ربط يمكنك إدخاله على أي جهاز آخر (الموبايل أو الموقع).</div>
+                <ConfirmButton label="✨ إنشاء متجر جديد ورفع بيانات هذا الجهاز" className="btn sm gold" title="إنشاء متجر مزامنة جديد؟" text="سيتم إنشاء كود ربط جديد ورفع بيانات هذا الجهاز الحالية إلى السحابة. ستجد الكود بالأعلى لربط الأجهزة الأخرى به." onConfirm={() => runSyncAction(() => sync.onCreate(), 'تم إنشاء متجر المزامنة ورفع البيانات ☁️ انسخ كود الربط للأجهزة الأخرى')} />
+              </>
+            )}
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
-            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً). صدّر نسخة احتياطية بانتظام واحتفظ بها، واستعدها في أي وقت أو على جهاز آخر.</p>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
             <div className="row">
               <button className="btn" onClick={exportBackup}>📥 تنزيل نسخة احتياطية JSON</button>
               <button className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
@@ -119,7 +182,7 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
               <li><b>تثبيت فوري:</b> من متصفح الموبايل اختر «إضافة إلى الشاشة الرئيسية» — يعمل كتطبيق كامل بدون متجر تطبيقات (PWA).</li>
               <li><b>ملف APK:</b> المشروع مجهّز بـ Capacitor — ابنِ الـ APK من مجلد <code dir="ltr">android/</code> (انظر README).</li>
               <li><b>الكاميرا:</b> امسح باركود الأصناف من زر 📷 في الكاشير على الموبايل.</li>
-              <li>إصدار جنة ماركت: <b>1.0.2</b> · يعمل بدون إنترنت بعد أول تحميل.</li>
+              <li>إصدار جنة ماركت: <b>1.1.0</b> · يعمل بدون إنترنت، ويتزامن سحابياً بين الـAPK والموقع بكود ربط واحد من قسم «المزامنة السحابية» بالأعلى ☁️.</li>
             </ul>
           </div>
         </div>

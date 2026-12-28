@@ -1,0 +1,11 @@
+{
+  "rules": {
+    "stores": {
+      "$storeId": {
+        ".read": true,
+        ".write": true,
+        ".validate": "newData.hasChildren(['db', 'rev', 'updatedAt']) && newData.child('rev').isNumber() && newData.child('updatedAt').isNumber() && newData.child('db').isString()"
+      }
+    }
+  }
+}

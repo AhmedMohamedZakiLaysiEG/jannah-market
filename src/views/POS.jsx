@@ -5,6 +5,26 @@ import { Modal, Receipt, Empty } from '../components/ui.jsx';
 
 const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
 
+// Short audible confirmation + haptic tick when a code is decoded, so the
+// cashier is sure the scan registered without looking at the screen.
+const scanFeedback = () => {
+  try { navigator.vibrate?.(70); } catch { /* unsupported */ }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      const ctx = AC._jm || (AC._jm = new AC());
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.value = 0.05;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.08);
+    }
+  } catch { /* audio unavailable */ }
+};
+
 export default function POS({ db, mutate, notify, printDoc, go }) {
   const s = db.settings;
   const [query, setQuery] = useState('');
@@ -30,6 +50,19 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
   const scanBuffer = useRef({ text: '', last: 0 });
 
   useEffect(() => { searchRef.current?.focus(); }, []);
+
+  // Keep the screen awake while the till is open so a sale is never
+  // interrupted by the display sleeping mid-transaction.
+  useEffect(() => {
+    let lock = null;
+    const acquire = async () => {
+      try { if (document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch { /* unsupported */ }
+    };
+    acquire();
+    const onVis = () => { if (document.visibilityState === 'visible') acquire(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); try { lock?.release?.(); } catch { /* noop */ } };
+  }, []);
   useEffect(() => { cartRef.current = cart; }, [cart]);
 
   // Keep the selected cashier valid if employees change (deleted/deactivated).
@@ -96,7 +129,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       if (e.key === 'Enter' && scanBuffer.current.text.length >= 3) {
         const code = scanBuffer.current.text; scanBuffer.current.text = '';
         const p = resolveProductByCode(code, db.products);
-        if (p) { if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
+        if (p) { scanFeedback(); if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
         else {
           const tlv = decodeEgyptianInvoiceQR(code);
           if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م · الضريبة ${tlv.vat} ج.م`);
@@ -420,7 +453,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct onClose={() => setShowQuickProd(false)} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); addToCart(p); }} />}
-      {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
+      {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { scanFeedback(); addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );
 }

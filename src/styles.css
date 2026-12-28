@@ -7,14 +7,14 @@
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;overscroll-behavior-y:none}
 button,input,select,textarea{font-family:inherit;font-size:15px}
 a{color:var(--green)}
 ::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#b9ac8d;border-radius:99px}::-webkit-scrollbar-track{background:transparent}
 
 /* ---------- layout ---------- */
 .app-shell{display:flex;min-height:100vh}
-.sidebar{width:262px;flex:0 0 262px;background:linear-gradient(180deg,var(--green-dark),var(--green) 55%,#0d7a42);color:#eafff1;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:18px 14px;overflow-y:auto}
+.sidebar{width:262px;flex:0 0 262px;background:linear-gradient(180deg,var(--green-dark),var(--green) 55%,#0d7a42);color:#eafff1;position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;padding:18px 14px;overflow-y:auto}
 .brand{display:flex;align-items:center;gap:10px;padding:6px 8px 16px;border-bottom:1px solid rgba(255,255,255,.18);margin-bottom:14px}
 .brand .logo{width:52px;height:52px;border-radius:14px;background:#fffdf6;display:grid;place-items:center;font-size:27px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .brand h1{font-size:21px;margin:0;line-height:1.15;color:#fff}
@@ -30,6 +30,8 @@ a{color:var(--green)}
 .topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px}
 .topbar h2{margin:0;font-size:25px;color:var(--green-dark)}
 .topbar .sub{color:var(--muted);font-size:13px;margin-top:3px}
+.sync-chip{border:1px solid var(--line);background:var(--card);color:var(--green-dark);border-radius:99px;padding:8px 14px;font-weight:800;cursor:pointer;font-size:13px;white-space:nowrap}
+.sync-code{font-family:ui-monospace,Consolas,monospace;letter-spacing:.5px}
 
 /* ---------- cards & generic ---------- */
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px;margin-bottom:18px}
