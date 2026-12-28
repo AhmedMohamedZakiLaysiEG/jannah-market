@@ -158,5 +158,4 @@ android/             # مشروع أندرويد (Capacitor) — يُولّد ب
 ## روابط النشر الرسمية
 
 - **الويب (Firebase Hosting):** https://ganaamarket.web.app — موقع استضافة `ganaamarket` داخل مشروع Firebase `ahmed-planner-705c5` (أُنشئ كـ Hosting Site لأن حصة إنشاء مشاريع جديدة في حساب جوجل ممتلئة مؤقتاً). النشر اليدوي: `firebase deploy --only hosting` من جذر المشروع (إعدادات `firebase.json` و`.firebaserc` في المستودع).
-- **الويب (GitHub Pages):** https://ahmedmohamedzakilaysieg.github.io/jannah-market/ — يُنشر تلقائياً مع كل Push على `main` عبر Workflow `deploy-web.yml`.
 - **تطبيق أندرويد (APK):** يُبنى تلقائياً عبر GitHub Actions (Workflow `build-apk.yml`) مع كل Push.
