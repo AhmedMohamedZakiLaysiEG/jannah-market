@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
-import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, JANNA_VOICES, voiceLabel } from '../lib/speech.js';
+import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
 import { createChatSnapshot } from '../lib/backup.js';
@@ -122,18 +122,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
   const [speechRate, setSpeechRate] = useState(() => { try { return Number(localStorage.getItem('jannah-market-speech-rate-v1')) || 1.08; } catch { return 1.08; } });
   const speechRateRef = useRef(1.08);
   speechRateRef.current = speechRate;
-  const [speechVoice, setSpeechVoice] = useState(() => { try { return localStorage.getItem('jannah-market-voice-v1') || 'gemini-aoede'; } catch { return 'gemini-aoede'; } });
   const speechVoiceRef = useRef('gemini-aoede');
-  speechVoiceRef.current = speechVoice;
-  const cycleVoice = () => {
-    const idx = JANNA_VOICES.findIndex((v) => v.id === speechVoiceRef.current);
-    const next = JANNA_VOICES[(idx + 1) % JANNA_VOICES.length];
-    setSpeechVoice(next.id);
-    speechVoiceRef.current = next.id;
-    try { localStorage.setItem('jannah-market-voice-v1', next.id); } catch { }
-    notify(`🎙️ صوت جنة بقى: ${next.label} — اسمعه دلوقتي`);
-    speakText('أهلاً بيك يا فندم، أنا جنة بصوتي الجديد. جاهزة أساعدك في أي وقت.', { voice: next.id });
-  };
+  speechVoiceRef.current = 'gemini-aoede';
   const cycleSpeechRate = () => {
     const opts = [1.0, 1.08, 1.18];
     const idx = opts.findIndex((r) => Math.abs(r - speechRateRef.current) < 0.01);
@@ -849,9 +839,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               )}
               <button type="button" className={`btn ghost asst-mic asst-voiceloop ${voiceLoop ? 'voiceloop-on' : ''}`} onClick={toggleVoiceLoop} title="محادثة صوتية مباشرة: اتكلم واسمع الرد واستمر في الحوار" aria-label="محادثة صوتية مباشرة">
                 {voiceLoop ? '⏹' : '🎧'}
-              </button>
-              <button type="button" className="btn ghost asst-mic" onClick={cycleVoice} title={`صوت جنة: ${voiceLabel(speechVoice)} — دوس للتبديل بين الأصوات المتاحة`} aria-label="تغيير صوت جنة">
-                🎙️{(JANNA_VOICES.find((v) => v.id === speechVoice)?.short) || 'دافئة'}
               </button>
               <button type="button" className="btn ghost asst-mic" onClick={cycleSpeechRate} title="سرعة صوت جنة — دوس للتبديل بين عادية / سريعة طبيعية / أسرع" aria-label="تغيير سرعة صوت جنة">
                 🔊{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}

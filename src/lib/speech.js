@@ -142,14 +142,9 @@ export function pitchForChunk(chunk) {
 
 const TTS_API_URL = 'https://jannah-market-api.vercel.app/api/tts';
 
-// أصوات «جنة» المتاحة (جيميني التعبيري أولاً + إيدج) — التبديل من زر 🎙️ بالمحادثة
+// صوت «جنة» الوحيد: جيميني Aoede بالمصرية الصريحة (ar-EG)
 export const JANNA_VOICES = [
-  { id: 'gemini-aoede', label: 'جيميني — دافئة', short: 'دافئة' },
-  { id: 'gemini-kore', label: 'جيميني — قوية واثقة', short: 'قوية' },
-  { id: 'gemini-zephyr', label: 'جيميني — مشرقة', short: 'مشرقة' },
-  { id: 'salma', label: 'سلمى — مصرية', short: 'سلمى' },
-  { id: 'zariyah', label: 'زرية — سعودية', short: 'زرية' },
-  { id: 'fatima', label: 'فاطمة — إماراتية', short: 'فاطمة' },
+  { id: 'gemini-aoede', label: 'دافئة — مصرية طبيعية', short: 'دافئة' },
 ];
 export function voiceLabel(id) {
   return JANNA_VOICES.find((v) => v.id === id)?.label || JANNA_VOICES[0].label;

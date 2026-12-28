@@ -243,8 +243,8 @@ function synthesize(text, { ratePct = 10, pitchPct = 5, voice = 'ar-EG-SalmaNeur
 
 
 // ─── أصوات جيميني التعبيرية (ar-EG) ───
-const EDGE_VOICE_NAMES = { salma: 'ar-EG-SalmaNeural', zariyah: 'ar-SA-ZariyahNeural', fatima: 'ar-AE-FatimaNeural' };
-const GEMINI_VOICE_NAMES = { 'gemini-aoede': 'Aoede', 'gemini-kore': 'Kore', 'gemini-zephyr': 'Zephyr' };
+const EDGE_VOICE_NAMES = { salma: 'ar-EG-SalmaNeural' };
+const GEMINI_VOICE_NAMES = { 'gemini-aoede': 'Aoede' };
 const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';
 
 function paceWords(ratePct) {
