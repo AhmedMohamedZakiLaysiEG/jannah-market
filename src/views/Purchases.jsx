@@ -287,7 +287,7 @@ export default function Purchases({ db, mutate, notify }) {
             </Field>
             <Field label="ملاحظات"><input className="input" value={showForm.notes} onChange={(e) => setShowForm({ ...showForm, notes: e.target.value })} placeholder="ملاحظات" /></Field>
             <Field label="مدفوع مقدماً عند الاستلام (ج.م)"><input className="input" type="number" value={showForm.paid} onChange={(e) => setShowForm({ ...showForm, paid: e.target.value })} /></Field>
-            <Field label="حالة الأمر"><select className="select" value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">استلام فوري الآن (يحدّث المخزون)</option><option value="0">طلب معلّق (لم يصل بعد)</option></select></Field>
+            <Field label="حالة الأمر"><select className="select" value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">استلام فوري (يحدّث المخزون)</option><option value="0">طلب معلّق (بانتظار الوصول)</option></select></Field>
           </div>
 
           {recentPurchased.length > 0 && (
@@ -301,8 +301,8 @@ export default function Purchases({ db, mutate, notify }) {
             </div>
           )}
 
-          <div className="tbl-wrap">
-          <table>
+          <div className="tbl-wrap po-lines-wrap">
+          <table className="stack-table">
             <thead><tr><th>الصنف (ابحث / امسح / جديد)</th><th style={{ width: 100 }}>الكمية</th><th style={{ width: 120 }}>تكلفة الوحدة</th><th style={{ width: 180 }}>تاريخ انتهاء (اختياري)</th><th>الإجمالي</th><th></th></tr></thead>
             <tbody>
               {showForm.lines.map((l, i) => {

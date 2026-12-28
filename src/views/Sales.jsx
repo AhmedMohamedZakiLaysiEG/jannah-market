@@ -174,7 +174,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
 
       {returnFor && (
         <Modal title={`↩️ مرتجع على فاتورة ${returnFor.invoiceNo}`} sub="حدد الكمية المرجعة لكل صنف — ستعود للمخزون ويُعدّل حساب العميل تلقائياً" onClose={() => setReturnFor(null)} wide>
-          <table>
+          <table className="stack-table">
             <thead><tr><th>الصنف</th><th>المباع</th><th>المُرجع سابقاً</th><th>المتبقي</th><th style={{ width: 130 }}>كمية الإرجاع الآن</th><th>قيمة الاسترداد</th></tr></thead>
             <tbody>
               {returnFor.items.map((it, i) => {

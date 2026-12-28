@@ -3,11 +3,22 @@ import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 
+// مكدّس المودالات: Escape يغلق الأعلى فقط — المودالات المتداخلة (صنف جديد داخل أمر الشراء، مسح داخل نموذج) لا تُغلق معاً
+const modalStack = [];
+let modalSeq = 0;
 export function Modal({ title, sub, onClose, children, wide }) {
+  const modalIdRef = useRef(0);
+  if (modalIdRef.current === 0) modalIdRef.current = ++modalSeq;
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    const id = modalIdRef.current;
+    modalStack.push(id);
+    const onKey = (e) => { if (e.key === 'Escape' && onClose && modalStack[modalStack.length - 1] === id) onClose(); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      const ix = modalStack.indexOf(id);
+      if (ix >= 0) modalStack.splice(ix, 1);
+    };
   }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}>

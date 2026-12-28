@@ -821,6 +821,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             )}
 
             <div className="asst-inputrow">
+              <div className="asst-tools">
               <button type="button" className="btn ghost asst-mic" onClick={() => fileRef.current?.click()} title="إرفاق صورة: فاتورة مورد أو صنف" aria-label="إرفاق صورة">
                 📷
               </button>
@@ -841,8 +842,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                 {voiceLoop ? '⏹' : '🎧'}
               </button>
               <button type="button" className="btn ghost asst-mic" onClick={cycleSpeechRate} title="سرعة صوت جنة — دوس للتبديل بين عادية / سريعة طبيعية / أسرع" aria-label="تغيير سرعة صوت جنة">
-                🔊{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}
+                🔊<span className="asst-rate-lbl">{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}</span>
               </button>
+              </div>
               <input
                 ref={inputRef}
                 className="input"

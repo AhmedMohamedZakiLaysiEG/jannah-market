@@ -561,7 +561,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <Field label="الأيقونة">
               <div className="chips">{ICONS.map((ic) => <button key={ic} className={form.icon === ic ? 'on' : ''} onClick={() => setForm({ ...form, icon: ic })}>{ic}</button>)}</div>
             </Field>
-            <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">مفعّل (يظهر في الكاشير)</option><option value="0">غير مفعّل</option></select></Field>
+            <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">مفعّل — يظهر بالكاشير</option><option value="0">غير مفعّل</option></select></Field>
           </div>
           {Number(form.price) > 0 && form.cost !== '' && form.cost != null && <div className="alertbox ok">هامش الربح الحالي: <b>{num(((parseFloat(form.price) - parseFloat(form.cost)) / parseFloat(form.price)) * 100, 1)}٪</b> ({money(Math.max(0, (parseFloat(form.price) || 0) - (parseFloat(form.cost) || 0)))} للوحدة)</div>}
           {form.barcode && <div style={{ textAlign: 'center', margin: '8px 0' }}><Barcode code={form.barcode} height={52} /><div style={{ fontSize: 12, letterSpacing: 2 }}>{form.barcode}</div></div>}
@@ -608,7 +608,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <button type="button" className="btn gold sm" onClick={() => setCatScan(true)}>📷 امسح باركود</button>
           </div>
           <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 8 }}>النتائج هنا: <b>{catalogResults.length}</b> — الأكثر استخداماً عندك يتصدّر البحث تلقائياً ⭐</div>
-          <div className="chips" style={{ marginBottom: 12 }}>
+          <div className="chips cat-chips" style={{ marginBottom: 12 }}>
             <button type="button" className={catFilter === 'الكل' ? 'on' : ''} onClick={() => { setCatFilter('الكل'); setCatShown(60); }}>الكل</button>
             {CATALOG_CATEGORIES.map((c) => <button key={c.name} type="button" className={catFilter === c.name ? 'on' : ''} onClick={() => { setCatFilter(c.name); setCatShown(60); }}>{c.icon} {c.name}</button>)}
           </div>
@@ -636,7 +636,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
           {bulkRows && (
             <>
               <div className="tbl-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
-                <table>
+                <table className="stack-table">
                   <thead><tr><th>الصنف</th><th>الشراء</th><th>البيع</th><th>الكمية</th><th>الحالة</th><th></th></tr></thead>
                   <tbody>
                     {bulkRows.map((r, i) => (
@@ -670,7 +670,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             {(() => { const names = [...new Set(csvPreview.items.filter((i) => i.status === 'ok' && i.category && !db.categories.some((c) => normalizeCatalogText(c.name) === normalizeCatalogText(i.category))).map((i) => i.category))]; return names.length ? ` · تصنيفات جديدة ستُنشأ: ${names.join('، ')}` : ''; })()}
           </div>
           <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
-            <table>
+            <table className="stack-table">
               <thead><tr><th>الصنف</th><th>الباركود</th><th>الشراء</th><th>البيع</th><th>التصنيف</th><th>المخزون</th><th>الحالة</th></tr></thead>
               <tbody>
                 {csvPreview.items.slice(0, 100).map((r, i) => (
@@ -735,7 +735,7 @@ function LabelsModal({ db, onClose, printDoc, filtered }) {
   return (
     <Modal title="🏷️ طباعة ملصقات الباركود" sub="حدد عدد الملصقات لكل صنف ثم اطبع — تصلح للطابعات الحرارية" onClose={onClose} wide>
       <div className="tbl-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
-        <table>
+        <table className="stack-table">
           <thead><tr><th>معاينة</th><th>الصنف</th><th>السعر</th><th style={{ width: 120 }}>عدد الملصقات</th></tr></thead>
           <tbody>
             {filtered.slice(0, 60).map((p) => (

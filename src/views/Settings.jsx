@@ -209,7 +209,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <Field label="العنوان"><input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             <Field label="الرقم الضريبي"><input className="input" value={form.taxId} onChange={(e) => setForm({ ...form, taxId: e.target.value })} /></Field>
             <Field label="نسبة ضريبة القيمة المضافة ٪"><input className="input" type="number" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} /></Field>
-            <Field label="طريقة الضريبة"><select className="select" value={form.taxIncluded ? '1' : '0'} onChange={(e) => setForm({ ...form, taxIncluded: e.target.value === '1' })}><option value="1">الأسعار شاملة الضريبة (تظهر محتواة بالفاتورة)</option><option value="0">تُضاف الضريبة على الإجمالي</option></select></Field>
+            <Field label="طريقة الضريبة"><select className="select" value={form.taxIncluded ? '1' : '0'} onChange={(e) => setForm({ ...form, taxIncluded: e.target.value === '1' })}><option value="1">شاملة الضريبة (محتواة بالفاتورة)</option><option value="0">تُضاف الضريبة على الإجمالي</option></select></Field>
             <Field label="رصيد افتتاحي للخزنة (ج.م)"><input className="input" type="number" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></Field>
             <Field label="رسالة أسفل الإيصال" span><input className="input" value={form.receiptMsg} onChange={(e) => setForm({ ...form, receiptMsg: e.target.value })} /></Field>
           </div>
@@ -394,10 +394,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>2.13.0</b></li>
+              <li>إصدار جنة ماركت: <b>2.14.0</b></li>
             </ul>
             <div style={{ marginTop: 14 }}>
-              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — إصدار 2.13.0 (تحميل مباشر)</a>
+              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — إصدار 2.14.0 (تحميل مباشر)</a>
               <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, margin: '10px 0 0' }}>رابط مباشر ثابت من صفحة إصدارات المشروع الرسمية: <span dir="ltr">github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk</span> — الرابط نفسه لا يتغير أبداً ويفتح دائماً <b>آخر إصدار منشور</b>، فيُحدَّث تلقائياً مع كل تطوير جديد. نزّله على الموبايل وثبّته مباشرة.</p>
             </div>
           </div>
