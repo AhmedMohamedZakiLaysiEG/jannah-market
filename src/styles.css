@@ -640,3 +640,49 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr)}
   .lc-datesline{grid-column:auto}
 }
+
+/* ═══════════ 2.4.0 — شريط مواقيت نحيف حيّ: أفق متنقل + تدرّج متحرك + لمسات لامعة ═══════════ */
+.live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.05fr) minmax(0,1.3fr) minmax(0,.8fr);padding:12px 16px 38px;gap:14px;border-radius:18px;background:linear-gradient(120deg,#063f22,#0b6b3a 45%,#0d7a42,#063f22);background-size:220% 220%;animation:lcAurora 16s ease infinite}
+@keyframes lcAurora{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.lc-compact .lc-nextbadge{position:relative;overflow:hidden;font-size:18px;padding:6px 12px}
+.lc-compact .lc-nextbadge::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.5) 50%,transparent 70%);transform:translateX(160%);animation:lcShine 3.8s ease-in-out infinite}
+@keyframes lcShine{0%,55%{transform:translateX(160%)}85%,100%{transform:translateX(-160%)}}
+.lc-compact .lc-hm{font-size:clamp(34px,4.2vw,46px)}
+.lc-compact .lc-secs{width:48px;height:48px}
+.lc-compact .lc-nextat{font-size:12px;margin-top:5px}
+.lc-compact .lc-prayers{padding:10px 12px}
+.lc-compact .lc-prayers-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:8px}
+.lc-compact .lc-prayer{flex-direction:column;align-items:flex-start;gap:1px;padding:7px 9px;transition:transform .18s ease,background .18s ease}
+@media (hover:hover){.lc-compact .lc-prayer:hover{transform:translateY(-2px);background:rgba(255,255,255,.13)}}
+.lc-compact .lc-prayer-name{font-size:11.5px}
+.lc-compact .lc-prayer-time{margin-inline-start:0;font-size:14px}
+.lc-compact .lc-prayer.next{animation:lcNextGlow 2.2s ease-in-out infinite}
+@keyframes lcNextGlow{0%,100%{box-shadow:0 0 0 0 rgba(236,198,92,.45)}50%{box-shadow:0 0 14px 2px rgba(236,198,92,.30)}}
+.lc-dateline{font-size:12.5px;padding:7px 10px;line-height:1.55}
+.lc-horizon{position:absolute;left:16px;right:16px;bottom:5px;height:26px;pointer-events:none}
+.lc-horizon svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.lc-horizon path{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.lc-arcbg{stroke:rgba(255,255,255,.20)}
+.lc-arcfg{stroke:#ecc65c;transition:stroke-dashoffset .95s linear}
+.lc-hdot{position:absolute;width:20px;height:20px;display:grid;place-items:center;font-size:14px;transform:translate(-50%,-50%);transition:left .95s linear,top .95s linear;filter:drop-shadow(0 1px 4px rgba(0,0,0,.45))}
+.lc-hlab{position:absolute;bottom:0;font-size:9.5px;font-weight:700;color:#9fd3b2;white-space:nowrap}
+.lc-hlab.right{right:0}
+.lc-hlab.left{left:0}
+@media (max-width:1100px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.05fr) minmax(0,1.2fr)}
+  .lc-datesline{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 240px}
+}
+@media (max-width:860px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr);padding-bottom:38px}
+  .lc-compact .lc-prayer{flex:0 0 auto;min-width:88px}
+  .lc-dateline{flex:1 1 200px}
+}
+@media (max-width:400px){
+  .lc-compact .lc-hm{font-size:32px}
+  .lc-compact .lc-secs{width:44px;height:44px}
+  .lc-compact .lc-nextbadge{font-size:15px;padding:5px 10px}
+}
+
+/* ضبط قوس الأفق: محصور داخل شريط الأفق ولا يتسرب فوق البطاقة */
+.lc-horizon svg{overflow:hidden}

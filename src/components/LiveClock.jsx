@@ -204,6 +204,10 @@ export default function LiveClock({ compact = false }) {
   const R = 44;
   const CIRC = 2 * Math.PI * R;
   const blinkOff = cd.sNum % 2 === 1;
+  const hp = Math.max(0, Math.min(1, progress / 100));
+  const sunrise = info.today.find((x) => x.key === 'Sunrise');
+  const maghrib = info.today.find((x) => x.key === 'Maghrib');
+  const isDay = sunrise && maghrib ? now >= sunrise.ts && now < maghrib.ts : false;
   return (
     <section className="live-clock-hero lc-compact" role="timer" aria-label={fullLabel}>
       <div className="lc-next">
@@ -231,12 +235,7 @@ export default function LiveClock({ compact = false }) {
             </span>
           </div>
         </div>
-        <div className="lc-nextat">موعدها <b dir="ltr">{next.label}</b> · متبقّي <b dir="ltr">{cd.text}</b></div>
-        <div className="lc-hourbar" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
-        <div className="lc-hourlbl">
-          <span>{prev.icon} {prev.name}: <span dir="ltr">{prev.label}</span></span>
-          <span>{next.icon} {next.name}: <span dir="ltr">{next.label}</span></span>
-        </div>
+        <div className="lc-nextat">موعدها <b dir="ltr">{next.label}</b> بإذن الله</div>
       </div>
 
       <div className="lc-prayers">
@@ -262,6 +261,16 @@ export default function LiveClock({ compact = false }) {
       <div className="lc-datesline">
         <div className="lc-dateline">📅 {c.weekday} • {c.gregWritten} <span className="lc-dnum" dir="ltr">({c.gregNumeric})</span></div>
         <div className="lc-dateline hijri">🌙 {c.hijWritten} <span className="lc-dnum" dir="ltr">({c.hijNumeric})</span></div>
+      </div>
+
+      <div className="lc-horizon" aria-hidden="true">
+        <svg viewBox="0 0 1000 26" preserveAspectRatio="none">
+          <path className="lc-arcbg" d="M988,24 A488,20 0 0 0 12,24" pathLength="1000" />
+          <path className="lc-arcfg" d="M988,24 A488,20 0 0 0 12,24" pathLength="1000" strokeDasharray="1000" strokeDashoffset={1000 * (1 - hp)} />
+        </svg>
+        <span className="lc-hdot" style={{ left: `${98.8 - 97.6 * hp}%`, top: `${92 - 77 * Math.sin(Math.PI * hp)}%` }}>{isDay ? '☀️' : '🌙'}</span>
+        <span className="lc-hlab right">{prev.icon} {prev.name} <span dir="ltr">{prev.label}</span></span>
+        <span className="lc-hlab left">{next.icon} {next.name} <span dir="ltr">{next.label}</span></span>
       </div>
     </section>
   );
