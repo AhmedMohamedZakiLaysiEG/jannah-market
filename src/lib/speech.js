@@ -163,16 +163,6 @@ const GEMINI_DIRECT_MODELS = [
   { name: 'flash25', model: 'gemini-2.5-flash-preview-tts', shape: 'prebuilt', ms: 60000 },
 ];
 
-function paceWordsArClient(ratePct) {
-  if (ratePct >= 15) return 'بسرعة سريعة وحماسية لكن واضحة تماماً';
-  if (ratePct >= 8) return 'بسرعة طبيعية سريعة ومريحة';
-  return 'بهدوء ووضوح وبسرعة معتدلة';
-}
-function styleTextAr(text, ratePct) {
-  const q = /[؟?]\s*$/.test(String(text).trim()) || String(text).includes('؟');
-  return `تحدثي بصوت امرأة مصرية محترفة دافئة وطبيعية تماماً كأنك إنسانة حقيقية تتكلم، بلهجة عامية مصرية واضحة، كأنك مستشارة سوبر ماركت موثوقة تتحدث مع صاحب المحل، ${paceWordsArClient(ratePct)}${q ? '، وبنبرة سؤال طبيعية في النهاية' : ''}. اقرئي النص التالي فقط ولا تضيفي أي شيء آخر: ${text}`;
-}
-
 function pcmToWavBlob(b64, rate = 24000) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
@@ -189,12 +179,12 @@ function pcmToWavBlob(b64, rate = 24000) {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-async function geminiDirectOnce(md, key, text, ratePct, signal) {
+async function geminiDirectOnce(md, key, text, _ratePct, signal) {
   const speechConfig = md.shape === 'voice'
     ? { languageCode: 'ar-EG', voiceConfig: { voice: 'Aoede' } }
     : { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } };
   const body = {
-    contents: [{ parts: [{ text: styleTextAr(text, ratePct) }] }],
+    contents: [{ parts: [{ text }] }], // نص عادي تماماً: اللهجة في النص نفسه، وأي تعليمات أسلوب قد تُقرأ بصوت عالٍ (شُوهِد حياً)
     generationConfig: { responseModalities: ['AUDIO'], speechConfig },
   };
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${md.model}:generateContent`, {

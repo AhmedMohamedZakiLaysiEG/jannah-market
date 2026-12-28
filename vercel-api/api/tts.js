@@ -328,9 +328,9 @@ async function geminiGenerateContent(model, voiceName, text, ratePct, key, { ms 
     : { prebuiltVoiceConfig: { voiceName } };
   const speechConfig = { voiceConfig };
   if (lang) speechConfig.languageCode = 'ar-EG';
-  const partObj = styledPart
-    ? { text, speechMetadata: { style: styleShortAr(text, ratePct) } }
-    : { text: styleText(text, ratePct) };
+  // نص عادي دائماً: اللهجة المصرية في النص نفسه. أي تعليمات أسلوب (مدمجة في النص أو
+  // speechMetadata) إما تُرفض على المجاني أو — الأخطر — تُقرأ بصوت عالٍ (شُوهِد حياً).
+  const partObj = { text };
   const body = {
     contents: [{ parts: [partObj] }],
     generationConfig: {

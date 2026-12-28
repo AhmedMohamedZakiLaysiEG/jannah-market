@@ -44,7 +44,7 @@ async function geminiOnce(md, key, text, ratePct) {
     ? { languageCode: 'ar-EG', voiceConfig: { voice: 'Aoede' } }
     : { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } };
   const body = {
-    contents: [{ parts: [{ text: styleTextAr(text, ratePct) }] }],
+    contents: [{ parts: [{ text }] }], // نص عادي: أي تعليمات أسلوب قد تُقرأ بصوت عالٍ
     generationConfig: { responseModalities: ['AUDIO'], speechConfig },
   };
   const ctrl = new AbortController();
