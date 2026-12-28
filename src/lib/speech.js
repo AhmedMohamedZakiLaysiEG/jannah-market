@@ -275,7 +275,7 @@ function persistSet(key, blob) {
         c[key] = String(rd.result);
         const entries = Object.entries(c);
         let total = entries.reduce((acc, [, v]) => acc + v.length, 0);
-        while (entries.length > 20 || total > 3500000) {
+        while (entries.length > 12 || total > 1200000) {
           const [k0, v0] = entries.shift();
           delete c[k0]; total -= v0.length;
         }

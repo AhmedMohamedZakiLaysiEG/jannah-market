@@ -44,10 +44,37 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
 }
 
 export function Stat({ label, value, hint, icon, cls = '' }) {
+  const str = String(value ?? '');
+  const m = /-?[\d,]*\.?\d+/.exec(str);
+  const target = m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
+  const decimals = m && m[0].includes('.') ? Math.min(2, (m[0].split('.')[1] || '').length) : 0;
+  const [disp, setDisp] = useState(0);
+  const fromRef = useRef(0);
+  useEffect(() => {
+    if (!Number.isFinite(target)) return;
+    const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) { setDisp(target); fromRef.current = target; return; }
+    const from = fromRef.current;
+    const start = performance.now();
+    const dur = 650;
+    let raf = 0;
+    const step = (t) => {
+      const k = Math.max(0, Math.min(1, (t - start) / dur)); // ختم الإطار قد يسبق البدء بجزء من الثانية — لا أرقام سالبة
+      const e = 1 - Math.pow(1 - k, 3);
+      setDisp(from + (target - from) * e);
+      if (k < 1) raf = requestAnimationFrame(step);
+      else fromRef.current = target;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  const shown = Number.isFinite(target) && m
+    ? str.replace(m[0], (Math.round(disp * Math.pow(10, decimals)) / Math.pow(10, decimals)).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }))
+    : str;
   return (
     <div className={`stat ${cls}`}>
       <div className="lbl">{label}</div>
-      <div className="val">{value}</div>
+      <div className="val">{shown}</div>
       {hint && <div className="hint">{hint}</div>}
       {icon && <div className="big-ic">{icon}</div>}
     </div>

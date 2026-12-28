@@ -13,6 +13,7 @@ const emptyForm = (cats) => ({ name: '', barcode: '', sku: '', categoryId: cats[
 export default function Products({ db, mutate, notify, printDoc }) {
   const [tab, setTab] = useState('products');
   const [q, setQ] = useState('');
+  const [shown, setShown] = useState(120);
   const [catF, setCatF] = useState('all');
   const [statusF, setStatusF] = useState('all');
   const [form, setForm] = useState(null);
@@ -307,7 +308,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <table>
               <thead><tr><th>الصنف</th><th>التصنيف</th><th>الشراء</th><th>البيع</th><th>الجملة</th><th>هامش الربح</th><th>المخزون</th><th>الصلاحية</th><th>تنبيهات</th><th>إجراءات</th></tr></thead>
               <tbody>
-                {filtered.map((p) => {
+                {filtered.slice(0, shown).map((p) => {
                   const cat = db.categories.find((c) => c.id === p.categoryId);
                   const margin = p.price > 0 ? ((p.price - p.cost) / p.price) * 100 : 0;
                   const alerts = p.active === false ? [{ type: 'grey', label: 'غير مفعّل' }] : productAlerts(p);
@@ -335,6 +336,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
                     </tr>
                   );
                 })}
+                {filtered.length > shown && <tr><td colSpan={10}><button type="button" className="btn ghost block" onClick={() => setShown((v) => v + 120)}>عرض المزيد — باقي {filtered.length - shown} صنف</button></td></tr>}
                 {filtered.length === 0 && <tr><td colSpan={10}><Empty icon="📦" text="لا توجد أصناف مطابقة — أضف صنفاً جديداً أو استورد CSV" /></td></tr>}
               </tbody>
             </table>

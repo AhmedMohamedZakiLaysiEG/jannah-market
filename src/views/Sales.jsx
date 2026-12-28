@@ -4,6 +4,7 @@ import { Modal, Empty, Receipt, InvoiceA4 } from '../components/ui.jsx';
 
 export default function Sales({ db, mutate, notify, printDoc }) {
   const [q, setQ] = useState('');
+  const [shown, setShown] = useState(120);
   const [payF, setPayF] = useState('all');
   const [dateF, setDateF] = useState('');
   const [detail, setDetail] = useState(null);
@@ -115,7 +116,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
           <table>
             <thead><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>الكاشير</th><th>الأصناف</th><th>الدفع</th><th>الإجمالي</th><th>الحالة</th><th>إجراءات</th></tr></thead>
             <tbody>
-              {filtered.map((s) => (
+              {filtered.slice(0, shown).map((s) => (
                 <tr key={s.id} style={s.type === 'return' ? { background: '#fff7f7' } : undefined}>
                   <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}</td>
                   <td style={{ fontSize: 13 }}>{fmtDateTime(s.date)}</td>
@@ -133,6 +134,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
                   </td>
                 </tr>
               ))}
+              {filtered.length > shown && <tr><td colSpan={9}><button type="button" className="btn ghost block" onClick={() => setShown((v) => v + 120)}>عرض المزيد — باقي {filtered.length - shown} فاتورة</button></td></tr>}
               {filtered.length === 0 && <tr><td colSpan={9}><Empty icon="🧾" text="لا فواتير مطابقة" /></td></tr>}
             </tbody>
           </table>

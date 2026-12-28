@@ -3,7 +3,8 @@ import { money, num, uid, fmtDate, productAlerts } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 
 export default function Purchases({ db, mutate, notify }) {
-  const [showForm, setShowForm] = useState(null); 
+  const [showForm, setShowForm] = useState(null);
+  const [shown, setShown] = useState(120); 
   const [detailId, setDetailId] = useState(null);
   const detail = db.purchases.find((p) => p.id === detailId) || null;
   const [payFor, setPayFor] = useState(null);
@@ -132,7 +133,7 @@ export default function Purchases({ db, mutate, notify }) {
           <table>
             <thead><tr><th>رقم الأمر</th><th>التاريخ</th><th>المورد</th><th>الأصناف</th><th>الإجمالي</th><th>المسدد</th><th>المتبقي</th><th>الحالة</th><th>إجراءات</th></tr></thead>
             <tbody>
-              {sorted.map((po) => (
+              {sorted.slice(0, shown).map((po) => (
                 <tr key={po.id}>
                   <td><b>{po.poNo}</b></td><td>{fmtDate(po.date)}</td><td>{supName(po.supplierId)}</td>
                   <td>{po.items.length} صنف</td><td><b>{money(po.total)}</b></td><td>{money(po.paid)}</td>
@@ -147,6 +148,7 @@ export default function Purchases({ db, mutate, notify }) {
                   </td>
                 </tr>
               ))}
+              {sorted.length > shown && <tr><td colSpan={9}><button type="button" className="btn ghost block" onClick={() => setShown((v) => v + 120)}>عرض المزيد — باقي {sorted.length - shown} أمر</button></td></tr>}
               {sorted.length === 0 && <tr><td colSpan={9}><Empty icon="🚚" text="لا أوامر شراء بعد — أنشئ أول أمر من زر «أمر شراء جديد»" /></td></tr>}
             </tbody>
           </table>

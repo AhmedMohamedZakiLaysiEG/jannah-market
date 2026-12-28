@@ -3,6 +3,40 @@ import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQ
 import jsQR from 'jsqr';
 import { Modal, Receipt, Empty } from '../components/ui.jsx';
 
+const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
+function fireConfetti() {
+  try {
+    if (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = document.createElement('canvas');
+    c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:300';
+    c.width = window.innerWidth; c.height = window.innerHeight;
+    document.body.appendChild(c);
+    const x = c.getContext('2d');
+    if (!x) { c.remove(); return; }
+    const colors = ['#13924f', '#c9a227', '#ecc65c', '#1da55c', '#ffffff'];
+    const parts = Array.from({ length: 90 }, () => ({
+      px: Math.random() * c.width, py: -20 - Math.random() * c.height * 0.35,
+      vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3,
+      s: 5 + Math.random() * 6, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.2,
+      col: colors[(Math.random() * colors.length) | 0],
+    }));
+    const t0 = performance.now();
+    const tick = (t) => {
+      const k = (t - t0) / 1100;
+      x.clearRect(0, 0, c.width, c.height);
+      x.globalAlpha = Math.max(0, 1 - k);
+      for (const p of parts) {
+        p.px += p.vx; p.py += p.vy; p.r += p.vr;
+        x.save(); x.translate(p.px, p.py); x.rotate(p.r);
+        x.fillStyle = p.col; x.fillRect(-p.s / 2, -p.s / 2, p.s, p.s * 0.62);
+        x.restore();
+      }
+      if (k < 1) requestAnimationFrame(tick); else c.remove();
+    };
+    requestAnimationFrame(tick);
+  } catch { }
+}
+
 const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
 
 const scanFeedback = () => {
@@ -26,6 +60,7 @@ const scanFeedback = () => {
 export default function POS({ db, mutate, notify, printDoc, go }) {
   const s = db.settings;
   const [query, setQuery] = useState('');
+  const [posShown, setPosShown] = useState(60);
   const [catId, setCatId] = useState('all');
   const [cart, setCart] = useState([]);
   const cartRef = useRef([]);
@@ -239,6 +274,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       }
     });
     setLastSale(sale); clearCart(); setQuery('');
+    fireConfetti(); buzz([12, 40, 12]);
     notify(`تمت الفاتورة ${sale.invoiceNo} بنجاح ✅`);
     setTimeout(() => searchRef.current?.focus(), 50);
   };
@@ -271,11 +307,11 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               {db.categories.map((c) => <button key={c.id} className={catId === c.id ? 'on' : ''} onClick={() => setCatId(c.id)}>{c.icon} {c.name}</button>)}
             </div>
             <div className="pos-products">
-              {filtered.map((p) => {
+              {filtered.slice(0, posShown).map((p) => {
                 const cat = db.categories.find((c) => c.id === p.categoryId);
                 const low = p.stock <= (p.minStock || 5);
                 return (
-                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}`} onClick={() => { addToCart(p); }}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}`} onClick={() => { buzz(8); addToCart(p); }}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
                     <div className="ic">{p.icon || cat?.icon || '📦'}</div>
@@ -285,6 +321,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                   </button>
                 );
               })}
+              {filtered.length > posShown && <button type="button" className="btn ghost block" style={{ gridColumn: '1 / -1' }} onClick={() => setPosShown((v) => v + 60)}>عرض المزيد — باقي {filtered.length - posShown} صنف</button>}
               {filtered.length === 0 && <Empty icon="🔍" text={query ? `لا نتائج عن «${query}» — جرّب «صنف سريع» لإضافة الباركود` : 'لا توجد أصناف في هذا التصنيف'} />}
             </div>
           </div>

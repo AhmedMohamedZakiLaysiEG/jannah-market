@@ -4,6 +4,7 @@
 
 export const SNAPSHOT_KEY = 'jannah-market-snapshots-v1';
 const MAX_SNAPSHOTS = 10;
+const SNAPSHOT_BUDGET_CHARS = 1200000; // سقف إجمالي لحجم اللقطات حتى لا تخنق مساحةَ قاعدة البيانات الرئيسية
 
 const simpleHash = (str) => {
   let h = 5381;
@@ -29,6 +30,7 @@ export function createSnapshot(dbObj, reason = 'تلقائي') {
     if (list.length && list[0].hash === hash) return list[0];
     const snap = { at: Date.now(), reason: String(reason || 'تلقائي'), hash, db: JSON.parse(ser) };
     const next = [snap, ...list].slice(0, MAX_SNAPSHOTS);
+    while (next.length > 1 && next.reduce((a, x) => a + JSON.stringify(x.db).length, 0) > SNAPSHOT_BUDGET_CHARS) next.pop();
     try {
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(next));
     } catch {
@@ -51,6 +53,7 @@ export const snapshotStats = (snap) => {
 // ─── لقطات محفوظات «جنة» (المحادثات ممنوع فقدانها) ───
 export const CHAT_SNAP_KEY = 'jannah-market-chats-snapshots-v1';
 const MAX_CHAT_SNAPSHOTS = 3;
+const CHAT_SNAPSHOT_BUDGET_CHARS = 500000;
 
 export const listChatSnapshots = () => {
   try {
@@ -69,6 +72,7 @@ export function createChatSnapshot(bookObj, reason = 'تلقائي') {
     if (list.length && list[0].hash === hash) return list[0];
     const snap = { at: Date.now(), reason: String(reason || 'تلقائي'), hash, book: JSON.parse(ser) };
     const next = [snap, ...list].slice(0, MAX_CHAT_SNAPSHOTS);
+    while (next.length > 1 && next.reduce((a, x) => a + JSON.stringify(x.book).length, 0) > CHAT_SNAPSHOT_BUDGET_CHARS) next.pop();
     try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify(next)); }
     catch { try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify([snap])); } catch { return null; } }
     return snap;

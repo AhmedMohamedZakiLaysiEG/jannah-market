@@ -121,9 +121,19 @@ export default function App() {
   const syncNowRef = useRef(null);
 
   useEffect(() => {
-    try { localStorage.setItem(EXISTING_KEY, JSON.stringify(db)); }
+    const serDb = JSON.stringify(db);
+    try { localStorage.setItem(EXISTING_KEY, serDb); storageWarned.current = false; }
     catch {
-      if (!storageWarned.current) {
+      // مساحة ممتلئة: حرّر مكاناً (كاش الصوت + أقدم اللقطات) ثم أعِد الحفظ مرة واحدة قبل أي تنبيه
+      let recovered = false;
+      try {
+        localStorage.removeItem('jannah-tts-cache-v1');
+        const snaps = JSON.parse(localStorage.getItem('jannah-market-snapshots-v1') || '[]');
+        if (Array.isArray(snaps) && snaps.length > 2) localStorage.setItem('jannah-market-snapshots-v1', JSON.stringify(snaps.slice(0, 2)));
+        localStorage.setItem(EXISTING_KEY, serDb);
+        recovered = true;
+      } catch { }
+      if (!recovered && !storageWarned.current) {
         storageWarned.current = true;
         const id = ++toastId.current;
         setToasts((t) => [...t, { id, msg: '⚠️ مساحة التخزين ممتلئة على الجهاز — لم تُحفظ آخر التعديلات! نزّل نسخة احتياطية من الإعدادات.', kind: 'err' }]);

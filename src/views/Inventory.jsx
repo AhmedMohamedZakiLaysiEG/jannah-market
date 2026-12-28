@@ -7,6 +7,7 @@ const REASONS = ['تسوية جرد', 'هالك / تالف', 'كسر', 'انته
 export default function Inventory({ db, mutate, notify }) {
   const [tab, setTab] = useState('stock');
   const [q, setQ] = useState('');
+  const [shown, setShown] = useState(120);
   const [adjust, setAdjust] = useState(null); 
   const [adjForm, setAdjForm] = useState({ qty: '', reason: 'تسوية جرد' });
   const [counts, setCounts] = useState({}); 
@@ -90,7 +91,7 @@ export default function Inventory({ db, mutate, notify }) {
             <table>
               <thead><tr><th>الصنف</th><th>المخزون الحالي</th><th>قيمة بالتكلفة</th><th>حد الطلب</th><th>الصلاحية</th><th>الحالة</th><th>تسوية سريعة</th></tr></thead>
               <tbody>
-                {filtered.map((p) => {
+                {filtered.slice(0, shown).map((p) => {
                   const alerts = productAlerts(p);
                   return (
                     <tr key={p.id}>
@@ -109,6 +110,7 @@ export default function Inventory({ db, mutate, notify }) {
                     </tr>
                   );
                 })}
+                {filtered.length > shown && <tr><td colSpan={7}><button type="button" className="btn ghost block" onClick={() => setShown((v) => v + 120)}>عرض المزيد — باقي {filtered.length - shown} صنف</button></td></tr>}
                 {filtered.length === 0 && <tr><td colSpan={7}><Empty text="لا نتائج" /></td></tr>}
               </tbody>
             </table>
@@ -123,7 +125,7 @@ export default function Inventory({ db, mutate, notify }) {
             <table>
               <thead><tr><th>الصنف</th><th>المخزون في النظام</th><th>العدد الفعلي</th><th>الفرق</th></tr></thead>
               <tbody>
-                {db.products.filter((p) => p.active !== false).map((p) => {
+                {db.products.filter((p) => p.active !== false).slice(0, shown).map((p) => {
                   const actual = counts[p.id];
                   const diff = actual === '' || actual == null ? null : Math.round((parseFloat(actual || 0) - p.stock) * 100) / 100;
                   return (
@@ -135,6 +137,7 @@ export default function Inventory({ db, mutate, notify }) {
                     </tr>
                   );
                 })}
+                {db.products.filter((p) => p.active !== false).length > shown && <tr><td colSpan={4}><button type="button" className="btn ghost block" onClick={() => setShown((v) => v + 120)}>عرض المزيد من الأصناف للجرد</button></td></tr>}
               </tbody>
             </table>
           </div>
