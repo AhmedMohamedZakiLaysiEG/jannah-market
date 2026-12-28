@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr } from '../lib/utils.js';
 import { Modal, Receipt, Empty } from '../components/ui.jsx';
 
-const loadHeld = () => { try { return JSON.parse(localStorage.getItem('jannah-held') || '[]'); } catch { return []; } };
+const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
 
-export default function POS({ db, mutate, notify, printDoc }) {
+export default function POS({ db, mutate, notify, printDoc, go }) {
   const s = db.settings;
   const [query, setQuery] = useState('');
   const [catId, setCatId] = useState('all');
   const [cart, setCart] = useState([]);
+  const cartRef = useRef([]);
   const [cashierId, setCashierId] = useState(() => db.employees.find((e) => e.active && e.role === 'كاشير')?.id || db.employees[0]?.id || '');
   const [customerId, setCustomerId] = useState('');
   const [payment, setPayment] = useState('نقدي');
@@ -19,7 +20,7 @@ export default function POS({ db, mutate, notify, printDoc }) {
   const [tendered, setTendered] = useState('');
   const [redeemPoints, setRedeemPoints] = useState(0);
   const [lastSale, setLastSale] = useState(null);
-  const [held, setHeld] = useState(loadHeld);
+  const held = db.heldBills || [];
   const [showHeld, setShowHeld] = useState(false);
   const [showCust, setShowCust] = useState(false);
   const [showQuickProd, setShowQuickProd] = useState(false);
@@ -28,7 +29,14 @@ export default function POS({ db, mutate, notify, printDoc }) {
   const scanBuffer = useRef({ text: '', last: 0 });
 
   useEffect(() => { searchRef.current?.focus(); }, []);
-  useEffect(() => { localStorage.setItem('jannah-held', JSON.stringify(held)); }, [held]);
+  useEffect(() => { cartRef.current = cart; }, [cart]);
+
+  // Keep the selected cashier valid if employees change (deleted/deactivated).
+  useEffect(() => {
+    const valid = db.employees.filter((e) => e.active && ['كاشير', 'مدير'].includes(e.role));
+    if (!valid.some((e) => e.id === cashierId)) setCashierId(valid[0]?.id || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db.employees]);
 
   const activeCashiers = db.employees.filter((e) => e.active && ['كاشير', 'مدير'].includes(e.role));
   const customer = db.customers.find((c) => c.id === customerId);
@@ -40,30 +48,55 @@ export default function POS({ db, mutate, notify, printDoc }) {
       .filter((p) => !q || p.name.includes(q) || (p.barcode || '').includes(q) || (p.sku || '').toLowerCase().includes(q.toLowerCase()));
   }, [db.products, query, catId]);
 
+  const applyCart = (next) => { cartRef.current = next; setCart(next); };
+
   const addToCart = (p, qty = 1) => {
-    if (!p) return;
-    setCart((prev) => {
-      const ex = prev.find((c) => c.productId === p.id);
-      if (ex) {
-        const nq = Math.round((ex.qty + qty) * 100) / 100;
-        if (nq > p.stock && p.stock >= 0) { notify(`المخزون المتاح من «${p.name}» هو ${num(p.stock, 1)} فقط`, 'err'); return prev; }
-        return prev.map((c) => c.productId === p.id ? { ...c, qty: nq } : c);
-      }
-      return [...prev, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty, price: p.price, cost: p.cost || 0 }];
-    });
+    if (!p) return false;
+    const addQty = isWeightUnit(p.unit) ? Math.round(qty * 100) / 100 : Math.max(1, Math.round(qty));
+    const ex = cartRef.current.find((c) => c.productId === p.id);
+    const nextQty = Math.round(((ex?.qty || 0) + addQty) * 100) / 100;
+    const stock = Number(p.stock) || 0;
+    if (nextQty > stock) { notify(`المخزون المتاح من «${p.name}» هو ${num(stock, 1)} فقط`, 'err'); return false; }
+    applyCart(ex
+      ? cartRef.current.map((c) => c.productId === p.id ? { ...c, qty: nextQty } : c)
+      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: p.price, cost: p.cost || 0 }]);
+    return true;
   };
 
-  // hardware barcode scanner: fast keystrokes ending with Enter
+  // Validated quantity setter for +/− buttons and qty inputs:
+  // integer-only for piece units, never above stock, removes the line at <= 0.
+  const setCartQty = (productId, rawQty) => {
+    const line = cartRef.current.find((c) => c.productId === productId);
+    if (!line) return;
+    const p = db.products.find((x) => x.id === productId);
+    let v = parseFloat(rawQty);
+    if (Number.isNaN(v)) return;
+    v = isWeightUnit(line.unit) ? Math.round(v * 100) / 100 : Math.round(v);
+    if (v <= 0) { applyCart(cartRef.current.filter((c) => c.productId !== productId)); return; }
+    if (p && v > (Number(p.stock) || 0)) {
+      notify(`المخزون المتاح من «${p.name}» هو ${num(p.stock, 1)} فقط`, 'err');
+      v = isWeightUnit(line.unit) ? (Number(p.stock) || 0) : Math.floor(Number(p.stock) || 0);
+      if (v <= 0) { applyCart(cartRef.current.filter((c) => c.productId !== productId)); return; }
+    }
+    applyCart(cartRef.current.map((c) => c.productId === productId ? { ...c, qty: v } : c));
+  };
+
+  // Hardware barcode scanner: fast keystrokes ending with Enter. When the
+  // search input is focused, ITS Enter handler runs instead (using the DOM
+  // value, race-free) — this global handler must stay out of the way, or a
+  // scanned code is added twice.
   useEffect(() => {
     const onKey = (e) => {
-      if (e.target.matches('input,textarea,select') && document.activeElement !== searchRef.current) return;
+      if (e.target.matches('input,textarea,select')) return;
+      if (document.querySelector('.overlay')) return; // a modal is open
       const now = Date.now();
       if (now - scanBuffer.current.last > 120) scanBuffer.current.text = '';
       scanBuffer.current.last = now;
       if (e.key === 'Enter' && scanBuffer.current.text.length >= 3) {
         const code = scanBuffer.current.text; scanBuffer.current.text = '';
         const p = db.products.find((x) => x.barcode === code);
-        if (p) { addToCart(p); setQuery(''); notify(`تمت إضافة: ${p.name}`); }
+        if (p) { if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
+        else notify(`الباركود ${code} غير مسجل — أضفه بـ«صنف سريع»`, 'err');
         return;
       }
       if (e.key.length === 1) scanBuffer.current.text += e.key;
@@ -75,12 +108,22 @@ export default function POS({ db, mutate, notify, printDoc }) {
 
   const subtotal = cart.reduce((a, c) => a + c.qty * c.price, 0);
   const cogs = cart.reduce((a, c) => a + c.qty * c.cost, 0);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   let couponDisc = 0;
-  if (coupon) couponDisc = coupon.type === 'percent' ? subtotal * coupon.value / 100 : Math.min(coupon.value, subtotal);
-  let manual = parseFloat(manualDisc) || 0;
-  if (discType === 'percent') manual = subtotal * manual / 100;
+  if (coupon) couponDisc = coupon.type === 'percent'
+    ? subtotal * clamp(Number(coupon.value) || 0, 0, 100) / 100
+    : Math.min(Math.max(0, Number(coupon.value) || 0), subtotal);
+  const manualRaw = parseFloat(manualDisc) || 0;
+  let manual = discType === 'percent'
+    ? subtotal * clamp(manualRaw, 0, 100) / 100
+    : Math.max(0, manualRaw);
   manual = Math.min(manual, subtotal);
-  const redeemValue = Math.min((parseFloat(redeemPoints) || 0) * (s.pointValue || 1), customer?.points || 0) ;
+  // Points redemption: cap the NUMBER of points at the customer's balance,
+  // then convert to money. (Previously the money value was capped at the raw
+  // points count — only coincidentally right when pointValue = 1.)
+  const custPoints = customer ? Math.max(0, Math.floor(Number(customer.points) || 0)) : 0;
+  const redeemPts = Math.min(Math.max(0, Math.floor(parseFloat(redeemPoints) || 0)), custPoints);
+  const redeemValue = redeemPts * (Number(s.pointValue) > 0 ? Number(s.pointValue) : 1);
   const discount = Math.min(subtotal, couponDisc + manual + redeemValue);
   const netBeforeTax = subtotal - discount;
   const tax = s.taxIncluded ? netBeforeTax * (s.taxRate || 0) / (100 + (s.taxRate || 0)) : netBeforeTax * (s.taxRate || 0) / 100;
@@ -97,13 +140,37 @@ export default function POS({ db, mutate, notify, printDoc }) {
     setCoupon(c); notify(`تم تطبيق كود ${c.code} 🎉`);
   };
 
-  const clearCart = () => { setCart([]); setCoupon(null); setCouponInput(''); setManualDisc(''); setTendered(''); setRedeemPoints(0); setCustomerId(''); setPayment('نقدي'); };
+  const clearCart = () => { applyCart([]); setCoupon(null); setCouponInput(''); setManualDisc(''); setTendered(''); setRedeemPoints(0); setCustomerId(''); setPayment('نقدي'); };
 
   const holdBill = () => {
     if (!cart.length) return notify('السلة فارغة', 'err');
     const label = `فاتورة ${new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })} — ${money(subtotal)}`;
-    setHeld((h) => [{ id: uid('hold'), label, date: new Date().toISOString(), cart, customerId, payment, cashierId }, ...h]);
+    const heldBill = {
+      id: uid('hold'), label, date: new Date().toISOString(), cart,
+      customerId, payment, cashierId,
+      coupon: coupon ? { code: coupon.code, type: coupon.type, value: coupon.value } : null,
+      manualDisc, discType, redeemPoints, tendered,
+    };
+    mutate((d) => { d.heldBills = [heldBill, ...(d.heldBills || [])]; });
     clearCart(); notify('تم تعليق الفاتورة 📌');
+  };
+
+  const resumeHeld = (h) => {
+    const valid = h.cart.filter((c) => db.products.some((p) => p.id === c.productId));
+    const missing = h.cart.length - valid.length;
+    applyCart(valid);
+    setCustomerId(db.customers.some((c) => c.id === h.customerId) ? h.customerId : '');
+    setPayment(h.payment || 'نقدي');
+    setCashierId(activeCashiers.some((e) => e.id === h.cashierId) ? h.cashierId : cashierId);
+    setCoupon(h.coupon || null);
+    setCouponInput(h.coupon?.code || '');
+    setManualDisc(h.manualDisc || '');
+    setDiscType(h.discType || 'fixed');
+    setRedeemPoints(h.redeemPoints || 0);
+    setTendered(h.tendered || '');
+    mutate((d) => { d.heldBills = (d.heldBills || []).filter((x) => x.id !== h.id); });
+    setShowHeld(false);
+    notify(missing ? `تم استرجاع الفاتورة — حُذف ${missing} صنف لم يعد موجوداً بالمخزون` : 'تم استرجاع الفاتورة المعلّقة', missing ? 'err' : 'ok');
   };
 
   const checkout = () => {
@@ -115,17 +182,22 @@ export default function POS({ db, mutate, notify, printDoc }) {
     if (payment === 'نقدي' && tenderedNum > 0 && tenderedNum < total) return notify('المبلغ المُسلّم أقل من الإجمالي', 'err');
     for (const c of cart) {
       const p = db.products.find((x) => x.id === c.productId);
-      if (p && c.qty > p.stock) return notify(`المخزون لا يكفي: ${p.name} (متاح ${num(p.stock, 1)})`, 'err');
+      if (!p) return notify(`الصنف «${c.name}» لم يعد موجوداً — احذفه من السلة (🗑) ثم أعد المحاولة`, 'err');
+      if (c.qty > p.stock) return notify(`المخزون لا يكفي: ${p.name} (متاح ${num(p.stock, 1)})`, 'err');
+      if (c.price < 0) return notify(`سعر «${p.name}» سالب — صحّح السعر أولاً`, 'err');
     }
-    const paidCashPart = Math.max(0, total - redeemValue);
-    const pointsEarned = Math.floor(paidCashPart / 100) * (s.pointsPer100 || 1);
+    // `total` already reflects every discount including points redemption —
+    // do NOT subtract redeemValue again (that double-counted the discount in
+    // lifetime purchases, earned points and آجل balances).
+    const pointsEarned = Math.floor(Math.max(0, total) / 100) * (s.pointsPer100 || 1);
     const sale = {
       id: uid('sale'), invoiceNo: `INV-${s.invoiceSeq}`, date: new Date().toISOString(),
       items: cart.map((c) => ({ productId: c.productId, name: c.name, barcode: c.barcode, unit: c.unit, qty: c.qty, price: c.price, cost: c.cost, returnedQty: 0 })),
-      subtotal, discount, couponCode: coupon?.code || '', tax: Math.round(tax * 100) / 100, total: Math.round(total * 100) / 100,
-      profit: Math.round(profit * 100) / 100, payment, tendered: payment === 'نقدي' ? tenderedNum : 0, change: Math.max(0, change),
-      customerId: customerId || '', cashierId, status: 'مكتملة', type: 'sale',
-      pointsEarned, pointsRedeemed: redeemValue > 0 ? Math.floor(redeemValue / (s.pointValue || 1)) : 0,
+      subtotal: Math.round(subtotal * 100) / 100, discount: Math.round(discount * 100) / 100,
+      couponCode: coupon?.code || '', tax: Math.round(tax * 100) / 100, total: Math.round(total * 100) / 100,
+      profit: Math.round(profit * 100) / 100, payment, tendered: payment === 'نقدي' ? tenderedNum : 0, change: Math.max(0, Math.round(change * 100) / 100),
+      customerId: customerId || '', cashierId, status: 'مكتملة', type: 'sale', taxIncluded: !!s.taxIncluded,
+      pointsEarned, pointsRedeemed: redeemPts,
     };
     mutate((d) => {
       d.settings.invoiceSeq += 1;
@@ -140,10 +212,10 @@ export default function POS({ db, mutate, notify, printDoc }) {
       if (customer) {
         const cu = d.customers.find((x) => x.id === customer.id);
         if (cu) {
-          cu.lifetime = (cu.lifetime || 0) + paidCashPart;
+          cu.lifetime = Math.round(((cu.lifetime || 0) + sale.total) * 100) / 100;
           cu.lastPurchase = todayStr();
-          cu.points = Math.max(0, (cu.points || 0) - sale.pointsRedeemed + pointsEarned);
-          if (payment === 'آجل') cu.balance = (cu.balance || 0) + (total - redeemValue);
+          cu.points = Math.max(0, (cu.points || 0) - redeemPts + pointsEarned);
+          if (payment === 'آجل') cu.balance = Math.round(((cu.balance || 0) + sale.total) * 100) / 100;
         }
       }
     });
@@ -163,7 +235,14 @@ export default function POS({ db, mutate, notify, printDoc }) {
               <div className="search">
                 <span className="sic">🔍</span>
                 <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { const p = filtered.find((x) => x.barcode === query.trim()) || filtered[0]; if (p) { addToCart(p); setQuery(''); } } }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    // Read the DOM value directly: with a fast hardware scanner
+                    // React state may lag the last keystrokes.
+                    const code = e.currentTarget.value.trim();
+                    const p = db.products.find((x) => x.barcode === code) || filtered.find((x) => x.barcode === code) || filtered[0];
+                    if (p && addToCart(p)) setQuery('');
+                  }}
                   placeholder="ابحث بالاسم أو امسح الباركود (SCANNER)..." />
               </div>
               <button className="btn ghost" onClick={() => setScanCam(true)}>📷 كاميرا</button>
@@ -178,7 +257,7 @@ export default function POS({ db, mutate, notify, printDoc }) {
                 const cat = db.categories.find((c) => c.id === p.categoryId);
                 const low = p.stock <= (p.minStock || 5);
                 return (
-                  <button key={p.id} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}`} onClick={() => { addToCart(p); }}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}`} onClick={() => { addToCart(p); }}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
                     <div className="ic">{p.icon || cat?.icon || '📦'}</div>
@@ -204,11 +283,17 @@ export default function POS({ db, mutate, notify, printDoc }) {
               <select className="select" value={cashierId} onChange={(e) => setCashierId(e.target.value)}>
                 {activeCashiers.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.role})</option>)}
               </select>
+              {!activeCashiers.length && (
+                <div className="alertbox warn" style={{ marginTop: 8, marginBottom: 0, padding: '8px 10px', fontSize: 12.5 }}>
+                  لا يوجد موظف كاشير نشط —{' '}
+                  <button className="btn ghost sm" onClick={() => go('employees')}>أضف موظفاً من هنا</button>
+                </div>
+              )}
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label className="fl">العميل</label>
               <div className="row" style={{ gap: 5 }}>
-                <select className="select" style={{ flex: 1 }} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                <select className="select" style={{ flex: 1 }} value={customerId} onChange={(e) => { setCustomerId(e.target.value); setRedeemPoints(0); }}>
                   <option value="">زبون عابر</option>
                   {db.customers.filter((c) => c.active !== false).map((c) => <option key={c.id} value={c.id}>{c.name}{c.balance > 0 ? ` (عليه ${num(c.balance, 0)})` : ''}</option>)}
                 </select>
@@ -219,30 +304,31 @@ export default function POS({ db, mutate, notify, printDoc }) {
 
           <div style={{ maxHeight: 290, overflowY: 'auto', marginTop: 8 }}>
             {cart.length === 0 && <Empty icon="🛒" text="السلة فارغة — اضغط على أي صنف أو امسح باركود" />}
-            {cart.map((c) => (
-              <div className="cart-row" key={c.productId}>
-                <div>
-                  <div className="nm">{c.name}</div>
-                  <div className="meta">
-                    <input type="number" step="0.25" min="0" value={c.price} style={{ width: 72, padding: '2px 6px' }}
-                      onChange={(e) => setCart((prev) => prev.map((x) => x.productId === c.productId ? { ...x, price: parseFloat(e.target.value) || 0 } : x))} aria-label="السعر" /> ج.م
-                    {' '}× {c.unit}
+            {cart.map((c) => {
+              const step = isWeightUnit(c.unit) ? 0.5 : 1;
+              return (
+                <div className="cart-row" key={c.productId}>
+                  <div>
+                    <div className="nm">{c.name}</div>
+                    <div className="meta">
+                      <input type="number" step="0.01" min="0" value={c.price} style={{ width: 72, padding: '2px 6px' }}
+                        onChange={(e) => applyCart(cartRef.current.map((x) => x.productId === c.productId ? { ...x, price: Math.max(0, parseFloat(e.target.value) || 0) } : x))} aria-label="السعر" /> ج.م
+                      {' '}× {c.unit}
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'left' }}>
+                    <b>{money(c.qty * c.price)}</b>
+                    <div className="qtyctl" style={{ marginTop: 3 }}>
+                      <button onClick={() => setCartQty(c.productId, c.qty + step)}>+</button>
+                      <input type="number" step={isWeightUnit(c.unit) ? '0.25' : '1'} min="0" value={c.qty}
+                        onChange={(e) => setCartQty(c.productId, e.target.value)} />
+                      <button onClick={() => setCartQty(c.productId, c.qty - step)}>−</button>
+                      <button onClick={() => applyCart(cartRef.current.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
+                    </div>
                   </div>
                 </div>
-                <div style={{ textAlign: 'left' }}>
-                  <b>{money(c.qty * c.price)}</b>
-                  <div className="qtyctl" style={{ marginTop: 3 }}>
-                    <button onClick={() => setCart((p) => p.map((x) => x.productId === c.productId ? { ...x, qty: Math.round((x.qty + 1) * 100) / 100 } : x))}>+</button>
-                    <input type="number" step="0.25" min="0" value={c.qty} onChange={(e) => {
-                      const v = parseFloat(e.target.value) || 0;
-                      setCart((p) => v <= 0 ? p.filter((x) => x.productId !== c.productId) : p.map((x) => x.productId === c.productId ? { ...x, qty: v } : x));
-                    }} />
-                    <button onClick={() => setCart((p) => p.map((x) => x.productId === c.productId ? { ...x, qty: Math.round((x.qty - 1) * 100) / 100 } : x).filter((x) => x.qty > 0))}>−</button>
-                    <button onClick={() => setCart((p) => p.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="row" style={{ marginTop: 8 }}>
@@ -254,12 +340,12 @@ export default function POS({ db, mutate, notify, printDoc }) {
             <select className="select" style={{ width: 105 }} value={discType} onChange={(e) => setDiscType(e.target.value)}>
               <option value="fixed">خصم ج.م</option><option value="percent">خصم ٪</option>
             </select>
-            <input className="input" style={{ flex: 1 }} type="number" min="0" placeholder="خصم يدوي" value={manualDisc} onChange={(e) => setManualDisc(e.target.value)} />
+            <input className="input" style={{ flex: 1 }} type="number" min="0" max={discType === 'percent' ? 100 : undefined} placeholder="خصم يدوي" value={manualDisc} onChange={(e) => setManualDisc(e.target.value)} />
           </div>
           {customer && customer.points > 0 && (
             <div className="row" style={{ marginTop: 6 }}>
               <span style={{ fontSize: 13 }}>⭐ نقاط العميل: <b>{num(customer.points, 0)}</b> (النقطة = {money(s.pointValue || 1)})</span>
-              <input className="input" style={{ width: 110 }} type="number" min="0" max={customer.points} placeholder="استبدال" value={redeemPoints || ''} onChange={(e) => setRedeemPoints(e.target.value)} />
+              <input className="input" style={{ width: 110 }} type="number" min="0" max={custPoints} placeholder="استبدال" value={redeemPoints || ''} onChange={(e) => setRedeemPoints(e.target.value)} />
             </div>
           )}
 
@@ -281,7 +367,7 @@ export default function POS({ db, mutate, notify, printDoc }) {
             <>
               <input className="input" inputMode="decimal" placeholder="المبلغ المُسلّم من العميل (لحساب الباقي)" value={tendered} onChange={(e) => setTendered(e.target.value.replace(/[^0-9.]/g, ''))} />
               <div className="kbd-grid" style={{ marginTop: 8 }}>
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0, '⌫', 'C'].map((k) => <button key={k} onClick={() => pressKey(String(k))}>{k}</button>)}
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0, '⌫', 'C'].map((k) => <button key={k} onClick={() => pressKey(String(k))}>{k}</button>)}
               </div>
               <div className="row" style={{ marginTop: 8 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>إكمال سريع:</span>
@@ -291,7 +377,7 @@ export default function POS({ db, mutate, notify, printDoc }) {
             </>
           )}
 
-          <button className="btn block" style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — {money(total)}</button>
+          <button className="btn block" disabled={!cart.length} style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — {money(total)}</button>
           <div className="row" style={{ marginTop: 8 }}>
             <button className="btn ghost sm" style={{ flex: 1 }} onClick={holdBill}>📌 تعليق الفاتورة</button>
             <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => setShowHeld(true)}>📂 المعلّقة ({held.length})</button>
@@ -318,15 +404,15 @@ export default function POS({ db, mutate, notify, printDoc }) {
             <div key={h.id} className="spread" style={{ padding: '10px 0', borderBottom: '1px dashed var(--line)' }}>
               <span><b>{h.label}</b><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{h.cart.length} صنف</span></span>
               <span className="row">
-                <button className="btn sm" onClick={() => { setCart(h.cart); setCustomerId(h.customerId || ''); setPayment(h.payment || 'نقدي'); setCashierId(h.cashierId || cashierId); setHeld((x) => x.filter((y) => y.id !== h.id)); setShowHeld(false); notify('تم استرجاع الفاتورة المعلّقة'); }}>استرجاع</button>
-                <button className="btn danger sm" onClick={() => setHeld((x) => x.filter((y) => y.id !== h.id))}>حذف</button>
+                <button className="btn sm" onClick={() => resumeHeld(h)}>استرجاع</button>
+                <button className="btn danger sm" onClick={() => mutate((d) => { d.heldBills = (d.heldBills || []).filter((x) => x.id !== h.id); })}>حذف</button>
               </span>
             </div>
           ))}
         </Modal>
       )}
 
-      {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setShowCust(false); }} goCustomersNote />}
+      {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct onClose={() => setShowQuickProd(false)} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); addToCart(p); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
@@ -344,7 +430,7 @@ function QuickCustomer({ onClose, mutate, notify, onDone }) {
       <button className="btn block" onClick={() => {
         if (!f.name.trim()) return notify('اكتب اسم العميل', 'err');
         const id = uid('cus');
-        mutate((d) => d.customers.push({ id, name: f.name, phone: f.phone, address: '', balance: 0, points: 0, lifetime: 0, creditLimit: 0, active: true, lastPurchase: '', notes: '' }));
+        mutate((d) => d.customers.push({ id, name: f.name.trim(), phone: f.phone.trim(), address: '', balance: 0, points: 0, lifetime: 0, creditLimit: 0, active: true, lastPurchase: '', notes: '' }));
         notify('تمت إضافة العميل ✅'); onDone(id);
       }}>حفظ العميل</button>
     </Modal>
@@ -358,9 +444,9 @@ function QuickProduct({ onClose, db, mutate, notify, onDone }) {
       <div className="form-grid">
         <div className="field"><label className="fl">اسم الصنف *</label><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div className="field"><label className="fl">الباركود</label><input className="input" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} /></div>
-        <div className="field"><label className="fl">سعر البيع *</label><input className="input" type="number" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
-        <div className="field"><label className="fl">سعر الشراء</label><input className="input" type="number" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></div>
-        <div className="field"><label className="fl">الكمية الابتدائية</label><input className="input" type="number" value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} /></div>
+        <div className="field"><label className="fl">سعر البيع *</label><input className="input" type="number" min="0" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
+        <div className="field"><label className="fl">سعر الشراء</label><input className="input" type="number" min="0" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} /></div>
+        <div className="field"><label className="fl">الكمية الابتدائية</label><input className="input" type="number" min="0" value={f.stock} onChange={(e) => setF({ ...f, stock: e.target.value })} /></div>
         <div className="field"><label className="fl">الوحدة</label>
           <select className="select" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{['قطعة', 'علبة', 'كيس', 'زجاجة', 'كجم', 'لتر', 'طبق', 'ربطة'].map((u) => <option key={u}>{u}</option>)}</select>
         </div>
@@ -369,10 +455,18 @@ function QuickProduct({ onClose, db, mutate, notify, onDone }) {
         </div>
       </div>
       <button className="btn block" onClick={() => {
-        if (!f.name.trim() || !parseFloat(f.price)) return notify('اكتب اسم الصنف وسعر البيع', 'err');
-        const p = { id: uid('p'), name: f.name, barcode: f.barcode || String(Date.now()).slice(-8), sku: '', categoryId: f.categoryId, brand: '', unit: f.unit, cost: parseFloat(f.cost) || 0, price: parseFloat(f.price), wholesale: 0, stock: parseFloat(f.stock) || 0, minStock: 3, expiry: '', supplierId: '', icon: '📦', active: true };
+        const price = parseFloat(f.price);
+        const cost = parseFloat(f.cost) || 0;
+        const stock = parseFloat(f.stock) || 0;
+        const barcode = f.barcode.trim();
+        if (!f.name.trim()) return notify('اكتب اسم الصنف', 'err');
+        if (!(price > 0)) return notify('اكتب سعر بيع صحيح أكبر من صفر', 'err');
+        if (cost < 0 || stock < 0) return notify('سعر الشراء والكمية لا يمكن أن يكونا سالبين', 'err');
+        if (barcode && db.products.some((x) => x.barcode === barcode)) return notify('هذا الباركود مسجل لصنف آخر بالفعل', 'err');
+        const p = { id: uid('p'), name: f.name.trim(), barcode: barcode || String(Date.now()).slice(-8), sku: '', categoryId: f.categoryId, brand: '', unit: f.unit, cost, price, wholesale: 0, stock, minStock: 3, expiry: '', supplierId: '', icon: '📦', active: true };
         mutate((d) => d.products.push(p));
-        notify('تمت إضافة الصنف وإضافته للسلة ✅'); onDone(p);
+        if (stock > 0) { notify('تمت إضافة الصنف وإضافته للسلة ✅'); onDone(p); }
+        else { notify('تمت إضافة الصنف للكتالوج — المخزون صفر فلم يُضف للسلة'); onClose(); }
       }}>حفظ وإضافة للسلة</button>
     </Modal>
   );
@@ -388,8 +482,10 @@ function CameraScan({ db, onClose, onFound, notify }) {
       try {
         if (!('BarcodeDetector' in window)) { setErr('متصفحك لا يدعم مسح الباركود بالكاميرا — استخدم قارئ USB أو ابحث بالاسم.'); return; }
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; } // unmounted while waiting for permission — don't leak the camera
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        if (!alive) return;
         const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e'] });
         const loop = async () => {
           if (!alive || !videoRef.current) return;
@@ -406,7 +502,7 @@ function CameraScan({ db, onClose, onFound, notify }) {
         loop();
       } catch { if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح الإذن.'); }
     })();
-    return () => { alive = false; cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); };
+    return () => { alive = false; cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (

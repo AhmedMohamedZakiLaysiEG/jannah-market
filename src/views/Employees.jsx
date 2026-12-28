@@ -1,25 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { money, num, uid, todayStr, fmtDate } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat } from '../components/ui.jsx';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
-const ATT_KEY = 'jannah-attendance-v1';
-const loadAtt = () => { try { return JSON.parse(localStorage.getItem(ATT_KEY) || '{}'); } catch { return {}; } };
 
 export default function Employees({ db, mutate, notify, printDoc }) {
   const [form, setForm] = useState(null);
-  const [att, setAtt] = useState(loadAtt);
+  // Attendance lives in the main DB so it is included in backups (legacy
+  // localStorage data is migrated on load in App.jsx).
+  const att = db.attendance || {};
   const [shiftEmp, setShiftEmp] = useState(() => db.employees.find((e) => e.role === 'كاشير')?.id || '');
   const [shiftDate, setShiftDate] = useState(todayStr());
 
   const setAttendance = (empId, val) => {
-    setAtt((prev) => {
-      const next = { ...prev, [todayStr()]: { ...(prev[todayStr()] || {}), [empId]: val } };
-      localStorage.setItem(ATT_KEY, JSON.stringify(next));
-      return next;
+    const today = todayStr();
+    mutate((d) => {
+      d.attendance = d.attendance || {};
+      d.attendance[today] = { ...(d.attendance[today] || {}), [empId]: val };
     });
     notify(val === 'حاضر' ? 'تم تسجيل الحضور ✅' : `تم تسجيل: ${val}`);
   };
+
+  useEffect(() => {
+    if (shiftEmp && !db.employees.some((e) => e.id === shiftEmp)) setShiftEmp(db.employees[0]?.id || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db.employees]);
 
   const todayAtt = att[todayStr()] || {};
 
@@ -89,7 +94,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             {db.employees.length === 0 && <tr><td colSpan={8}><Empty icon="👔" text="لا موظفين — أضف أول موظف" /></td></tr>}
           </tbody>
         </table></div>
-        <div className="alertbox ok" style={{ marginTop: 10 }}>🔐 الصلاحيات: المدير يرى كل شيء · الكاشير يبيع ويطبع فقط · أمين المخزن يعدّل المخزون والمشتريات. اختيار الكاشير يتم من شاشة POS.</div>
+        <div className="alertbox ok" style={{ marginTop: 10 }}>👔 الأدوار هنا لتنظيم الورديات والتقارير (الكاشير يظهر في إقفال الوردية، أمين المخزن في المشتريات...). ملحوظة: التطبيق حالياً بلا قفل دخول — أي شخص يفتح التطبيق يرى كل الشاشات، فلا تعتمد على الـPIN كحماية فعلية.</div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))' }}>
@@ -99,7 +104,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <div key={e.id} className="spread" style={{ padding: '8px 0', borderBottom: '1px dashed var(--line)' }}>
               <b style={{ fontSize: 14 }}>{e.name} <span className="badge grey">{e.role}</span></b>
               <div className="chips">
-                {['حاضر', 'غياب', 'إجازة'].map((v) => <button key={v} className="sm-btn" style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 99, border: '1.5px solid var(--line)', background: todayAtt[e.id] === v ? (v === 'حاضر' ? 'var(--green)' : v === 'غياب' ? 'var(--danger)' : 'var(--warn)') : '#fff', color: todayAtt[e.id] === v ? '#fff' : 'var(--ink)', fontWeight: 700, cursor: 'pointer' }} onClick={() => setAttendance(e.id, v)}>{v}</button>)}
+                {['حاضر', 'غياب', 'إجازة'].map((v) => <button key={v} style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 99, border: '1.5px solid var(--line)', background: todayAtt[e.id] === v ? (v === 'حاضر' ? 'var(--green)' : v === 'غياب' ? 'var(--danger)' : 'var(--warn)') : '#fff', color: todayAtt[e.id] === v ? '#fff' : 'var(--ink)', fontWeight: 700, cursor: 'pointer' }} onClick={() => setAttendance(e.id, v)}>{v}</button>)}
               </div>
             </div>
           ))}
@@ -131,7 +136,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <Field label="الراتب الشهري (ج.م)"><input className="input" type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} /></Field>
             <Field label="الوردية"><select className="select" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}><option>صباحي</option><option>مسائي</option><option>ليلي</option></select></Field>
             <Field label="تاريخ التعيين"><input className="input" type="date" value={form.hireDate || ''} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} /></Field>
-            <Field label="رقم سري للدخول (PIN)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
+            <Field label="PIN الموظف (للسجل فقط — لا يوجد قفل دخول حالياً)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
             <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">نشط</option><option value="0">غير نشط</option></select></Field>
           </div>
           <button className="btn block" onClick={save}>💾 حفظ الموظف</button>

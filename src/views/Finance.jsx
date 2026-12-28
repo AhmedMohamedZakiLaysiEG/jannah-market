@@ -37,7 +37,7 @@ export default function Finance({ db, mutate, notify }) {
       const name = p.partyType === 'customer' ? db.customers.find((c) => c.id === p.partyId)?.name : db.suppliers.find((c) => c.id === p.partyId)?.name;
       list.push({ date: p.date, label: `${p.partyType === 'customer' ? 'دفعة عميل' : 'سداد مورد'} — ${name || ''} ${p.notes || ''}`, amount: p.partyType === 'customer' ? p.amount : -p.amount });
     });
-    db.expenses.filter((e) => e.method === 'من الخزنة').forEach((e) => list.push({ date: e.date + 'T12:00:00', label: `${e.kind === 'إيراد' ? 'إيراد' : 'مصروف'} — ${e.title} (${e.category})`, amount: e.kind === 'إيراد' ? e.amount : -e.amount }));
+    db.expenses.filter((e) => e.method === 'من الخزنة').forEach((e) => list.push({ date: (e.date || todayStr()) + 'T12:00:00', label: `${e.kind === 'إيراد' ? 'إيراد' : 'مصروف'} — ${e.title} (${e.category})`, amount: e.kind === 'إيراد' ? e.amount : -e.amount }));
     return list.sort((a, b) => b.date.localeCompare(a.date));
   }, [db]);
 
@@ -49,8 +49,9 @@ export default function Finance({ db, mutate, notify }) {
 
   const save = () => {
     if (!form.title.trim()) return notify('اكتب اسم البند', 'err');
-    if (!parseFloat(form.amount)) return notify('أدخل المبلغ', 'err');
-    const payload = { ...form, amount: parseFloat(form.amount) };
+    const amt = parseFloat(form.amount);
+    if (!(amt > 0)) return notify('أدخل مبلغاً صحيحاً أكبر من صفر', 'err');
+    const payload = { ...form, amount: Math.round(amt * 100) / 100 };
     if (form.id) mutate((d) => { const e = d.expenses.find((x) => x.id === form.id); if (e) Object.assign(e, payload); });
     else mutate((d) => d.expenses.push({ ...payload, id: uid('exp') }));
     notify('تم حفظ البند المالي ✅'); setForm(null);

@@ -15,8 +15,10 @@ export default function Inventory({ db, mutate, notify }) {
   const stats = useMemo(() => {
     const act = db.products.filter((p) => p.active !== false);
     return {
-      units: act.reduce((a, p) => a + p.stock, 0),
-      valueCost: act.reduce((a, p) => a + p.stock * (p.cost || 0), 0),
+      // Physical stock value includes inactive products (same as Dashboard/Reports);
+      // low/out/expiry alerts below stay active-only.
+      units: db.products.reduce((a, p) => a + p.stock, 0),
+      valueCost: db.products.reduce((a, p) => a + p.stock * (p.cost || 0), 0),
       out: act.filter((p) => p.stock <= 0).length,
       low: act.filter((p) => p.stock > 0 && p.stock <= (p.minStock || 5)).length,
       expSoon: act.filter((p) => daysUntil(p.expiry) >= 0 && daysUntil(p.expiry) <= 30).length,
@@ -31,10 +33,13 @@ export default function Inventory({ db, mutate, notify }) {
   const applyAdjust = () => {
     const val = parseFloat(adjForm.qty);
     if (isNaN(val)) return notify('أدخل كمية صحيحة', 'err');
+    if (adjust.mode === 'count' && val < 0) return notify('العدد الفعلي لا يمكن أن يكون سالباً', 'err');
+    if (adjust.mode !== 'count' && (Number(adjust.product.stock) || 0) + val < 0) return notify('التسوية ستجعل المخزون سالباً — راجع الكمية', 'err');
     mutate((d) => {
       const p = d.products.find((x) => x.id === adjust.product.id); if (!p) return;
       const before = p.stock;
-      const after = adjust.mode === 'count' ? val : Math.round((before + val) * 100) / 100;
+      const after = adjust.mode === 'count' ? Math.round(val * 100) / 100 : Math.round((before + val) * 100) / 100;
+      if (after < 0) return;
       p.stock = after;
       d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'ADJUST', qty: Math.round((after - before) * 100) / 100, reason: adjForm.reason, balanceAfter: after });
     });
@@ -44,17 +49,17 @@ export default function Inventory({ db, mutate, notify }) {
   const applyStocktake = () => {
     const entries = Object.entries(counts).filter(([, v]) => v !== '' && v != null);
     if (!entries.length) return notify('أدخل العدد الفعلي لصنف واحد على الأقل', 'err');
-    let changed = 0;
+    let changed = 0, skipped = 0;
     mutate((d) => entries.forEach(([id, v]) => {
       const p = d.products.find((x) => x.id === id); if (!p) return;
-      const actual = parseFloat(v); if (isNaN(actual)) return;
+      const actual = parseFloat(v); if (isNaN(actual) || actual < 0) { skipped++; return; }
       const diff = Math.round((actual - p.stock) * 100) / 100;
       if (diff !== 0) {
         p.stock = actual; changed++;
         d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'ADJUST', qty: diff, reason: 'جرد فعلي', balanceAfter: actual });
       }
     }));
-    setCounts({}); notify(`تم اعتماد الجرد — عُدّلت ${changed} أصناف ✅`);
+    setCounts({}); notify(`تم اعتماد الجرد — عُدّلت ${changed} أصناف${skipped ? ` (تم تخطي ${skipped} بعدد سالب/غير صالح)` : ''} ✅`);
   };
 
   const exportStock = () => exportCSV('inventory.csv',

@@ -22,10 +22,10 @@ export const seedDB = () => {
   ];
 
   const suppliers = [
-    { id: 'sup-juhayna', name: 'جهينة', company: 'شركة جهينة للصناعات الغذائية', phone: '01012345678', email: 'sales@juhayna.com', address: 'القاهرة — المنطقة الصناعية', balance: 18450, active: true },
-    { id: 'sup-savola', name: 'صافولا عافية', company: 'عافية للزيوت', phone: '01023456789', email: '', address: 'الإسكندرية', balance: 9200, active: true },
+    { id: 'sup-juhayna', name: 'جهينة', company: 'شركة جهينة للصناعات الغذائية', phone: '01012345678', email: 'sales@juhayna.com', address: 'القاهرة — المنطقة الصناعية', balance: 2752, active: true },
+    { id: 'sup-savola', name: 'صافولا عافية', company: 'عافية للزيوت', phone: '01023456789', email: '', address: 'الإسكندرية', balance: 4080, active: true },
     { id: 'sup-united', name: 'المتحدة للتجارة', company: 'المتحدة لتوزيع المواد الغذائية', phone: '01034567890', email: 'orders@united-eg.com', address: 'الفيوم', balance: 0, active: true },
-    { id: 'sup-beity', name: 'بيتي', company: 'البيتي للتجارة', phone: '01045678901', email: '', address: 'الجيزة', balance: 3150, active: true },
+    { id: 'sup-beity', name: 'بيتي', company: 'البيتي للتجارة', phone: '01045678901', email: '', address: 'الجيزة', balance: 0, active: true },
     { id: 'sup-local', name: 'سوق الجملة المحلي', company: 'موزع محلي — الواسطى', phone: '01056789012', email: '', address: 'الواسطى، الفيوم', balance: 0, active: true },
   ];
 
@@ -96,18 +96,20 @@ export const seedDB = () => {
     for (let i = 0; i < count; i++) {
       const items = [];
       const nItems = 1 + Math.floor(rnd() * 4);
-      let subtotal = 0, profit = 0;
+      let subtotal = 0, cogs = 0;
       for (let j = 0; j < nItems; j++) {
         const p = pick(products.filter((x) => x.stock > 0));
         const qty = p.unit === 'كجم' ? Math.round((0.5 + rnd() * 2) * 2) / 2 : 1 + Math.floor(rnd() * 3);
-        items.push({ productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty, price: p.price, cost: p.cost });
-        subtotal += qty * p.price; profit += qty * (p.price - p.cost);
+        items.push({ productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty, price: p.price, cost: p.cost, returnedQty: 0 });
+        subtotal += qty * p.price; cogs += qty * p.cost;
       }
       const tax = Math.round((subtotal * 14 / 114) * 100) / 100;
+      // Prices are tax-included: profit = net revenue (ex-VAT) - COGS (matches POS).
+      const profit = Math.round((subtotal - tax - cogs) * 100) / 100;
       sales.push({
         id: uid('sale'), invoiceNo: `INV-${invSeq++}`, date: `${day}T${String(9 + Math.floor(rnd() * 12)).padStart(2, '0')}:${String(Math.floor(rnd() * 60)).padStart(2, '0')}:00`,
         items, subtotal, discount: 0, couponCode: '', tax, total: subtotal, profit,
-        payment: pick(['نقدي', 'نقدي', 'نقدي', 'بطاقة', 'محفظة']), tendered: 0, change: 0,
+        payment: pick(['نقدي', 'نقدي', 'نقدي', 'بطاقة', 'محفظة إلكترونية']), tendered: 0, change: 0,
         customerId: rnd() > 0.7 ? pick(customers).id : '', cashierId: pick(['emp-2', 'emp-3']),
         status: 'مكتملة', pointsEarned: Math.floor(subtotal / 100), type: 'sale',
       });
@@ -115,16 +117,16 @@ export const seedDB = () => {
   }
 
   const purchases = [
-    { id: 'po-seed-1', poNo: 'PO-301', date: addDays(today, -2), supplierId: 'sup-juhayna', status: 'مستلم', paid: 12000, items: [{ productId: 'p1', name: 'لبن جهينة كامل الدسم ١ لتر', qty: 100, cost: 36 }, { productId: 'p11', name: 'عصير جهينة مانجو ١ لتر', qty: 48, cost: 24 }], total: 4752, notes: 'توريد أسبوعي' },
-    { id: 'po-seed-2', poNo: 'PO-302', date: addDays(today, -1), supplierId: 'sup-savola', status: 'مستلم', paid: 0, items: [{ productId: 'p8', name: 'زيت قلية عافية ٨٠٠ مل', qty: 60, cost: 68 }], total: 4080, notes: '' },
-    { id: 'po-seed-3', poNo: 'PO-303', date: today, supplierId: 'sup-local', status: 'قيد الانتظار', paid: 0, items: [{ productId: 'p4', name: 'أرز مصري فاخر ١ كجم', qty: 100, cost: 32 }, { productId: 'p27', name: 'دقيق أبيض فاخر ١ كجم', qty: 80, cost: 21 }], total: 4880, notes: 'بانتظار التوصيل غداً' },
+    { id: 'po-seed-1', poNo: 'PO-301', date: addDays(today, -2), supplierId: 'sup-juhayna', status: 'مستلم', paid: 2000, items: [{ productId: 'p1', name: 'لبن جهينة كامل الدسم ١ لتر', qty: 100, cost: 36, returnedQty: 0 }, { productId: 'p11', name: 'عصير جهينة مانجو ١ لتر', qty: 48, cost: 24, returnedQty: 0 }], total: 4752, notes: 'توريد أسبوعي — سُدد جزء منه' },
+    { id: 'po-seed-2', poNo: 'PO-302', date: addDays(today, -1), supplierId: 'sup-savola', status: 'مستلم', paid: 0, items: [{ productId: 'p8', name: 'زيت قلية عافية ٨٠٠ مل', qty: 60, cost: 68, returnedQty: 0 }], total: 4080, notes: '' },
+    { id: 'po-seed-3', poNo: 'PO-303', date: today, supplierId: 'sup-local', status: 'قيد الانتظار', paid: 0, items: [{ productId: 'p4', name: 'أرز مصري فاخر ١ كجم', qty: 100, cost: 32, returnedQty: 0 }, { productId: 'p27', name: 'دقيق أبيض فاخر ١ كجم', qty: 80, cost: 21, returnedQty: 0 }], total: 4880, notes: 'بانتظار التوصيل غداً' },
   ];
 
   const expenses = [
-    { id: uid('exp'), date: today, title: 'كهرباء ومياه', category: 'مرافق', amount: 650, method: 'من الخزنة', notes: '' },
-    { id: uid('exp'), date: addDays(today, -1), title: 'بنزين توصيل', category: 'توصيل', amount: 220, method: 'من الخزنة', notes: 'طلبات منازل' },
+    { id: uid('exp'), date: today, title: 'كهرباء ومياه', category: 'مرافق (كهرباء/مياه)', amount: 650, method: 'من الخزنة', notes: '' },
+    { id: uid('exp'), date: addDays(today, -1), title: 'بنزين توصيل', category: 'توصيل وبنزين', amount: 220, method: 'من الخزنة', notes: 'طلبات منازل' },
     { id: uid('exp'), date: addDays(today, -3), title: 'صيانة ثلاجة عرض', category: 'صيانة', amount: 900, method: 'من الخزنة', notes: '' },
-    { id: uid('exp'), date: addDays(today, -5), title: 'أكياس تغليف وطباعة باركود', category: 'تشغيل', amount: 380, method: 'من الخزنة', notes: '' },
+    { id: uid('exp'), date: addDays(today, -5), title: 'أكياس تغليف وطباعة باركود', category: 'تشغيل وخامات', amount: 380, method: 'من الخزنة', notes: '' },
   ];
 
   const movements = [
@@ -149,3 +151,70 @@ export const seedDB = () => {
 };
 
 export const EXISTING_KEY = 'jannah-market-db-v1';
+
+const ARRAY_KEYS = ['categories', 'products', 'suppliers', 'customers', 'employees', 'coupons', 'sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills'];
+const SETTING_DEFAULTS = {
+  storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '',
+  taxRate: 14, taxIncluded: true, currency: 'ج.م',
+  receiptMsg: 'شكراً لتسوقكم في جنة ماركت 🌿 نراكم قريباً!',
+  invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
+};
+const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+/**
+ * Merge any stored/imported payload onto safe defaults so old backups or
+ * partially-corrupt data can never crash the views (missing arrays, string
+ * numbers, missing items...). Also guarantees invoice/purchase sequences are
+ * ahead of every existing number, preventing duplicate invoice numbers.
+ */
+export const normalizeDB = (raw) => {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const db = { settings: { ...SETTING_DEFAULTS, ...(src.settings && typeof src.settings === 'object' ? src.settings : {}) }, attendance: {} };
+  for (const k of ARRAY_KEYS) db[k] = Array.isArray(src[k]) ? src[k] : [];
+  if (src.attendance && typeof src.attendance === 'object' && !Array.isArray(src.attendance)) db.attendance = src.attendance;
+
+  db.products = db.products.map((p) => ({
+    ...p,
+    name: String(p?.name ?? 'بدون اسم'),
+    barcode: p?.barcode != null ? String(p.barcode) : '',
+    sku: p?.sku != null ? String(p.sku) : '',
+    stock: n2(p?.stock), cost: n2(p?.cost), price: n2(p?.price),
+    wholesale: n2(p?.wholesale), minStock: n2(p?.minStock),
+  }));
+  db.sales = db.sales.map((s) => ({
+    ...s,
+    invoiceNo: String(s?.invoiceNo ?? ''),
+    date: String(s?.date ?? ''),
+    items: (Array.isArray(s?.items) ? s.items : []).map((it) => ({
+      ...it, qty: n2(it?.qty), price: n2(it?.price), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
+    })),
+    subtotal: n2(s?.subtotal), discount: n2(s?.discount), tax: n2(s?.tax), total: n2(s?.total), profit: n2(s?.profit),
+  }));
+  db.purchases = db.purchases.map((p) => ({
+    ...p,
+    poNo: String(p?.poNo ?? ''),
+    date: String(p?.date ?? ''),
+    paid: n2(p?.paid), total: n2(p?.total),
+    items: (Array.isArray(p?.items) ? p.items : []).map((it) => ({
+      ...it, qty: n2(it?.qty), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
+    })),
+  }));
+  db.expenses = db.expenses.map((e) => ({ ...e, amount: n2(e?.amount), date: String(e?.date ?? '') }));
+  db.cashPayments = db.cashPayments.map((p) => ({ ...p, amount: n2(p?.amount), date: String(p?.date ?? '') }));
+  db.customers = db.customers.map((c) => ({ ...c, balance: n2(c?.balance), creditLimit: n2(c?.creditLimit), points: n2(c?.points), lifetime: n2(c?.lifetime) }));
+  db.suppliers = db.suppliers.map((s) => ({ ...s, balance: n2(s?.balance) }));
+  db.heldBills = db.heldBills.map((h) => ({ ...h, cart: Array.isArray(h?.cart) ? h.cart : [] }));
+
+  // Sequences must stay ahead of all existing document numbers.
+  let maxInv = 0, maxPo = 0;
+  db.sales.forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
+  db.purchases.forEach((p) => { const m = /^PO-(\d+)/.exec(p.poNo); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
+  const seq = (v, max) => Math.max(Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 1, max + 1);
+  db.settings.invoiceSeq = seq(db.settings.invoiceSeq, maxInv);
+  db.settings.purchaseSeq = seq(db.settings.purchaseSeq, maxPo);
+  db.settings.taxRate = n2(db.settings.taxRate);
+  db.settings.openingBalance = n2(db.settings.openingBalance);
+  db.settings.pointsPer100 = Number(db.settings.pointsPer100) > 0 ? Number(db.settings.pointsPer100) : 1;
+  db.settings.pointValue = Number(db.settings.pointValue) > 0 ? Number(db.settings.pointValue) : 1;
+  return db;
+};

@@ -14,15 +14,20 @@ export default function People({ db, mutate, notify }) {
   const f = (list) => list.filter((x) => !q || x.name.includes(q) || (x.phone || '').includes(q));
 
   const payParty = () => {
-    const amt = parseFloat(payAmt);
-    if (!amt || amt <= 0) return notify('أدخل مبلغاً صحيحاً', 'err');
+    const amtRaw = parseFloat(payAmt);
+    if (!(amtRaw > 0)) return notify('أدخل مبلغاً صحيحاً أكبر من صفر', 'err');
+    // Never record more than the outstanding balance — overpayments used to
+    // vanish (balance clamped to 0 while the treasury moved the full amount).
+    const amt = Math.min(amtRaw, Math.max(0, Number(payFor.party.balance) || 0));
+    if (amt <= 0) return notify('لا يوجد رصيد مستحق لهذا الطرف', 'err');
+    const cappedNote = amtRaw > amt ? ` (تم تسجيل المستحق فقط ${money(amt)})` : '';
     if (payFor.kind === 'customer') {
       mutate((d) => {
         const c = d.customers.find((x) => x.id === payFor.party.id); if (!c) return;
         c.balance = Math.max(0, Math.round(((c.balance || 0) - amt) * 100) / 100);
         d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'customer', partyId: c.id, amount: amt, method: 'نقدي بالخزنة', notes: 'سداد آجل' });
       });
-      notify('تم تسجيل دفعة العميل ✅ راحت الخزنة');
+      notify(`تم تسجيل دفعة العميل ✅ راحت الخزنة${cappedNote}`);
     } else {
       mutate((d) => {
         const sup = d.suppliers.find((x) => x.id === payFor.party.id); if (!sup) return;
@@ -32,14 +37,14 @@ export default function People({ db, mutate, notify }) {
         sup.balance = Math.max(0, Math.round(((sup.balance || 0) - amt) * 100) / 100);
         d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'supplier', partyId: sup.id, amount: amt, method: 'من الخزنة', notes: 'سداد مورد' });
       });
-      notify('تم سداد المورد من الخزنة ✅');
+      notify(`تم سداد المورد من الخزنة ✅${cappedNote}`);
     }
     setPayFor(null); setPayAmt('');
   };
 
   const saveCustomer = () => {
     if (!custForm.name.trim()) return notify('اكتب اسم العميل', 'err');
-    const payload = { ...custForm, creditLimit: parseFloat(custForm.creditLimit) || 0, balance: parseFloat(custForm.balance) || 0, points: parseFloat(custForm.points) || 0 };
+    const payload = { ...custForm, creditLimit: Math.max(0, parseFloat(custForm.creditLimit) || 0), balance: Math.max(0, parseFloat(custForm.balance) || 0), points: Math.max(0, parseFloat(custForm.points) || 0) };
     if (custForm.id) mutate((d) => { const c = d.customers.find((x) => x.id === custForm.id); if (c) Object.assign(c, payload); });
     else mutate((d) => d.customers.push({ ...payload, id: uid('cus'), lifetime: 0, lastPurchase: '' }));
     notify('تم حفظ العميل ✅'); setCustForm(null);
@@ -47,7 +52,7 @@ export default function People({ db, mutate, notify }) {
 
   const saveSupplier = () => {
     if (!supForm.name.trim()) return notify('اكتب اسم المورد', 'err');
-    const payload = { ...supForm, balance: parseFloat(supForm.balance) || 0 };
+    const payload = { ...supForm, balance: Math.max(0, parseFloat(supForm.balance) || 0) };
     if (supForm.id) mutate((d) => { const s2 = d.suppliers.find((x) => x.id === supForm.id); if (s2) Object.assign(s2, payload); });
     else mutate((d) => d.suppliers.push({ ...payload, id: uid('sup'), active: true }));
     notify('تم حفظ المورد ✅'); setSupForm(null);
@@ -57,6 +62,30 @@ export default function People({ db, mutate, notify }) {
     ? db.sales.filter((s) => s.customerId === party.id).sort((a, b) => b.date.localeCompare(a.date))
     : db.purchases.filter((p) => p.supplierId === party.id).sort((a, b) => b.date.localeCompare(a.date));
   const partyPays = (party, kind) => db.cashPayments.filter((p) => p.partyType === kind && p.partyId === party.id).sort((a, b) => b.date.localeCompare(a.date));
+  const stmtRows = (party, kind) => {
+    const rows = [];
+    partySales(party, kind).forEach((x) => {
+      let debit = '—', credit = '—', label;
+      if (kind === 'customer') {
+        const isRet = x.type === 'return';
+        label = `${isRet ? 'مرتجع بيع' : 'فاتورة بيع'} ${x.invoiceNo} (${x.items.length} صنف)`;
+        if (x.payment === 'آجل') { if (isRet) credit = money(x.total); else debit = money(x.total); }
+        else { if (isRet) debit = money(x.total); else credit = money(x.total); }
+      } else {
+        label = `أمر شراء ${x.poNo} (${x.items.length} صنف)`;
+        debit = money(x.total); credit = money(x.paid || 0);
+      }
+      rows.push({ date: x.date, label, debit, credit, meta: kind === 'customer' ? x.payment : x.status });
+    });
+    partyPays(party, kind).forEach((x) => rows.push({
+      date: x.date, label: x.notes || 'دفعة',
+      debit: kind === 'supplier' ? money(x.amount) : '—',
+      credit: kind === 'customer' ? money(x.amount) : '—',
+      meta: x.method,
+    }));
+    return rows.sort((a, b) => b.date.localeCompare(a.date));
+  };
+  const currentStmtRows = statement ? stmtRows(statement.party, statement.kind) : [];
 
   return (
     <div>
@@ -89,7 +118,7 @@ export default function People({ db, mutate, notify }) {
                       <button className="btn ghost sm" onClick={() => setStatement({ kind: 'customer', party: c })}>📑 كشف حساب</button>
                       {c.balance > 0 && <button className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
                       <button className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
-                      <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
+                      <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { if (c.balance > 0) return notify('لا يمكن حذف عميل عليه رصيد آجل — سجّل دفعة السداد أولاً', 'err'); mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
                     </div>
                   </td>
                 </tr>
@@ -120,7 +149,7 @@ export default function People({ db, mutate, notify }) {
                         <button className="btn ghost sm" onClick={() => setStatement({ kind: 'supplier', party: sp })}>📑 كشف حساب</button>
                         {sp.balance > 0 && <button className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
                         <button className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
-                        <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
+                        <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { if (sp.balance > 0 || db.purchases.some((p) => p.supplierId === sp.id && p.status === 'مستلم' && p.paid < p.total)) return notify('لا يمكن حذف مورد له مستحقات — سدّد أرصدته أولاً', 'err'); mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
                       </div>
                     </td>
                   </tr>
@@ -177,24 +206,16 @@ export default function People({ db, mutate, notify }) {
             <table>
               <thead><tr><th>التاريخ</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الطريقة / الحالة</th></tr></thead>
               <tbody>
-                {partySales(statement.party, statement.kind).map((x) => (
-                  <tr key={x.id}>
+                {currentStmtRows.map((x, i) => (
+                  <tr key={i}>
                     <td>{fmtDateTime(x.date)}</td>
-                    <td>{statement.kind === 'customer' ? `فاتورة بيع ${x.invoiceNo} (${x.items.length} صنف)` : `أمر شراء ${x.poNo} (${x.items.length} صنف)`}</td>
-                    <td>{statement.kind === 'customer' ? (x.payment === 'آجل' ? money(x.total) : '—') : money(x.total)}</td>
-                    <td>{statement.kind === 'customer' ? (x.payment !== 'آجل' ? money(x.total) : '—') : money(x.paid || 0)}</td>
-                    <td>{statement.kind === 'customer' ? x.payment : x.status}</td>
+                    <td>{x.label}</td>
+                    <td>{x.debit}</td>
+                    <td>{x.credit}</td>
+                    <td>{x.meta}</td>
                   </tr>
                 ))}
-                {partyPays(statement.party, statement.kind).map((x) => (
-                  <tr key={x.id} style={{ background: '#f0faf3' }}>
-                    <td>{fmtDateTime(x.date)}</td><td>{x.notes || 'دفعة'}</td>
-                    <td>{statement.kind === 'supplier' ? money(x.amount) : '—'}</td>
-                    <td>{statement.kind === 'customer' ? money(x.amount) : '—'}</td>
-                    <td>{x.method}</td>
-                  </tr>
-                ))}
-                {partySales(statement.party, statement.kind).length === 0 && partyPays(statement.party, statement.kind).length === 0 && <tr><td colSpan={5}><Empty text="لا عمليات مسجلة بعد" /></td></tr>}
+                {currentStmtRows.length === 0 && <tr><td colSpan={5}><Empty text="لا عمليات مسجلة بعد" /></td></tr>}
               </tbody>
             </table>
           </div>

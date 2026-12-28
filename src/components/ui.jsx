@@ -1,7 +1,12 @@
-import { useState } from 'react';
-import { money, num, fmtDate, fmtDateTime, barcodeBars } from '../lib/utils.js';
+import { useEffect, useState } from 'react';
+import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 
 export function Modal({ title, sub, onClose, children, wide }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && onClose) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
@@ -61,12 +66,14 @@ export function Field({ label, children, span }) {
 }
 
 export function Barcode({ code, height = 44 }) {
-  const bars = barcodeBars(code);
-  const totalW = bars.reduce((a, b) => a + b, 0) * 2 + 12;
-  let x = 6;
-  const rects = bars.map((w, i) => {
-    const rx = x; x += w * 2;
-    return i % 2 === 0 ? <rect key={i} x={rx} y={0} width={w * 2} height={height} fill="#111" /> : null;
+  // Real scannable barcode (EAN-13 / Code128-B) — see barcodeModules in utils.
+  const runs = barcodeRuns(code);
+  const quiet = 10; // quiet-zone modules each side — scanners need it
+  const totalW = runs.reduce((a, b) => a + b, 0) + quiet * 2;
+  let x = quiet;
+  const rects = runs.map((w, i) => {
+    const rx = x; x += w;
+    return i % 2 === 0 ? <rect key={i} x={rx} y={0} width={w} height={height} fill="#111" /> : null;
   });
   return (
     <svg viewBox={`0 0 ${totalW} ${height}`} width="100%" preserveAspectRatio="none" style={{ maxWidth: 210, height }} aria-label={`barcode ${code}`}>
@@ -77,15 +84,24 @@ export function Barcode({ code, height = 44 }) {
 }
 
 const partyName = (db, id, list) => list.find((x) => x.id === id)?.name || '';
+const isReturn = (sale) => sale.type === 'return';
+const taxIncludedOf = (db, sale) => (sale.taxIncluded !== undefined ? sale.taxIncluded : db.settings.taxIncluded);
+const payLineOf = (sale) => {
+  if (sale.tendered > 0) return `المُسلّم ${money(sale.tendered)} · الباقي ${money(sale.change)}`;
+  if (sale.payment === 'آجل') return isReturn(sale) ? 'آجل — يُخصم من مستحق العميل' : 'آجل — يُسجّل على حساب العميل';
+  return money(sale.total);
+};
 
 export function Receipt({ db, sale }) {
   const s = db.settings;
   const customer = partyName(db, sale.customerId, db.customers);
   const cashier = partyName(db, sale.cashierId, db.employees);
+  const included = taxIncludedOf(db, sale);
   return (
     <div className="receipt">
       <div style={{ textAlign: 'center', fontSize: 26 }}>🛒</div>
       <h4>{s.storeName}</h4>
+      {isReturn(sale) && <div style={{ textAlign: 'center', fontWeight: 900, color: '#b91c1c', border: '1.5px solid #b91c1c', borderRadius: 8, padding: '3px 8px', marginTop: 4 }}>⚠️ إيصال مرتجع بيع</div>}
       <div className="c">
         {s.address}<br />
         تليفون: {s.phone} {s.taxId && <><br />رقم ضريبي: {s.taxId}</>}
@@ -111,11 +127,12 @@ export function Receipt({ db, sale }) {
       <div className="dash" />
       <div className="spread"><span>المجموع</span><b>{money(sale.subtotal)}</b></div>
       {sale.discount > 0 && <div className="spread"><span>خصم {sale.couponCode ? `(${sale.couponCode})` : ''}</span><b>- {money(sale.discount)}</b></div>}
-      <div className="spread"><span>شامل ضريبة {s.taxRate}٪</span><b>{money(sale.tax)}</b></div>
-      <div className="total-row" style={{ marginTop: 6 }}><span>الإجمالي</span><span>{money(sale.total)}</span></div>
-      <div className="spread"><span>الدفع: {sale.payment}</span><span>{sale.tendered > 0 ? `المُسلّم ${money(sale.tendered)} · الباقي ${money(sale.change)}` : money(sale.total)}</span></div>
+      <div className="spread"><span>{included ? `شامل ضريبة القيمة المضافة ${s.taxRate}٪` : `ضريبة القيمة المضافة المضافة ${s.taxRate}٪`}</span><b>{money(sale.tax)}</b></div>
+      <div className="total-row" style={{ marginTop: 6 }}><span>الإجمالي</span><span>{isReturn(sale) ? `- ${money(sale.total)}` : money(sale.total)}</span></div>
+      <div className="spread"><span>الدفع: {sale.payment}</span><span>{payLineOf(sale)}</span></div>
+      {sale.pointsRedeemed > 0 && <div className="c">نقاط ولاء مستبدلة: -{sale.pointsRedeemed} ⭐</div>}
       {sale.pointsEarned > 0 && <div className="c">نقاط ولاء مكتسبة: +{sale.pointsEarned} ⭐</div>}
-      {sale.status && sale.status !== 'مكتملة' && <div className="c" style={{ fontWeight: 800 }}>حالة: {sale.status}</div>}
+      {sale.status && sale.status !== 'مكتملة' && !isReturn(sale) && <div className="c" style={{ fontWeight: 800 }}>حالة: {sale.status}</div>}
       <div className="dash" />
       <div className="c">{s.receiptMsg}</div>
       <div className="c" style={{ marginTop: 8 }}>
@@ -130,11 +147,12 @@ export function InvoiceA4({ db, sale }) {
   const s = db.settings;
   const customer = db.customers.find((c) => c.id === sale.customerId);
   const cashier = partyName(db, sale.cashierId, db.employees);
+  const included = taxIncludedOf(db, sale);
   return (
     <div className="a4">
       <div className="spread">
         <div>
-          <h4>{s.storeName} — فاتورة ضريبية</h4>
+          <h4>{s.storeName} — {isReturn(sale) ? 'إشعار مرتجع بيع' : 'فاتورة ضريبية'}</h4>
           <div style={{ color: '#555', fontSize: 13 }}>{s.address} · تليفون: {s.phone}{s.taxId && ` · رقم ضريبي: ${s.taxId}`}</div>
         </div>
         <div style={{ textAlign: 'left' }}>
@@ -160,8 +178,9 @@ export function InvoiceA4({ db, sale }) {
       <div style={{ maxWidth: 300, marginInlineStart: 'auto', marginTop: 14 }}>
         <div className="spread"><span>المجموع قبل الخصم</span><span>{money(sale.subtotal)}</span></div>
         {sale.discount > 0 && <div className="spread"><span>خصم</span><span>- {money(sale.discount)}</span></div>}
-        <div className="spread"><span>منه ضريبة القيمة المضافة {s.taxRate}٪</span><span>{money(sale.tax)}</span></div>
-        <div className="spread" style={{ fontWeight: 900, fontSize: 17, color: '#063f22' }}><span>الإجمالي المستحق</span><span>{money(sale.total)}</span></div>
+        <div className="spread"><span>{included ? `منه ضريبة القيمة المضافة ${s.taxRate}٪` : `ضريبة القيمة المضافة المضافة ${s.taxRate}٪`}</span><span>{money(sale.tax)}</span></div>
+        <div className="spread" style={{ fontWeight: 900, fontSize: 17, color: '#063f22' }}><span>الإجمالي المستحق</span><span>{isReturn(sale) ? `- ${money(sale.total)}` : money(sale.total)}</span></div>
+        <div className="spread" style={{ marginTop: 6 }}><span>طريقة الدفع</span><span>{payLineOf(sale)}</span></div>
       </div>
       <div style={{ marginTop: 26, color: '#555', fontSize: 12, textAlign: 'center' }}>{s.receiptMsg}</div>
     </div>
@@ -172,7 +191,7 @@ export function LabelsSheet({ db, items }) {
   // items: [{product, qty}]
   const s = db.settings;
   const labels = [];
-  items.forEach(({ product, qty }) => { for (let i = 0; i < qty; i++) labels.push(product); });
+  items.forEach(({ product, qty }) => { for (let i = 0; i < Math.min(qty, 500) && labels.length < 1000; i++) labels.push(product); });
   return (
     <div>
       <div className="barcode-labels">

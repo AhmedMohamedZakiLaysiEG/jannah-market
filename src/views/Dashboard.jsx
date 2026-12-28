@@ -15,6 +15,7 @@ export default function Dashboard({ db, go }) {
     const todaySales = sold.filter((s) => dayOf(s) === today);
     const todayRets = rets.filter((s) => dayOf(s) === today);
     const monthSales = sold.filter((s) => dayOf(s).startsWith(monthPrefix));
+    const monthRets = rets.filter((s) => dayOf(s).startsWith(monthPrefix));
     const stockValueCost = db.products.reduce((a, p) => a + p.stock * (p.cost || 0), 0);
     const stockValueSale = db.products.reduce((a, p) => a + p.stock * (p.price || 0), 0);
     const low = db.products.filter((p) => p.active !== false && productAlerts(p).length);
@@ -27,17 +28,20 @@ export default function Dashboard({ db, go }) {
     }
     // top products
     const agg = new Map();
-    sold.forEach((s) => s.items.forEach((it) => {
+    const addTop = (s, sign) => s.items.forEach((it) => {
       const cur = agg.get(it.productId) || { name: it.name, qty: 0, rev: 0, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦' };
-      cur.qty += Number(it.qty) || 0; cur.rev += (it.qty || 0) * (it.price || 0);
+      cur.qty += sign * (Number(it.qty) || 0); cur.rev += sign * (it.qty || 0) * (it.price || 0);
       agg.set(it.productId, cur);
-    }));
+    });
+    sold.forEach((s) => addTop(s, 1));
+    rets.forEach((s) => addTop(s, -1));
     const top = [...agg.values()].sort((a, b) => b.rev - a.rev).slice(0, 6);
     const cashSales = [...todaySales, ...todayRets].filter((s) => s.payment === 'نقدي').reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
-    const expensesToday = db.expenses.filter((e) => e.date === today).reduce((a, e) => a + e.amount, 0);
+    // Match Finance's treasury definition: only "من الخزنة" items, income negated.
+    const expensesToday = db.expenses.filter((e) => e.date === today && e.method === 'من الخزنة').reduce((a, e) => a + (e.kind === 'إيراد' ? -e.amount : e.amount), 0);
     const debtCustomers = db.customers.filter((c) => c.balance > 0).reduce((a, c) => a + c.balance, 0);
     const paySuppliers = db.suppliers.reduce((a, s) => a + Math.max(0, s.balance || 0), 0);
-    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf(monthSales), monthProfit: profitOf(monthSales), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
+    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf([...monthSales, ...monthRets]), monthProfit: profitOf([...monthSales, ...monthRets]), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);

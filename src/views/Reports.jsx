@@ -2,6 +2,29 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 
+function Section({ title, headers, rows, printDoc, rangeLabel }) {
+  return (
+    <div className="card">
+      <div className="spread" style={{ marginBottom: 10 }}>
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <span className="row">
+          <button className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
+          <button className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${rangeLabel}`, headers, rows })}>🖨️ طباعة</button>
+        </span>
+      </div>
+      <div className="tbl-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
+        <table>
+          <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} style={j === 0 ? { fontWeight: 700 } : undefined}>{c}</td>)}</tr>)}
+            {rows.length === 0 && <tr><td colSpan={headers.length}><Empty text="لا بيانات في هذه الفترة" /></td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function Reports({ db, printDoc }) {
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
@@ -13,7 +36,8 @@ export default function Reports({ db, printDoc }) {
     if (period === 'week') return { f: addDays(t, -6), t, label: 'آخر ٧ أيام' };
     if (period === 'month') return { f: t.slice(0, 8) + '01', t, label: 'هذا الشهر' };
     if (period === 'year') return { f: t.slice(0, 5) + '01-01', t, label: 'هذا العام' };
-    return { f: from, t: to, label: `${fmtDate(from)} ← ${fmtDate(to)}` };
+    const [cf, ct] = from <= to ? [from, to] : [to, from];
+    return { f: cf, t: ct, label: `${fmtDate(cf)} ← ${fmtDate(ct)}` };
   }, [period, from, to]);
 
   const inRange = (s) => { const d = (s.date || '').slice(0, 10); return d >= range.f && d <= range.t; };
@@ -37,18 +61,32 @@ export default function Reports({ db, printDoc }) {
   }, [sales, rets]);
 
   const byProduct = useMemo(() => {
+    // Allocate each invoice's discount (and VAT portion) across its items so
+    // per-product profit/revenue reconcile with invoice totals and sale.profit.
+    const factors = (s) => {
+      const included = s.taxIncluded !== undefined ? s.taxIncluded : db.settings.taxIncluded;
+      const net = s.subtotal > 0 ? s.subtotal - (s.discount || 0) : 0;
+      const revNet = included ? net - (s.tax || 0) : net;
+      return {
+        revF: s.subtotal > 0 ? revNet / s.subtotal : 0,
+        costF: s.subtotal > 0 ? net / s.subtotal : 0,
+      };
+    };
     const m = new Map();
-    sales.forEach((s) => s.items.forEach((it) => {
-      const cur = m.get(it.productId) || { name: it.name, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦', qty: 0, rev: 0, cost: 0 };
-      cur.qty += it.qty; cur.rev += it.qty * it.price; cur.cost += it.qty * (it.cost || 0);
-      m.set(it.productId, cur);
-    }));
-    rets.forEach((s) => s.items.forEach((it) => {
-      const cur = m.get(it.productId); if (!cur) return;
-      cur.qty -= it.qty; cur.rev -= it.qty * it.price; cur.cost -= it.qty * (it.cost || 0);
-    }));
+    const add = (s, sign) => {
+      const { revF, costF } = factors(s);
+      s.items.forEach((it) => {
+        let cur = m.get(it.productId);
+        if (!cur) { cur = { name: it.name, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦', qty: 0, rev: 0, cost: 0 }; m.set(it.productId, cur); }
+        cur.qty += sign * it.qty;
+        cur.rev += sign * it.qty * it.price * revF;
+        cur.cost += sign * it.qty * (it.cost || 0) * costF;
+      });
+    };
+    sales.forEach((s) => add(s, 1));
+    rets.forEach((s) => add(s, -1));
     return [...m.values()].map((r) => ({ ...r, profit: r.rev - r.cost, margin: r.rev > 0 ? ((r.rev - r.cost) / r.rev) * 100 : 0 })).sort((a, b) => b.profit - a.profit);
-  }, [sales, rets, db.products]);
+  }, [sales, rets, db.products, db.settings.taxIncluded]);
 
   const byCategoryValue = useMemo(() => db.categories.map((c) => {
     const ps = db.products.filter((p) => p.categoryId === c.id);
@@ -83,26 +121,6 @@ export default function Reports({ db, printDoc }) {
     </div>
   );
 
-  const Section = ({ title, headers, rows }) => (
-    <div className="card">
-      <div className="spread" style={{ marginBottom: 10 }}>
-        <h3 style={{ margin: 0 }}>{title}</h3>
-        <span className="row">
-          <button className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
-          <button className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${range.label}`, headers, rows })}>🖨️ طباعة</button>
-        </span>
-      </div>
-      <div className="tbl-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
-        <table>
-          <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-          <tbody>
-            {rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} style={j === 0 ? { fontWeight: 700 } : undefined}>{c}</td>)}</tr>)}
-            {rows.length === 0 && <tr><td colSpan={headers.length}><Empty text="لا بيانات في هذه الفترة" /></td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
 
   return (
     <div>
@@ -120,33 +138,33 @@ export default function Reports({ db, printDoc }) {
         <Stat label="ضريبة القيمة المضافة بالفترة" value={money(taxTotal)} hint={`مصروفات الفترة: ${money(expInRange.reduce((a, e) => a + e.amount, 0))}`} icon="🏛️" cls="red" />
       </div>
 
-      <Section title="📅 المبيعات اليومية" headers={['اليوم', 'فواتير', 'مبيعات إجمالية تقريبية', 'مرتجعات', 'صافي اليوم', 'ربح اليوم']}
+      <Section printDoc={printDoc} rangeLabel={range.label} title="📅 المبيعات اليومية" headers={['اليوم', 'فواتير', 'مبيعات إجمالية تقريبية', 'مرتجعات', 'صافي اليوم', 'ربح اليوم']}
         rows={byDay.map((d) => [fmtDate(d.day), d.count, money(d.total + d.ret), money(d.ret), money(d.total), money(d.profit)])} />
 
-      <Section title="🏷️ أرباح الأصناف (مرتبة بالربح)" headers={['الصنف', 'المباع', 'الإيرادات', 'التكلفة', 'الربح', 'الهامش']}
+      <Section printDoc={printDoc} rangeLabel={range.label} title="🏷️ أرباح الأصناف (مرتبة بالربح)" headers={['الصنف', 'المباع', 'الإيرادات', 'التكلفة', 'الربح', 'الهامش']}
         rows={byProduct.map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev), money(p.cost), money(p.profit), `${num(p.margin, 1)}٪`])} />
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section title="🏆 الأكثر مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="🏆 الأكثر مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
           rows={[...byProduct].sort((a, b) => b.qty - a.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
-        <Section title="🐌 الأقل مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="🐌 الأقل مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
           rows={[...byProduct].filter((p) => p.qty > 0).sort((a, b) => a.qty - b.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
       </div>
 
-      <Section title="🏭 تقييم المخزون حسب التصنيف" headers={['التصنيف', 'عدد الأصناف', 'الوحدات', 'القيمة بالتكلفة', 'القيمة بسعر البيع', 'ربح متوقع']}
+      <Section printDoc={printDoc} rangeLabel={range.label} title="🏭 تقييم المخزون حسب التصنيف" headers={['التصنيف', 'عدد الأصناف', 'الوحدات', 'القيمة بالتكلفة', 'القيمة بسعر البيع', 'ربح متوقع']}
         rows={byCategoryValue.map((r) => [r.cat, r.count, num(r.units, 0), money(r.atCost), money(r.atSale), money(r.atSale - r.atCost)])} />
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section title="👥 أرصدة العملاء (الآجل)" headers={['العميل', 'الموبايل', 'المستحق عليه', 'النقاط']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="👥 أرصدة العملاء (الآجل)" headers={['العميل', 'الموبايل', 'المستحق عليه', 'النقاط']}
           rows={db.customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).map((c) => [c.name, c.phone || '—', money(c.balance), num(c.points, 0)])} />
-        <Section title="🚚 أرصدة الموردين (المستحق لهم)" headers={['المورد', 'الموبايل', 'المستحق له']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="🚚 أرصدة الموردين (المستحق لهم)" headers={['المورد', 'الموبايل', 'المستحق له']}
           rows={db.suppliers.filter((sp) => sp.balance > 0).sort((a, b) => b.balance - a.balance).map((sp) => [sp.name, sp.phone || '—', money(sp.balance)])} />
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section title="👔 أداء الكاشيرين بالفترة" headers={['الموظف', 'فواتير', 'صافي المبيعات', 'الربح']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="👔 أداء الكاشيرين بالفترة" headers={['الموظف', 'فواتير', 'صافي المبيعات', 'الربح']}
           rows={byCashier.filter((c) => c.count > 0).map((c) => [c.name, c.count, money(c.total), money(c.profit)])} />
-        <Section title="💸 مصروفات الفترة حسب التصنيف" headers={['التصنيف', 'المبلغ']}
+        <Section printDoc={printDoc} rangeLabel={range.label} title="💸 مصروفات الفترة حسب التصنيف" headers={['التصنيف', 'المبلغ']}
           rows={expByCat.map(([c, a]) => [c, money(a)])} />
       </div>
 

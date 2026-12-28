@@ -151,12 +151,20 @@ tr:hover td{background:#faf6ec}
 .blabel{border:1.5px dashed #b9ac8d;border-radius:10px;padding:10px;text-align:center;background:#fff;color:#111}
 .blabel .bn{font-weight:800;font-size:13px;min-height:34px}
 .blabel .bp{font-weight:900;color:var(--green-dark)}
+@page receipt{size:80mm auto;margin:2mm}
+@page labels{size:A4;margin:10mm}
 @media print{
   body{background:#fff}
-  #root > *:not(.print-area){display:none !important}
+  /* .print-area lives INSIDE .app-shell — hiding .app-shell itself (the old
+     rule targeted #root's child) hid the print content too, so nothing ever
+     printed. Hide the shell's children except the print area instead. */
+  .app-shell{display:block !important;min-height:0}
+  .app-shell > *:not(.print-area){display:none !important}
   .print-area{display:block !important}
+  .print-area.kind-receipt{page:receipt}
+  .print-area.kind-labels{page:labels}
   .receipt{box-shadow:none;border:0;width:80mm;margin:0 auto}
-  .a4{border:0}
+  .a4{border:0;padding:0}
   .blabel{border-color:#999;break-inside:avoid}
 }
 

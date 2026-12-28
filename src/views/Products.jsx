@@ -19,7 +19,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
   const filtered = useMemo(() => db.products.filter((p) => {
     if (catF !== 'all' && p.categoryId !== catF) return false;
-    if (q && !(p.name.includes(q) || (p.barcode || '').includes(q) || (p.sku || '').includes(q))) return false;
+    if (q && !(p.name.includes(q) || (p.barcode || '').includes(q) || (p.sku || '').toLowerCase().includes(q.toLowerCase()))) return false;
     if (statusF === 'low' && !(p.stock <= (p.minStock || 5) && p.stock > 0)) return false;
     if (statusF === 'out' && p.stock > 0) return false;
     if (statusF === 'expiry' && !(daysUntil(p.expiry) <= 30)) return false;
@@ -29,14 +29,34 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الصنف', 'err');
-    if (!parseFloat(form.price)) return notify('اكتب سعر بيع صحيح', 'err');
-    const payload = { ...form, name: form.name.trim(), cost: parseFloat(form.cost) || 0, price: parseFloat(form.price) || 0, wholesale: parseFloat(form.wholesale) || 0, stock: parseFloat(form.stock) || 0, minStock: parseFloat(form.minStock) || 0, barcode: String(form.barcode || '').trim() };
+    const price = parseFloat(form.price);
+    if (!(price > 0)) return notify('اكتب سعر بيع صحيح أكبر من صفر', 'err');
+    const cost = parseFloat(form.cost) || 0;
+    const wholesale = parseFloat(form.wholesale) || 0;
+    const stock = parseFloat(form.stock) || 0;
+    const minStock = parseFloat(form.minStock) || 0;
+    if (cost < 0 || wholesale < 0 || stock < 0 || minStock < 0) return notify('الأسعار والكميات لا يمكن أن تكون سالبة', 'err');
+    if (wholesale > 0 && wholesale > price) return notify('سعر الجملة أكبر من سعر البيع — راجع الأسعار', 'err');
+    const barcode = String(form.barcode || '').trim();
+    if (barcode && db.products.some((x) => x.barcode === barcode && x.id !== form.id)) return notify('هذا الباركود مسجل لصنف آخر بالفعل', 'err');
+    const sku = String(form.sku || '').trim();
+    if (sku && db.products.some((x) => (x.sku || '').toLowerCase() === sku.toLowerCase() && x.id !== form.id)) return notify('هذا الـSKU مسجل لصنف آخر بالفعل', 'err');
+    const payload = { ...form, name: form.name.trim(), barcode, sku, cost, price, wholesale, stock, minStock };
     if (form.id) {
-      mutate((d) => { const p = d.products.find((x) => x.id === form.id); if (p) Object.assign(p, payload); });
+      mutate((d) => {
+        const p = d.products.find((x) => x.id === form.id);
+        if (!p) return;
+        const before = Number(p.stock) || 0;
+        Object.assign(p, payload);
+        if (stock !== before) d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'ADJUST', qty: Math.round((stock - before) * 100) / 100, reason: 'تعديل كمية من شاشة الأصناف', balanceAfter: stock });
+      });
       notify('تم تحديث الصنف ✅');
     } else {
       const p = { ...payload, id: uid('p') };
-      mutate((d) => d.products.push(p));
+      mutate((d) => {
+        d.products.push(p);
+        if (stock > 0) d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'IN', qty: stock, reason: 'كمية افتتاحية عند إضافة الصنف', balanceAfter: stock });
+      });
       notify('تمت إضافة الصنف ✅');
     }
     setForm(null);
@@ -47,13 +67,26 @@ export default function Products({ db, mutate, notify, printDoc }) {
     file.text().then((text) => {
       const rows = parseCSVProducts(text);
       if (!rows.length) return notify('لم يتم العثور على صفوف صالحة في الملف', 'err');
-      let added = 0;
-      mutate((d) => rows.forEach((r) => {
-        d.products.push({ id: uid('p'), name: r.name, barcode: r.barcode || String(Date.now() + added).slice(-8), sku: '', categoryId: d.categories[0]?.id || '', brand: '', unit: 'قطعة', cost: r.cost, price: r.price, wholesale: 0, stock: r.stock, minStock: 5, expiry: '', supplierId: '', icon: '📦', active: true });
-        added++;
-      }));
-      notify(`تم استيراد ${added} صنف بنجاح 📥`); e.target.value = '';
-    });
+      const existingBarcodes = new Set(db.products.map((p) => p.barcode).filter(Boolean));
+      const seen = new Set();
+      let skipped = 0;
+      const items = [];
+      rows.forEach((r) => {
+        const bc = String(r.barcode || '').trim();
+        if (!(Number(r.price) > 0) || (bc && (existingBarcodes.has(bc) || seen.has(bc)))) { skipped++; return; }
+        if (bc) seen.add(bc);
+        items.push({
+          id: uid('p'), name: r.name, barcode: bc || String(Date.now()).slice(-8) + items.length,
+          sku: r.sku || '', categoryId: db.categories.find((c) => c.name === r.category)?.id || db.categories[0]?.id || '',
+          brand: r.brand || '', unit: UNITS.includes(r.unit) ? r.unit : 'قطعة',
+          cost: Math.max(0, r.cost || 0), price: r.price, wholesale: Math.max(0, r.wholesale || 0),
+          stock: Math.max(0, r.stock || 0), minStock: Math.max(0, r.minStock || 0), expiry: r.expiry || '',
+          supplierId: '', icon: '📦', active: true,
+        });
+      });
+      if (items.length) mutate((d) => { items.forEach((p) => d.products.push(p)); });
+      notify(items.length ? `تم استيراد ${items.length} صنف بنجاح 📥${skipped ? ` — تم تخطي ${skipped} (باركود مكرر أو بدون سعر بيع)` : ''}` : 'لم يُستورد شيء — كل الصفوف مكررة أو بدون سعر بيع صحيح', items.length ? 'ok' : 'err');
+    }).catch(() => notify('تعذّرت قراءة الملف — تأكد أنه CSV صالح', 'err')).finally(() => { e.target.value = ''; });
   };
 
   const exportProducts = () => exportCSV('products.csv',
@@ -131,7 +164,10 @@ export default function Products({ db, mutate, notify, printDoc }) {
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                           <button className="btn ghost sm" onClick={() => setForm({ ...p })}>✏️</button>
                           <button className="btn ghost sm" title="طباعة ملصق" onClick={() => printDoc('labels', [{ product: p, qty: 1 }])}>🏷️</button>
-                          <ConfirmButton label="🗑" className="btn danger sm" title={`حذف «${p.name}»؟`} onConfirm={() => { mutate((d) => { d.products = d.products.filter((x) => x.id !== p.id); }); notify('تم حذف الصنف'); }} />
+                          <ConfirmButton label="🗑" className="btn danger sm" title={`حذف «${p.name}»؟`} onConfirm={() => {
+                            if (db.purchases.some((po) => po.status === 'قيد الانتظار' && po.items.some((it) => it.productId === p.id))) return notify('لا يمكن حذف صنف مطلوب في أمر شراء لم يُستلم بعد — احذف البند من الأمر أولاً أو استلمه ثم احذف', 'err');
+                            mutate((d) => { d.products = d.products.filter((x) => x.id !== p.id); }); notify('تم حذف الصنف');
+                          }} />
                         </div>
                       </td>
                     </tr>
@@ -165,7 +201,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             </Field>
             <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">مفعّل (يظهر في الكاشير)</option><option value="0">غير مفعّل</option></select></Field>
           </div>
-          {form.price && form.cost && <div className="alertbox ok">هامش الربح الحالي: <b>{num(((parseFloat(form.price) - parseFloat(form.cost)) / parseFloat(form.price)) * 100, 1)}٪</b> ({money(Math.max(0, (parseFloat(form.price) || 0) - (parseFloat(form.cost) || 0)))} للوحدة)</div>}
+          {Number(form.price) > 0 && form.cost !== '' && form.cost != null && <div className="alertbox ok">هامش الربح الحالي: <b>{num(((parseFloat(form.price) - parseFloat(form.cost)) / parseFloat(form.price)) * 100, 1)}٪</b> ({money(Math.max(0, (parseFloat(form.price) || 0) - (parseFloat(form.cost) || 0)))} للوحدة)</div>}
           {form.barcode && <div style={{ textAlign: 'center', margin: '8px 0' }}><Barcode code={form.barcode} height={52} /><div style={{ fontSize: 12, letterSpacing: 2 }}>{form.barcode}</div></div>}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button>
@@ -196,7 +232,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
 function LabelsModal({ db, onClose, printDoc, filtered }) {
   const [qtyMap, setQtyMap] = useState({});
-  const items = filtered.filter((p) => (qtyMap[p.id] || 0) > 0).map((p) => ({ product: p, qty: parseInt(qtyMap[p.id], 10) || 0 }));
+  const items = filtered.slice(0, 60).filter((p) => (qtyMap[p.id] || 0) > 0).map((p) => ({ product: p, qty: Math.min(parseInt(qtyMap[p.id], 10) || 0, 500) }));
   return (
     <Modal title="🏷️ طباعة ملصقات الباركود" sub="حدد عدد الملصقات لكل صنف ثم اطبع — تصلح للطابعات الحرارية" onClose={onClose} wide>
       <div className="tbl-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
@@ -208,7 +244,7 @@ function LabelsModal({ db, onClose, printDoc, filtered }) {
                 <td style={{ width: 150 }}><Barcode code={p.barcode || p.id} height={30} /></td>
                 <td><b>{p.name}</b><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.barcode}</span></td>
                 <td>{money(p.price)}</td>
-                <td><input className="input" type="number" min="0" value={qtyMap[p.id] || ''} placeholder="0" onChange={(e) => setQtyMap({ ...qtyMap, [p.id]: e.target.value })} /></td>
+                <td><input className="input" type="number" min="0" max="500" value={qtyMap[p.id] || ''} placeholder="0" onChange={(e) => setQtyMap({ ...qtyMap, [p.id]: e.target.value })} /></td>
               </tr>
             ))}
           </tbody>
@@ -217,7 +253,7 @@ function LabelsModal({ db, onClose, printDoc, filtered }) {
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
         <span style={{ fontSize: 13, color: 'var(--muted)' }}>إجمالي الملصقات: <b>{items.reduce((a, i) => a + i.qty, 0)}</b></span>
         <span className="row">
-          <button className="btn ghost" onClick={() => { const m = {}; filtered.forEach((p) => { m[p.id] = 1; }); setQtyMap(m); }}>تحديد الكل ×١</button>
+          <button className="btn ghost" onClick={() => { const m = {}; filtered.slice(0, 60).forEach((p) => { m[p.id] = 1; }); setQtyMap(m); }}>تحديد الكل ×١</button>
           <button className="btn" disabled={!items.length} onClick={() => printDoc('labels', items)}>🖨️ طباعة الملصقات</button>
         </span>
       </div>

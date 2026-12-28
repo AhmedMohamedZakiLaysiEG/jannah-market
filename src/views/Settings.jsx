@@ -10,12 +10,20 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
   const importRef = useRef(null);
 
   const saveSettings = () => {
+    const taxRate = parseFloat(form.taxRate);
+    if (!(taxRate >= 0 && taxRate <= 100)) return notify('نسبة الضريبة يجب أن تكون بين 0 و 100', 'err');
+    const pointsPer100 = parseFloat(form.pointsPer100);
+    if (!(pointsPer100 > 0)) return notify('«كل كم ج.م = نقطة» يجب أن تكون أكبر من صفر', 'err');
+    const pointValue = parseFloat(form.pointValue);
+    if (!(pointValue >= 0)) return notify('قيمة النقطة لا يمكن أن تكون سالبة', 'err');
+    const openingBalance = parseFloat(form.openingBalance) || 0;
+    if (openingBalance < 0) return notify('الرصيد الافتتاحي لا يمكن أن يكون سالباً', 'err');
     mutate((d) => Object.assign(d.settings, {
       ...form,
-      taxRate: parseFloat(form.taxRate) || 0,
-      openingBalance: parseFloat(form.openingBalance) || 0,
-      pointsPer100: parseFloat(form.pointsPer100) || 1,
-      pointValue: parseFloat(form.pointValue) || 1,
+      taxRate, openingBalance, pointsPer100, pointValue,
+      // Preserve live sequences — the form snapshot is stale by design.
+      invoiceSeq: d.settings.invoiceSeq,
+      purchaseSeq: d.settings.purchaseSeq,
     }));
     notify('تم حفظ الإعدادات ✅ ستنعكس على الكاشير والفواتير فوراً');
   };
@@ -32,6 +40,7 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
         const parsed = JSON.parse(text);
         const required = ['products', 'sales', 'settings', 'categories'];
         if (!required.every((k) => k in parsed)) throw new Error('bad');
+        if (!['products', 'sales', 'categories'].every((k) => Array.isArray(parsed[k])) || !parsed.settings || typeof parsed.settings !== 'object') throw new Error('bad');
         parsed.cashPayments = parsed.cashPayments || [];
         parsed.movements = parsed.movements || [];
         parsed.expenses = parsed.expenses || [];
@@ -47,12 +56,18 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
 
   const emptyDB = () => ({
     settings: { storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '', taxRate: 14, taxIncluded: true, currency: 'ج.م', receiptMsg: 'شكراً لتسوقكم معنا 🌿', invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1 },
-    categories: [], products: [], suppliers: [], customers: [], employees: [], coupons: [], sales: [], purchases: [], expenses: [], movements: [], cashPayments: [],
+    categories: [], products: [], suppliers: [], customers: [], employees: [], coupons: [], sales: [], purchases: [], expenses: [], movements: [], cashPayments: [], attendance: {}, heldBills: [],
   });
 
   const saveCoupon = () => {
     if (!couponForm.code.trim()) return notify('اكتب كود الخصم', 'err');
-    const payload = { ...couponForm, code: couponForm.code.trim().toUpperCase(), value: parseFloat(couponForm.value) || 0 };
+    const value = parseFloat(couponForm.value);
+    if (!(value > 0)) return notify('أدخل قيمة خصم صحيحة أكبر من صفر', 'err');
+    if (couponForm.type === 'percent' && value > 100) return notify('خصم النسبة لا يمكن أن يتجاوز 100٪', 'err');
+    if (couponForm.end < couponForm.start) return notify('تاريخ انتهاء الكود قبل تاريخ بدئه', 'err');
+    const code = couponForm.code.trim().toUpperCase();
+    if (db.coupons.some((c) => c.code.toUpperCase() === code && c.id !== couponForm.id)) return notify('هذا الكود مستخدم من قبل — اختر كوداً آخر', 'err');
+    const payload = { ...couponForm, code, value };
     if (couponForm.id) mutate((d) => { const c = d.coupons.find((x) => x.id === couponForm.id); if (c) Object.assign(c, payload); });
     else mutate((d) => d.coupons.push({ ...payload, id: uid('cpn') }));
     notify('تم حفظ كود الخصم ✅'); setCouponForm(null);
@@ -97,8 +112,8 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
               <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup} />
             </div>
             <div className="row" style={{ marginTop: 14 }}>
-              <ConfirmButton label="🔄 إعادة البيانات التجريبية" className="btn gold sm" title="استبدال كل البيانات بالبيانات التجريبية؟" text="سيتم حذف كل الأصناف والفواتير الحالية واستبدالها بالبيانات الافتراضية." onConfirm={() => { replaceDB(seedDB()); setForm({ ...seedDB().settings }); notify('تمت إعادة البيانات التجريبية'); }} />
-              <ConfirmButton label="🗑️ مسح كل البيانات والبدء من الصفر" className="btn danger sm" title="مسح كل شيء نهائياً؟" text="ستصبح كل القوائم فارغة (أصناف وفواتير وعملاء). لا يمكن التراجع — نزّل نسخة احتياطية أولاً إن أردت." onConfirm={() => { replaceDB(emptyDB()); setForm({ ...emptyDB().settings }); notify('تم مسح البيانات — ابدأ بإضافة أصنافك'); }} />
+              <ConfirmButton label="🔄 إعادة البيانات التجريبية" className="btn gold sm" title="استبدال كل البيانات بالبيانات التجريبية؟" text="سيتم حذف كل الأصناف والفواتير الحالية واستبدالها بالبيانات الافتراضية." onConfirm={() => { const fresh = seedDB(); replaceDB(fresh); setForm({ ...fresh.settings }); notify('تمت إعادة البيانات التجريبية'); }} />
+              <ConfirmButton label="🗑️ مسح كل البيانات والبدء من الصفر" className="btn danger sm" title="مسح كل شيء نهائياً؟" text="ستصبح كل القوائم فارغة (أصناف وفواتير وعملاء). لا يمكن التراجع — نزّل نسخة احتياطية أولاً إن أردت." onConfirm={() => { const empty = emptyDB(); replaceDB(empty); setForm({ ...empty.settings }); notify('تم مسح البيانات — ابدأ بإضافة موظف كاشير وأصنافك من الشاشات المختصة'); }} />
             </div>
           </div>
 
@@ -108,7 +123,7 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
               <li><b>تثبيت فوري:</b> من متصفح الموبايل اختر «إضافة إلى الشاشة الرئيسية» — يعمل كتطبيق كامل بدون متجر تطبيقات (PWA).</li>
               <li><b>ملف APK:</b> المشروع مجهّز بـ Capacitor — ابنِ الـ APK من مجلد <code dir="ltr">android/</code> (انظر README).</li>
               <li><b>الكاميرا:</b> امسح باركود الأصناف من زر 📷 في الكاشير على الموبايل.</li>
-              <li>إصدار جنة ماركت: <b>1.0.0</b> · يعمل بدون إنترنت بعد أول تحميل.</li>
+              <li>إصدار جنة ماركت: <b>1.0.1</b> · يعمل بدون إنترنت بعد أول تحميل.</li>
             </ul>
           </div>
         </div>

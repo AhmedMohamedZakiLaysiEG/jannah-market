@@ -4,7 +4,8 @@ import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 
 export default function Purchases({ db, mutate, notify }) {
   const [showForm, setShowForm] = useState(null); // {supplierId, lines, notes, paid, receiveNow}
-  const [detail, setDetail] = useState(null);
+  const [detailId, setDetailId] = useState(null);
+  const detail = db.purchases.find((p) => p.id === detailId) || null;
   const [payFor, setPayFor] = useState(null);
   const [payAmt, setPayAmt] = useState('');
   const [retQty, setRetQty] = useState({});
@@ -28,8 +29,13 @@ export default function Purchases({ db, mutate, notify }) {
     const lines = showForm.lines.filter((l) => l.productId && parseFloat(l.qty) > 0);
     if (!showForm.supplierId) return notify('اختر المورد', 'err');
     if (!lines.length) return notify('أضف صنفاً واحداً على الأقل', 'err');
-    const total = Math.round(lines.reduce((a, l) => a + l.qty * l.cost, 0) * 100) / 100;
-    const paid = Math.min(parseFloat(showForm.paid) || 0, total);
+    if (lines.some((l) => !(parseFloat(l.cost) > 0))) return notify('أدخل تكلفة وحدة صحيحة أكبر من صفر لكل بند', 'err');
+    const total = Math.round(lines.reduce((a, l) => a + parseFloat(l.qty) * parseFloat(l.cost), 0) * 100) / 100;
+    const paid = Math.min(Math.max(0, parseFloat(showForm.paid) || 0), total);
+    if (showForm.receiveNow) {
+      const missing = lines.filter((l) => !db.products.some((p) => p.id === l.productId));
+      if (missing.length) return notify(`لا يمكن الاستلام — أصناف غير موجودة بالمخزون: ${missing.map((l) => l.name).join('، ')}`, 'err');
+    }
     const po = {
       id: uid('po'), poNo: `PO-${db.settings.purchaseSeq}`, date: new Date().toISOString().slice(0, 19),
       supplierId: showForm.supplierId, status: showForm.receiveNow ? 'مستلم' : 'قيد الانتظار',
@@ -61,11 +67,13 @@ export default function Purchases({ db, mutate, notify }) {
   };
 
   const receivePO = (po) => {
+    const missing = po.items.filter((it) => !db.products.some((p) => p.id === it.productId));
+    if (missing.length) return notify(`لا يمكن الاستلام — أصناف محذوفة من المخزون: ${missing.map((m) => m.name).join('، ')}`, 'err');
     mutate((d) => {
       const x = d.purchases.find((p) => p.id === po.id); if (!x) return;
       x.status = 'مستلم'; receiveInto(d, x, 0);
     });
-    notify(`تم استلام ${po.poNo} وإضافة البضاعة للمخزون ✅`); setDetail(null);
+    notify(`تم استلام ${po.poNo} وإضافة البضاعة للمخزون ✅`); setDetailId(null);
   };
 
   const payPO = () => {
@@ -73,7 +81,8 @@ export default function Purchases({ db, mutate, notify }) {
     if (!amt || amt <= 0) return notify('أدخل مبلغاً صحيحاً', 'err');
     mutate((d) => {
       const po = d.purchases.find((p) => p.id === payFor.id); if (!po) return;
-      const real = Math.min(amt, po.total - po.paid);
+      const real = Math.max(0, Math.min(amt, po.total - po.paid));
+      if (real <= 0) return;
       po.paid = Math.round((po.paid + real) * 100) / 100;
       const sup = d.suppliers.find((x) => x.id === po.supplierId);
       if (sup) sup.balance = Math.round(((sup.balance || 0) - real) * 100) / 100;
@@ -87,6 +96,8 @@ export default function Purchases({ db, mutate, notify }) {
     const it = po.items[idx];
     const remaining = it.qty - (it.returnedQty || 0);
     if (qty <= 0 || qty > remaining) return notify(`كمية الإرجاع يجب أن تكون بين 0 و ${num(remaining, 1)}`, 'err');
+    const prod = db.products.find((pr) => pr.id === it.productId);
+    if (prod && qty > prod.stock) return notify(`لا يمكن إرجاع ${num(qty, 1)} — المتوفر بالمخزون ${num(prod.stock, 1)} فقط (الباقي بيعته)`, 'err');
     mutate((d) => {
       const x = d.purchases.find((p) => p.id === po.id); const item = x.items[idx];
       item.returnedQty = (item.returnedQty || 0) + qty;
@@ -129,7 +140,7 @@ export default function Purchases({ db, mutate, notify }) {
                   <td><span className={`badge ${po.status === 'مستلم' ? 'ok' : 'gold'}`}>{po.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button className="btn ghost sm" onClick={() => { setDetail(po); setRetQty({}); }}>👁️ تفاصيل</button>
+                      <button className="btn ghost sm" onClick={() => { setDetailId(po); setRetQty({}); }}>👁️ تفاصيل</button>
                       {po.status === 'قيد الانتظار' && <button className="btn sm" onClick={() => receivePO(po)}>📥 استلام</button>}
                       {po.status === 'مستلم' && po.total > po.paid && <button className="btn gold sm" onClick={() => { setPayFor(po); setPayAmt(String(po.total - po.paid)); }}>💸 سداد</button>}
                     </div>
@@ -185,7 +196,7 @@ export default function Purchases({ db, mutate, notify }) {
       )}
 
       {detail && (
-        <Modal title={`${detail.poNo} — ${supName(detail.supplierId)}`} sub={`${fmtDate(detail.date)} · الحالة: ${detail.status}${detail.notes ? ` · ${detail.notes}` : ''}`} onClose={() => setDetail(null)} wide>
+        <Modal title={`${detail.poNo} — ${supName(detail.supplierId)}`} sub={`${fmtDate(detail.date)} · الحالة: ${detail.status}${detail.notes ? ` · ${detail.notes}` : ''}`} onClose={() => setDetailId(null)} wide>
           <div className="tbl-wrap">
             <table>
               <thead><tr><th>الصنف</th><th>الكمية</th><th>التكلفة</th><th>الإجمالي</th>{detail.status === 'مستلم' && <th>مرتجع شراء</th>}</tr></thead>
@@ -198,7 +209,7 @@ export default function Purchases({ db, mutate, notify }) {
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                           <input className="input" style={{ width: 80 }} type="number" step="0.25" placeholder={String(it.qty - (it.returnedQty || 0))} value={retQty[i] || ''} onChange={(e) => setRetQty({ ...retQty, [i]: e.target.value })} />
-                          <button className="btn danger sm" onClick={() => { returnItem(detail, i); setTimeout(() => setDetail(db.purchases.find((p) => p.id === detail.id)), 30); }}>إرجاع</button>
+                          <button className="btn danger sm" onClick={() => returnItem(detail, i)}>إرجاع</button>
                         </div>
                       </td>
                     )}
@@ -211,7 +222,7 @@ export default function Purchases({ db, mutate, notify }) {
             <span>الإجمالي: {money(detail.total)} · المسدد: {money(detail.paid)} · المتبقي: {money(detail.total - detail.paid)}</span>
             <span className="row">
               {detail.status === 'قيد الانتظار' && <button className="btn" onClick={() => receivePO(detail)}>📥 تأكيد الاستلام</button>}
-              <button className="btn ghost" onClick={() => setDetail(null)}>إغلاق</button>
+              <button className="btn ghost" onClick={() => setDetailId(null)}>إغلاق</button>
             </span>
           </div>
         </Modal>

@@ -18,7 +18,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
     if (dateF && !(s.date || '').startsWith(dateF)) return false;
     if (q && !(s.invoiceNo.toLowerCase().includes(q.toLowerCase()) || custName(s.customerId).includes(q) || cashierName(s.cashierId).includes(q))) return false;
     return true;
-  }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, q, payF, dateF]);
+  }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, db.customers, db.employees, q, payF, dateF]);
 
   const today = todayStr();
   const todayNet = db.sales.filter((s) => (s.date || '').startsWith(today)).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
@@ -42,15 +42,30 @@ export default function Sales({ db, mutate, notify, printDoc }) {
       if (qty > it.qty - (it.returnedQty || 0)) return notify(`كمية إرجاع «${it.name}» أكبر من المتبقي`, 'err');
     }
     const ratio = sale.subtotal > 0 ? (sale.discount || 0) / sale.subtotal : 0;
-    let refundSubtotal = 0, refundCogs = 0, refundTax = 0;
+    let refundSubtotal = 0, refundCogs = 0;
     lines.forEach(({ it, qty }) => { refundSubtotal += qty * it.price; refundCogs += qty * (it.cost || 0); });
     const refundDisc = refundSubtotal * ratio;
     const refundNet = refundSubtotal - refundDisc;
-    refundTax = db.settings.taxIncluded ? refundNet * db.settings.taxRate / (100 + db.settings.taxRate) : refundNet * db.settings.taxRate / 100;
-    const refundTotal = db.settings.taxIncluded ? refundNet : refundNet + refundTax;
-    const refundProfit = (db.settings.taxIncluded ? refundNet - refundTax : refundNet) - refundCogs;
+    // Tax must mirror the ORIGINAL sale (its rate/mode), not today's settings.
+    const saleIncluded = sale.taxIncluded !== undefined ? sale.taxIncluded : db.settings.taxIncluded;
+    const origNet = saleIncluded ? sale.total : sale.total - (sale.tax || 0);
+    const taxRatio = origNet > 0 ? (sale.tax || 0) / origNet : 0;
+    let refundTax = refundNet * taxRatio;
+    let refundTotal = saleIncluded ? refundNet : refundNet + refundTax;
+    // Never refund more than what remains of the original invoice.
+    const priorReturns = db.sales.filter((x) => x.type === 'return' && (x.originalSaleId === sale.id || String(x.invoiceNo).startsWith(`${sale.invoiceNo}-R`)));
+    const priorRefunded = priorReturns.reduce((a, x) => a + x.total, 0);
+    const remainingRefund = Math.max(0, sale.total - priorRefunded);
+    if (refundTotal > remainingRefund + 0.005) {
+      const scale = refundTotal > 0 ? remainingRefund / refundTotal : 0;
+      refundTax = Math.round(refundTax * scale * 100) / 100;
+      refundTotal = remainingRefund;
+    }
+    // Mirror the POS profit definition so a full return exactly reverses the sale's profit.
+    const refundProfit = (saleIncluded ? refundNet - refundTax : refundNet) - refundCogs * (1 - ratio);
+    const retSuffix = priorReturns.length ? String(priorReturns.length + 1) : '';
     const retRecord = {
-      id: uid('sale'), invoiceNo: `${sale.invoiceNo}-R`, date: new Date().toISOString(),
+      id: uid('sale'), invoiceNo: `${sale.invoiceNo}-R${retSuffix}`, originalSaleId: sale.id, taxIncluded: saleIncluded, date: new Date().toISOString(),
       items: lines.map(({ it, qty }) => ({ ...it, qty, returnedQty: qty })),
       subtotal: Math.round(refundSubtotal * 100) / 100, discount: Math.round(refundDisc * 100) / 100,
       tax: Math.round(refundTax * 100) / 100, total: Math.round(refundTotal * 100) / 100, profit: Math.round(refundProfit * 100) / 100,
