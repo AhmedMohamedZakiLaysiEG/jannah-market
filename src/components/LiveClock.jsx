@@ -211,10 +211,12 @@ export default function LiveClock({ compact = false }) {
   const isDay = sunrise && maghrib ? now >= sunrise.ts && now < maghrib.ts : false;
   return (
     <section className="live-clock-hero lc-compact" role="timer" aria-label={fullLabel}>
+      {locMsg && <div className="lc-locmsg-float">{locMsg}</div>}
       <div className="lc-next">
         <div className="lc-next-top">
           <span className="lc-nextlabel">🕌 الصلاة القادمة</span>
           <span className="lc-nowtime" dir="ltr">{c.hour}:{c.minute}:{c.second} {c.periodShort}</span>
+          <button type="button" className="lc-locate lc-locate-ic" onClick={locate} aria-label="تحديد موقعي لضبط مواقيت الصلاة" title="موقعي">📍</button>
         </div>
         <div className="lc-next-row">
           <span className="lc-nextbadge">{next.icon} {next.name}</span>
@@ -240,11 +242,6 @@ export default function LiveClock({ compact = false }) {
       </div>
 
       <div className="lc-prayers">
-        <div className="lc-prayers-head">
-          <span>🕋 مواقيت اليوم · {coords.custom ? 'موقعك' : 'الفيوم'}</span>
-          <button type="button" className="lc-locate" onClick={locate}>📍 موقعي</button>
-        </div>
-        {locMsg && <div className="lc-locmsg">{locMsg}</div>}
         <div className="lc-prayers-grid">
           {info.today.map((p) => {
             const isNext = p.isPrayer && p.key === next.key && p.ts === next.ts;

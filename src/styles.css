@@ -694,3 +694,69 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .mobile-brand .lc-nowperiod{display:none}
   .mobile-brand .lc-chip-ic{display:none}
 }
+
+/* ═══════════ 2.5.0 — شريط ميكرو: صف واحد لكل شيء في أقل ارتفاع ═══════════ */
+.live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,205px);padding:10px 14px 30px;gap:14px;align-items:center}
+.lc-compact .lc-next-row{flex-wrap:nowrap}
+.lc-compact .lc-hm{font-size:34px}
+.lc-compact .lc-secs{width:42px;height:42px}
+.lc-compact .lc-secpop{font-size:18px}
+.lc-compact .lc-nextbadge{font-size:16px;padding:5px 10px}
+.lc-compact .lc-prayers{display:flex;align-items:stretch;gap:7px;background:transparent;border:0;padding:0;backdrop-filter:none}
+.lc-compact .lc-prayers-grid{display:flex;gap:7px;margin-top:0}
+.lc-compact .lc-prayer{min-width:68px;padding:6px 8px;border-radius:11px}
+.lc-compact .lc-prayer-name{font-size:11px}
+.lc-compact .lc-prayer-time{font-size:13px}
+.lc-locate-ic{width:32px;height:32px;flex:0 0 auto;align-self:center;display:grid;place-items:center;border-radius:50%;padding:0;font-size:14px}
+.lc-locmsg-float{position:absolute;top:8px;inset-inline-start:10px;z-index:6;background:#ecc65c;color:#3d2e00;border-radius:99px;padding:4px 11px;font-size:11.5px;font-weight:800;box-shadow:0 6px 18px rgba(0,0,0,.25);animation:lcPop .25s ease}
+.lc-compact .lc-dateline{white-space:normal;font-size:11.5px;padding:6px 9px;line-height:1.5}
+.lc-compact .lc-horizon{height:20px;bottom:4px}
+.lc-compact .lc-hdot{width:16px;height:16px;font-size:11px}
+.lc-compact .lc-hlab{font-size:9px}
+@media (max-width:1199px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+  .lc-datesline{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 240px;white-space:nowrap}
+}
+@media (max-width:860px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr);padding:11px 12px 32px;gap:10px}
+  .lc-compact .lc-prayer{min-width:74px}
+  .lc-dateline{flex:1 1 100%;white-space:normal;text-align:center;font-size:12px}
+}
+@media (max-width:400px){
+  .lc-compact .lc-hm{font-size:30px}
+  .lc-compact .lc-secs{width:38px;height:38px}
+  .lc-compact .lc-nextbadge{font-size:14px;padding:4px 9px}
+}
+
+/* ضبط دقيق: الصف الواحد من 1280px فأعلى فقط، وتحته صفّان بلا تداخل */
+@media (min-width:1280px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(248px,1.05fr) minmax(0,1.3fr) 205px}
+  .lc-compact .lc-prayer{min-width:60px;padding:6px}
+  .lc-compact .lc-prayer-name{font-size:10.5px}
+  .lc-compact .lc-prayer-time{font-size:12.5px}
+}
+@media (max-width:1279px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr) minmax(0,auto)}
+  .lc-datesline{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 240px;white-space:nowrap}
+}
+@media (max-width:860px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr)}
+  .lc-datesline{grid-column:auto}
+  .lc-dateline{flex:1 1 100%;white-space:normal}
+}
+
+/* كروت أصغر عند العروض الكبيرة لينكمش صف المواقيت كاملاً داخل عموده */
+@media (min-width:1280px){
+  .lc-compact .lc-prayer{min-width:56px;padding:6px 5px}
+  .lc-compact .lc-prayers-grid{gap:6px}
+  .lc-compact .lc-prayer-name{font-size:10px}
+  .lc-compact .lc-prayer-time{font-size:12px}
+  .lc-locate-ic{width:28px;height:28px;font-size:12px}
+}
+
+/* تثبيت أعمدة الشريط الميكرو بأرقام مباشرة عند العروض الكبيرة */
+@media (min-width:1280px){
+  .live-clock-hero.lc-compact{grid-template-columns:260px minmax(0,1fr) 205px}
+}
