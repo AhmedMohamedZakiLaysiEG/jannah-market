@@ -54,7 +54,7 @@ export default function Dashboard({ db, go, askJanna }) {
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
-          <p style={{ color: '#6b5a00', lineHeight: 1.9, marginTop: 0 }}>ابدأ بإضافة موظف الكاشير وأصنافك، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
+          <p style={{ color: 'var(--ink)', lineHeight: 1.9, marginTop: 0 }}>ابدأ بإضافة موظف الكاشير وأصنافك، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
           <div className="row">
             <button type="button" className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
             <button type="button" className="btn gold" onClick={() => go('products')}>📦 إضافة أول صنف</button>
@@ -86,7 +86,7 @@ export default function Dashboard({ db, go, askJanna }) {
             ))}
           </div>
           <div className="spread" style={{ marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>
-            <span>إجمالي الأسبوع: <b style={{ color: 'var(--green-dark)' }}>{money(data.days.reduce((a, d) => a + d.v, 0))}</b></span>
+            <span>إجمالي الأسبوع: <b>{money(data.days.reduce((a, d) => a + d.v, 0))}</b></span>
             <button type="button" className="btn ghost sm" onClick={() => go('reports')}>كل التقارير ←</button>
           </div>
         </div>
@@ -101,7 +101,7 @@ export default function Dashboard({ db, go, askJanna }) {
                 <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>بيع {num(t.qty, 1)} وحدة</div>
               </div>
-              <b style={{ color: 'var(--green-dark)' }}>{money(t.rev)}</b>
+              <b>{money(t.rev)}</b>
             </div>
           ))}
         </div>
@@ -114,7 +114,7 @@ export default function Dashboard({ db, go, askJanna }) {
           {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.low.slice(0, 8).map((p) => (
-                <div key={p.id} className="spread alert-row" style={{ background: '#fffaf0', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
+                <div key={p.id} className="spread alert-row" style={{ background: 'var(--warn-bg)', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
                   <span>{p.icon || '📦'} <b style={{ fontSize: 14 }}>{p.name}</b></span>
                   <span>
                     {productAlerts(p).map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : 'warn'}`} style={{ marginInlineStart: 4 }}>{a.label}</span>)}
@@ -146,14 +146,14 @@ export default function Dashboard({ db, go, askJanna }) {
       <div className="card" style={{ marginTop: 16 }}>
         <div className="spread">
           <h3 style={{ margin: 0 }}>📊 تحليل «جنة» الشامل للمتجر
-            {analysis.health && <span style={{ marginInlineStart: 8, fontSize: 12, background: '#dcfce7', color: 'var(--green-dark)', borderRadius: 999, padding: '2px 10px', fontWeight: 700 }}>نقاط الصحة: {num(analysis.health.score, 0)}/١٠٠ · {analysis.health.label}</span>}
+            {analysis.health && <span style={{ marginInlineStart: 8, fontSize: 12, background: 'var(--ok-bg)', color: 'var(--ok)', borderRadius: 999, padding: '2px 10px', fontWeight: 700 }}>نقاط الصحة: {num(analysis.health.score, 0)}/١٠٠ · {analysis.health.label}</span>}
           </h3>
           <button type="button" className="btn ghost sm" onClick={() => (askJanna ? askJanna('حللي متجري كله: المبيعات والمخزون والآجل والسيولة، وقوليلي أهم أولويات التطوير وخطة عملية') : go('assistant'))}>💬 خطتي مع جنة ←</button>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>تحليل منظم بيتجدد مع كل حركة في بياناتك — مبيعات وأرباح، منتجات ومخزون وصلاحية، آجل عملاء، موردون وسيولة، وفريق — مرتب بالأولوية: 🔴 عاجل ثم 🟠 مهم ثم 💡 فرصة.</p>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {analysis.topActions.map((pt, i) => (
-            <div key={i} className="spread insight-row" style={{ background: pt.level === 'urgent' ? '#fef2f2' : '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
+            <div key={i} className="spread insight-row" style={{ background: pt.level === 'urgent' ? 'var(--danger-bg)' : 'var(--ok-bg)', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
               <span style={{ fontSize: 14, lineHeight: 1.7 }}><b>{LEVEL_ICON[pt.level]} {pt.title}</b> — {pt.detail}</span>
             </div>
           ))}

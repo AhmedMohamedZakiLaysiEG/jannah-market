@@ -11,7 +11,7 @@
     <link rel="icon" href="./icon-192.png" type="image/png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <title>جنة ماركت | إدارة السوبر ماركت</title>
-    <script>(function(){try{var t=localStorage.getItem('jannah-theme');if(t!=='dark'&&t!=='light')t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
+    <script>(function(){try{var m=localStorage.getItem('jannah-theme-mode');var t;if(m==='dark'||m==='light'){t=m;}else{try{var h=parseInt(new Intl.DateTimeFormat('en-US-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(new Date()),10);t=(h>=7&&h<18)?'light':'dark';}catch(e){t=(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';}}document.documentElement.dataset.theme=t;}catch(e){}})();</script>
   </head>
   <body>
     <div id="root"></div>

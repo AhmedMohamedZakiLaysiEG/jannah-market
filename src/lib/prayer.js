@@ -124,6 +124,32 @@ export function prayerTimesForDate(y, mo, d, coords) {
   });
 }
 
+// وضع الشمس الآن: نهاري من الشروق حتى المغرب، وليلي غير ذلك —
+// يُحسب فلكياً من نفس مواقيت الصلاة والإحداثيات المحفوظة، مع احتياطي زمني آمن.
+export function sunThemeAt(nowTs, coords) {
+  try {
+    const { y, m, d } = cairoYMD(nowTs);
+    const times = prayerTimesForDate(y, m, d, coords);
+    const sunrise = times.find((p) => p.key === 'Sunrise');
+    const maghrib = times.find((p) => p.key === 'Maghrib');
+    if (sunrise && maghrib) {
+      const isDay = nowTs >= sunrise.ts && nowTs < maghrib.ts;
+      return {
+        theme: isDay ? 'light' : 'dark',
+        sunriseTs: sunrise.ts, maghribTs: maghrib.ts,
+        sunriseLabel: sunrise.label, maghribLabel: maghrib.label,
+      };
+    }
+  } catch { /* الاحتياطي بالأسفل */ }
+  try {
+    const h = Number(new Intl.DateTimeFormat('en-US-u-nu-latn', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date(nowTs)));
+    return { theme: h >= 7 && h < 18 ? 'light' : 'dark', sunriseTs: 0, maghribTs: 0, sunriseLabel: '07:00 ص', maghribLabel: '06:00 م' };
+  } catch {
+    const h = new Date(nowTs).getHours();
+    return { theme: h >= 7 && h < 18 ? 'light' : 'dark', sunriseTs: 0, maghribTs: 0, sunriseLabel: '07:00 ص', maghribLabel: '06:00 م' };
+  }
+}
+
 // الصلاة القادمة والسابقة والمواقيت الكاملة لليوم الحالي (بتوقيت القاهرة)
 export function nextPrayerInfo(nowTs, coords) {
   const { y, m, d } = cairoYMD(nowTs);

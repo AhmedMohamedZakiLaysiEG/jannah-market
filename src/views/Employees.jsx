@@ -102,7 +102,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <div key={e.id} className="spread" style={{ padding: '8px 0', borderBottom: '1px dashed var(--line)' }}>
               <b style={{ fontSize: 14 }}>{e.name} <span className="badge grey">{e.role}</span></b>
               <div className="chips">
-                {['حاضر', 'غياب', 'إجازة'].map((v) => <button key={v} style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 99, border: '1.5px solid var(--line)', background: todayAtt[e.id] === v ? (v === 'حاضر' ? 'var(--green)' : v === 'غياب' ? 'var(--danger)' : 'var(--warn)') : '#fff', color: todayAtt[e.id] === v ? '#fff' : 'var(--ink)', fontWeight: 700, cursor: 'pointer' }} onClick={() => setAttendance(e.id, v)}>{v}</button>)}
+                {['حاضر', 'غياب', 'إجازة'].map((v) => <button key={v} style={{ padding: '5px 12px', fontSize: 12.5, borderRadius: 99, border: '1.5px solid var(--line)', background: todayAtt[e.id] === v ? (v === 'حاضر' ? 'var(--green)' : v === 'غياب' ? 'var(--danger)' : 'var(--warn)') : 'var(--card)', color: todayAtt[e.id] === v ? '#fff' : 'var(--ink)', fontWeight: 700, cursor: 'pointer' }} onClick={() => setAttendance(e.id, v)}>{v}</button>)}
               </div>
             </div>
           ))}

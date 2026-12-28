@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
 import jsQR from 'jsqr';
-import { Modal, Receipt, Empty } from '../components/ui.jsx';
+import { Modal, Receipt, Empty, InvoiceShareButtons } from '../components/ui.jsx';
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 import { catalogByBarcode } from '../lib/catalog.js';
 
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
-function fireConfetti() {
+function fireConfetti(power = 1) {
   try {
     if (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const c = document.createElement('canvas');
@@ -16,7 +16,7 @@ function fireConfetti() {
     const x = c.getContext('2d');
     if (!x) { c.remove(); return; }
     const colors = ['#13924f', '#c9a227', '#ecc65c', '#1da55c', '#ffffff'];
-    const parts = Array.from({ length: 90 }, () => ({
+    const parts = Array.from({ length: Math.min(240, Math.round(90 * Math.max(1, power))) }, () => ({
       px: Math.random() * c.width, py: -20 - Math.random() * c.height * 0.35,
       vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3,
       s: 5 + Math.random() * 6, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.2,
@@ -40,6 +40,38 @@ function fireConfetti() {
 }
 
 const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
+
+// مبلغ نقدي واحد سليم: أرقام ونقطة عشرية واحدة كحد أقصى بخانتين عشريتين
+const sanitizeMoneyInput = (v) => {
+  const s = String(v ?? '').replace(/[^0-9.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot < 0) return s.slice(0, 12);
+  return `${s.slice(0, dot)}.${s.slice(dot + 1).replace(/\./g, '').slice(0, 2)}`.slice(0, 15);
+};
+
+// أيقونة الصنف «تطير» من موضع الضغطة إلى السلة — بهجة محسوبة (تُحترم تقليل الحركة)
+function flyToCart(fromRect, emoji = '🛒') {
+  try {
+    if (!fromRect || (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const target = document.querySelector('.cart')?.getBoundingClientRect() || document.querySelector('.pos-sticky-bar')?.getBoundingClientRect();
+    if (!target) return;
+    const el = document.createElement('div');
+    el.className = 'fly-dot';
+    el.textContent = emoji;
+    const sx = fromRect.left + fromRect.width / 2, sy = fromRect.top + fromRect.height / 2;
+    const tx = target.left + target.width / 2, ty = target.top + Math.min(90, target.height / 2);
+    el.style.left = `${sx - 22}px`;
+    el.style.top = `${sy - 22}px`;
+    document.body.appendChild(el);
+    const anim = el.animate([
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { transform: `translate(${(tx - sx) * 0.55}px,${(ty - sy) * 0.55 - 46}px) scale(.82)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${tx - sx}px,${ty - sy}px) scale(.32)`, opacity: 0.55 },
+    ], { duration: 640, easing: 'cubic-bezier(.3,.7,.35,1)' });
+    anim.onfinish = () => el.remove();
+    setTimeout(() => el.remove(), 900);
+  } catch { }
+}
 
 const scanFeedback = () => {
   try { navigator.vibrate?.(70); } catch {  }
@@ -277,12 +309,12 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       }
     });
     setLastSale(sale); clearCart(); setQuery('');
-    fireConfetti(); buzz([12, 40, 12]);
+    fireConfetti(sale.total >= 5000 ? 2.6 : sale.total >= 2000 ? 1.9 : sale.total >= 500 ? 1.4 : 1); buzz([12, 40, 12]);
     notify(`تمت الفاتورة ${sale.invoiceNo} بنجاح ✅`);
     setTimeout(() => searchRef.current?.focus(), 50);
   };
 
-  const pressKey = (k) => setTendered((t) => k === 'C' ? '' : k === '⌫' ? t.slice(0, -1) : (t + k).slice(0, 12));
+  const pressKey = (k) => setTendered((t) => k === 'C' ? '' : k === '⌫' ? t.slice(0, -1) : sanitizeMoneyInput(t + k));
 
   return (
     <div>
@@ -300,7 +332,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                     const code = pq ? pq.rest.trim() : rawV;
                     const qtyN = pq ? pq.qty : 1;
                     const p = resolveProductByCode(code, db.products) || filtered[0];
-                    if (p && addToCart(p, qtyN)) setQuery('');
+                    if (p && addToCart(p, qtyN)) { flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || '🛒'); setQuery(''); }
                     else if (code) {
                       const tlv = decodeEgyptianInvoiceQR(code);
                       if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`);
@@ -322,11 +354,11 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                 const low = p.stock <= (p.minStock || 5);
                 const inCart = cart.find((c) => c.productId === p.id);
                 return (
-                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} style={cat?.color ? { '--catc': cat.color } : undefined} onClick={() => { buzz(8); addToCart(p); }}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} style={cat?.color ? { '--catc': cat.color } : undefined} onClick={(e) => { buzz(8); if (addToCart(p)) flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || cat?.icon || '📦'); }} aria-label={`إضافة ${p.name} للسلة`}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
                     {inCart && <span key={inCart.qty} className="pos-count" title="في السلة الآن">×{inCart.qty}</span>}
-                    <div className="ic">{p.icon || cat?.icon || '📦'}</div>
+                    <div className="ic" aria-hidden="true">{p.icon || cat?.icon || '📦'}</div>
                     <div className="nm">{p.name}</div>
                     <div className="pr">{money(p.price)}</div>
                     <div className="st">{p.unit} · مخزون {num(p.stock, 1)}{p.barcode ? ` · ${p.barcode}` : ''}</div>
@@ -347,7 +379,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
         <div className="cart">
           <div className="spread">
             <h3 style={{ margin: 0 }}>🧾 شاشة الكاشير</h3>
-            <span className="badge gold">{cart.length} صنف</span>
+            <span className="badge gold cart-count" key={cart.length}>{cart.length} صنف</span>
           </div>
           <div className="form-grid" style={{ marginTop: 12, gridTemplateColumns: '1fr 1fr' }}>
             <div className="field" style={{ marginBottom: 0 }}>
@@ -437,7 +469,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
           </div>
           {payment === 'نقدي' && (
             <>
-              <input className="input" inputMode="decimal" placeholder="المبلغ المُسلّم من العميل (لحساب الباقي)" value={tendered} onChange={(e) => setTendered(e.target.value.replace(/[^0-9.]/g, ''))} />
+              <input className="input" inputMode="decimal" placeholder="المبلغ المُسلّم من العميل (لحساب الباقي)" value={tendered} onChange={(e) => setTendered(sanitizeMoneyInput(e.target.value))} />
               <div className="kbd-grid" style={{ marginTop: 8 }}>
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0, '⌫', 'C'].map((k) => <button key={k} onClick={() => pressKey(String(k))}>{k}</button>)}
               </div>
@@ -469,6 +501,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
         <Modal title={`تمت الفاتورة ${lastSale.invoiceNo} ✅`} sub={`${lastSale.payment} · ${money(lastSale.total)}${lastSale.change > 0 ? ` · الباقي للعميل ${money(lastSale.change)}` : ''}`} onClose={() => setLastSale(null)}>
           <Receipt db={db} sale={lastSale} />
           <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+            <InvoiceShareButtons db={db} sale={lastSale} notify={notify} />
             <button type="button" className="btn" onClick={() => printDoc('receipt', lastSale)}>🖨️ طباعة الإيصال</button>
             <button type="button" className="btn gold" onClick={() => printDoc('invoice', lastSale)}>📄 فاتورة ضريبية A4</button>
             <button type="button" className="btn ghost" onClick={() => setLastSale(null)}>فاتورة جديدة</button>

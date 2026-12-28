@@ -5,6 +5,7 @@ import { productAlerts } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
 import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
+import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
 import Products from './views/Products.jsx';
@@ -98,6 +99,7 @@ const TITLES = {
   treasury: ['الخزنة والمصروفات', 'رصيد نقدي لحظي من المبيعات والدفعات والمصروفات'],
   reports: ['التقارير والأرباح', 'مبيعات وأرباح الأصناف وتقييم المخزون وأرصدة العملاء والموردين — تصدير وطباعة'],
   settings: ['الإعدادات', 'بيانات المتجر والضريبة والمزامنة السحابية بين الموبايل والموقع وأكواد الخصم والنسخ الاحتياطي'],
+  assistant: ['جنة — مستشارتك الذكية', 'اسأل جنة عن متجرك أو كلمها صوتاً — وستنفذ إجراءات كاملة بموافقتك'],
 };
 
 export default function App() {
@@ -268,7 +270,11 @@ export default function App() {
     setDb(normalized);
   };
 
-  const go = (v) => { setView(v); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  const go = (v) => {
+    if (v === 'assistant') { setAssistantOpen(true); return; }
+    if (!TITLES[v]) return;
+    setView(v); window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const updateSyncInfo = (patch) => {
     const next = { ...syncInfoRef.current, ...patch };
@@ -430,18 +436,57 @@ export default function App() {
     };
   }, [syncInfo.enabled, syncInfo.storeId]);
 
-  const [theme, setTheme] = useState(() => {
+  // ─── المظهر: تلقائي (شروق→نهاري، مغرب→ليلي بالمواقيت الفلكية) / نهاري / ليلي ───
+  const computeAutoTheme = () => { try { return sunThemeAt(Date.now(), getStoredCoords()); } catch { return { theme: 'light', sunriseLabel: '07:00 ص', maghribLabel: '06:00 م' }; } };
+  const [themeMode, setThemeModeState] = useState(() => {
     try {
-      const saved = localStorage.getItem('jannah-theme');
-      if (saved === 'dark' || saved === 'light') return saved;
+      const m = localStorage.getItem('jannah-theme-mode');
+      if (m === 'auto' || m === 'dark' || m === 'light') return m;
     } catch { }
-    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'auto';
   });
+  const [autoTheme, setAutoTheme] = useState(() => computeAutoTheme());
+  const theme = themeMode === 'auto' ? autoTheme.theme : themeMode;
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('jannah-theme', theme); } catch { }
+    try {
+      localStorage.setItem('jannah-theme', theme);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#0b140e' : '#063f22');
+    } catch { }
   }, [theme]);
-  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+  useEffect(() => {
+    if (themeMode !== 'auto') return undefined;
+    const refresh = () => setAutoTheme((prev) => {
+      const next = computeAutoTheme();
+      return next.theme === prev.theme && next.sunriseLabel === prev.sunriseLabel && next.maghribLabel === prev.maghribLabel ? prev : next;
+    });
+    refresh();
+    const iv = setInterval(refresh, 30000);
+    const onCoords = () => refresh();
+    const onVis = () => { if (document.visibilityState === 'visible') refresh(); };
+    try { window.addEventListener('jannah-coords', onCoords); } catch { }
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(iv); try { window.removeEventListener('jannah-coords', onCoords); } catch { } document.removeEventListener('visibilitychange', onVis); };
+  }, [themeMode]);
+  const setThemeMode = (m, announce = true) => {
+    const mode = m === 'dark' || m === 'light' ? m : 'auto';
+    try { localStorage.setItem('jannah-theme-mode', mode); } catch { }
+    setThemeModeState(mode);
+    if (mode === 'auto') setAutoTheme(computeAutoTheme());
+    try { navigator.vibrate?.(12); } catch { }
+    if (announce) {
+      const resolved = mode === 'auto' ? computeAutoTheme() : { theme: mode };
+      notify(mode === 'auto'
+        ? `🌓 المظهر التلقائي مفعّل — الآن ${resolved.theme === 'dark' ? 'ليلي 🌙' : 'نهاري ☀️'} (يتبدل عند الشروق ${resolved.sunriseLabel} والمغرب ${resolved.maghribLabel})`
+        : mode === 'dark' ? '🌙 الوضع الليلي مفعّل — اضغط زر المظهر مجدداً للنهاري ثم التلقائي' : '☀️ الوضع النهاري مفعّل — اضغط زر المظهر مجدداً لليلي ثم التلقائي');
+    }
+  };
+  const cycleTheme = () => {
+    const order = ['light', 'dark', 'auto'];
+    setThemeMode(order[(order.indexOf(themeMode) + 1) % order.length]);
+  };
+  const toggleTheme = cycleTheme;
 
   const progressRef = useRef(null);
   useEffect(() => {
@@ -487,7 +532,7 @@ export default function App() {
   const badges = { inventory: lowCount, purchases: pendingPO };
   const totalBadges = lowCount + pendingPO;
 
-  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); } };
+  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode };
 
   return (
     <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
@@ -545,7 +590,10 @@ export default function App() {
                 {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? '☁️ متزامن ✓' : '☁️ المزامنة متوقفة'}
               </button>
             )}
-            <button type="button" className="sync-chip" title={theme === 'dark' ? 'الوضع النهاري — اضغط للإضاءة' : 'الوضع الليلي — اضغط للإعتام'} onClick={toggleTheme}>{theme === 'dark' ? '☀️ نهاري' : '🌙 ليلي'}</button>
+            <button type="button" className="sync-chip theme-chip" title={`المظهر: اضغط للتبديل (نهاري ← ليلي ← تلقائي).\nالتلقائي: نهاري من الشروق ${autoTheme.sunriseLabel} وليلي من المغرب ${autoTheme.maghribLabel}`} onClick={toggleTheme} aria-label="تبديل المظهر بين النهاري والليلي والتلقائي">
+              <span className="theme-chip-ic" key={themeMode + theme}>{themeMode === 'auto' ? '🌓' : theme === 'dark' ? '🌙' : '☀️'}</span>
+              {themeMode === 'auto' ? ` تلقائي·${theme === 'dark' ? 'ليلي' : 'نهاري'}` : theme === 'dark' ? ' ليلي' : ' نهاري'}
+            </button>
             {view !== 'pos' && <button type="button" className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>}
           </div>
         </div>

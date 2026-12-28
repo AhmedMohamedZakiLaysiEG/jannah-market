@@ -2,14 +2,31 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
+import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
-function Section({ title, headers, rows, printDoc, rangeLabel }) {
+const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
+
+function Section({ title, headers, rows, printDoc, rangeLabel, notify, storeName }) {
+  const [imgBusy, setImgBusy] = useState(false);
+  const shareAsImage = async () => {
+    if (imgBusy) return;
+    setImgBusy(true);
+    try {
+      const canvas = await renderTableImage({ title, subtitle: rangeLabel || '', headers, rows, storeName });
+      const blob = await canvasToBlob(canvas);
+      const st = await shareImageBlob(blob, `${safeFileName(title)}.png`, title, `تقرير ${title} — ${rangeLabel || ''}`);
+      if (st === 'shared' || st === 'shared-text') notify?.('تمت مشاركة صورة التقرير ✅');
+      else if (st === 'downloaded') notify?.('تم تنزيل صورة التقرير 🖼️');
+    } catch { notify?.('تعذّر تجهيز صورة التقرير على هذا الجهاز', 'err'); }
+    finally { setImgBusy(false); }
+  };
   return (
     <div className="card">
       <div className="spread" style={{ marginBottom: 10 }}>
         <h3 style={{ margin: 0 }}>{title}</h3>
         <span className="row">
-          <button type="button" className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
+          <button type="button" className="btn ghost sm" disabled={imgBusy} onClick={shareAsImage} title="تصدير الجدول كصورة PNG ومشاركتها">{imgBusy ? '⏳' : '🖼️'} صورة</button>
+          <button type="button" className="btn ghost sm" onClick={() => exportCSV(`${safeFileName(title)}.csv`, headers, rows)}>📤 CSV</button>
           <button type="button" className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${rangeLabel}`, headers, rows })}>🖨️ طباعة</button>
         </span>
       </div>
@@ -26,7 +43,7 @@ function Section({ title, headers, rows, printDoc, rangeLabel }) {
   );
 }
 
-export default function Reports({ db, printDoc }) {
+export default function Reports({ db, printDoc, notify }) {
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const kpis = analysis.kpis || {};
   const [period, setPeriod] = useState('month');
@@ -162,33 +179,33 @@ export default function Reports({ db, printDoc }) {
         <Stat label="ضريبة القيمة المضافة بالفترة" value={money(taxTotal)} hint={`مصروفات الفترة: ${money(expInRange.reduce((a, e) => a + e.amount, 0))}`} icon="🏛️" cls="red" />
       </div>
 
-      <Section printDoc={printDoc} rangeLabel={range.label} title="📅 المبيعات اليومية" headers={['اليوم', 'فواتير', 'مبيعات إجمالية تقريبية', 'مرتجعات', 'صافي اليوم', 'ربح اليوم']}
+      <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="📅 المبيعات اليومية" headers={['اليوم', 'فواتير', 'مبيعات إجمالية تقريبية', 'مرتجعات', 'صافي اليوم', 'ربح اليوم']}
         rows={byDay.map((d) => [fmtDate(d.day), d.count, money(d.total + d.ret), money(d.ret), money(d.total), money(d.profit)])} />
 
-      <Section printDoc={printDoc} rangeLabel={range.label} title="🏷️ أرباح الأصناف (مرتبة بالربح)" headers={['الصنف', 'المباع', 'الإيرادات', 'التكلفة', 'الربح', 'الهامش']}
+      <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="🏷️ أرباح الأصناف (مرتبة بالربح)" headers={['الصنف', 'المباع', 'الإيرادات', 'التكلفة', 'الربح', 'الهامش']}
         rows={byProduct.map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev), money(p.cost), money(p.profit), `${num(p.margin, 1)}٪`])} />
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section printDoc={printDoc} rangeLabel={range.label} title="🏆 الأكثر مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="🏆 الأكثر مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
           rows={[...byProduct].sort((a, b) => b.qty - a.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
-        <Section printDoc={printDoc} rangeLabel={range.label} title="🐌 الأقل مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="🐌 الأقل مبيعاً (بالكمية)" headers={['الصنف', 'الكمية', 'الإيرادات']}
           rows={[...byProduct].filter((p) => p.qty > 0).sort((a, b) => a.qty - b.qty).slice(0, 10).map((p) => [`${p.icon} ${p.name}`, num(p.qty, 1), money(p.rev)])} />
       </div>
 
-      <Section printDoc={printDoc} rangeLabel={range.label} title="🏭 تقييم المخزون حسب التصنيف" headers={['التصنيف', 'عدد الأصناف', 'الوحدات', 'القيمة بالتكلفة', 'القيمة بسعر البيع', 'ربح متوقع']}
+      <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="🏭 تقييم المخزون حسب التصنيف" headers={['التصنيف', 'عدد الأصناف', 'الوحدات', 'القيمة بالتكلفة', 'القيمة بسعر البيع', 'ربح متوقع']}
         rows={byCategoryValue.map((r) => [r.cat, r.count, num(r.units, 0), money(r.atCost), money(r.atSale), money(r.atSale - r.atCost)])} />
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section printDoc={printDoc} rangeLabel={range.label} title="👥 أرصدة العملاء (الآجل)" headers={['العميل', 'الموبايل', 'المستحق عليه', 'النقاط']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="👥 أرصدة العملاء (الآجل)" headers={['العميل', 'الموبايل', 'المستحق عليه', 'النقاط']}
           rows={db.customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).map((c) => [c.name, c.phone || '—', money(c.balance), num(c.points, 0)])} />
-        <Section printDoc={printDoc} rangeLabel={range.label} title="🚚 أرصدة الموردين (المستحق لهم)" headers={['المورد', 'الموبايل', 'المستحق له']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="🚚 أرصدة الموردين (المستحق لهم)" headers={['المورد', 'الموبايل', 'المستحق له']}
           rows={db.suppliers.filter((sp) => sp.balance > 0).sort((a, b) => b.balance - a.balance).map((sp) => [sp.name, sp.phone || '—', money(sp.balance)])} />
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(340px,1fr))' }}>
-        <Section printDoc={printDoc} rangeLabel={range.label} title="👔 أداء الكاشيرين بالفترة" headers={['الموظف', 'فواتير', 'صافي المبيعات', 'الربح']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="👔 أداء الكاشيرين بالفترة" headers={['الموظف', 'فواتير', 'صافي المبيعات', 'الربح']}
           rows={byCashier.filter((c) => c.count > 0).map((c) => [c.name, c.count, money(c.total), money(c.profit)])} />
-        <Section printDoc={printDoc} rangeLabel={range.label} title="💸 مصروفات الفترة حسب التصنيف" headers={['التصنيف', 'المبلغ']}
+        <Section notify={notify} storeName={db.settings.storeName} printDoc={printDoc} rangeLabel={range.label} title="💸 مصروفات الفترة حسب التصنيف" headers={['التصنيف', 'المبلغ']}
           rows={expByCat.map(([c, a]) => [c, money(a)])} />
       </div>
 

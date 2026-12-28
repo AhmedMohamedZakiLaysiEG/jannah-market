@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDateTime, todayStr, dayStrOf, exportCSV } from '../lib/utils.js';
-import { Modal, Empty, Receipt, InvoiceA4 } from '../components/ui.jsx';
+import { Modal, Empty, Receipt, InvoiceA4, InvoiceShareButtons } from '../components/ui.jsx';
 
 export default function Sales({ db, mutate, notify, printDoc }) {
   const [q, setQ] = useState('');
@@ -117,18 +117,19 @@ export default function Sales({ db, mutate, notify, printDoc }) {
             <thead><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>الكاشير</th><th>الأصناف</th><th>الدفع</th><th>الإجمالي</th><th>الحالة</th><th>إجراءات</th></tr></thead>
             <tbody>
               {filtered.slice(0, shown).map((s) => (
-                <tr key={s.id} style={s.type === 'return' ? { background: '#fff7f7' } : undefined}>
+                <tr key={s.id} style={s.type === 'return' ? { background: 'var(--danger-bg)' } : undefined}>
                   <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}</td>
                   <td style={{ fontSize: 13 }}>{fmtDateTime(s.date)}</td>
                   <td>{custName(s.customerId)}</td><td>{cashierName(s.cashierId)}</td>
                   <td>{s.items.length}</td><td>{s.payment}</td>
-                  <td><b style={{ color: s.type === 'return' ? 'var(--danger)' : 'var(--green-dark)' }}>{s.type === 'return' ? `- ${money(s.total)}` : money(s.total)}</b></td>
+                  <td><b className={s.type === 'return' ? 'amt-strong ret' : 'amt-strong'}>{s.type === 'return' ? `- ${money(s.total)}` : money(s.total)}</b></td>
                   <td><span className={`badge ${s.status === 'مكتملة' ? 'ok' : s.status?.includes('كلياً') ? 'red' : 'warn'}`}>{s.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                       <button type="button" className="btn ghost sm" onClick={() => setDetail(s)}>👁️</button>
                       <button type="button" className="btn ghost sm" title="طباعة إيصال" onClick={() => printDoc('receipt', s)}>🖨️</button>
                       <button type="button" className="btn ghost sm" title="فاتورة A4" onClick={() => printDoc('invoice', s)}>📄</button>
+                      <InvoiceShareButtons db={db} sale={s} notify={notify} compact />
                       {s.type === 'sale' && s.status !== 'مرتجعة كلياً' && <button type="button" className="btn danger sm" onClick={() => openReturn(s)}>↩️ مرتجع</button>}
                     </div>
                   </td>
@@ -161,6 +162,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
               </div>
               <div className="row" style={{ marginTop: 12 }}>
                 {detail.type === 'sale' && detail.status !== 'مرتجعة كلياً' && <button type="button" className="btn danger" onClick={() => openReturn(detail)}>↩️ إنشاء مرتجع بيع</button>}
+                <InvoiceShareButtons db={db} sale={detail} notify={notify} />
                 <button type="button" className="btn ghost" onClick={() => printDoc('receipt', detail)}>🖨️ إيصال حراري</button>
                 <button type="button" className="btn gold" onClick={() => printDoc('invoice', detail)}>📄 فاتورة ضريبية</button>
               </div>

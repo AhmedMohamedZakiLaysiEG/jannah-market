@@ -615,7 +615,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
           <div className="catalog-list" style={{ maxHeight: '52vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
             {catalogResults.length === 0 && <Empty icon="🔍" text={catQ ? `لا نتائج عن «${catQ}» في الكتالوج — يمكنك إضافة الصنف يدوياً` : 'لا توجد أصناف في هذا التصنيف'} />}
             {catalogResults.slice(0, catShown).map((it) => (
-              <div key={it.name + it.brand} className="spread" style={{ border: '1px solid var(--line)', borderRadius: 13, padding: '9px 12px', background: '#fff' }}>
+              <div key={it.name + it.brand} className="spread" style={{ border: '1px solid var(--line)', borderRadius: 13, padding: '9px 12px', background: 'var(--card)' }}>
                 <span><span style={{ fontSize: 20, marginInlineEnd: 6 }}>{it.icon}</span><b style={{ fontSize: 14 }}>{it.name}</b>{it.brand && <span style={{ color: 'var(--muted)', fontSize: 12 }}> · {it.brand}</span>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{it.cat} · شراء {money(it.wholesale)} · بيع {money(it.retail)}{it.wholesale > 0 && it.retail > it.wholesale ? ` · هامش ~${num(((it.retail - it.wholesale) / it.retail) * 100, 0)}٪` : ''}{it.shelf ? ` · صلاحية مقترحة ~${it.shelf} يوم` : ''}{it.bc ? ' · 🔢 باركود موثّق' : ''}</span></span>
                 <button type="button" className="btn gold sm" onClick={() => applyCatalogItem(it)}>استخدام ➕</button>
               </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
+import { renderInvoiceImageBlob, shareInvoiceImage, downloadInvoiceImage, copyInvoiceText, whatsappInvoiceLink } from '../lib/invoiceImage.js';
 
 // مكدّس المودالات: Escape يغلق الأعلى فقط — المودالات المتداخلة (صنف جديد داخل أمر الشراء، مسح داخل نموذج) لا تُغلق معاً
 const modalStack = [];
@@ -235,6 +236,95 @@ export function InvoiceA4({ db, sale }) {
   );
 }
 
+// ─── نافذة صورة الفاتورة: معاينة حيّة + تنزيل + مشاركة + واتساب + نسخ ───
+export function ShareInvoiceModal({ db, sale, notify, onClose }) {
+  const [fmt, setFmt] = useState('receipt');
+  const [url, setUrl] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const urlRef = useRef('');
+  const notifySafe = (m, k) => { try { notify && notify(m, k); } catch { } };
+
+  useEffect(() => {
+    let alive = true;
+    setErr(''); setUrl('');
+    (async () => {
+      try {
+        const blob = await renderInvoiceImageBlob(db, sale, fmt);
+        if (!alive) return;
+        const u = URL.createObjectURL(blob);
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+        urlRef.current = u;
+        setUrl(u);
+      } catch { if (alive) setErr('تعذّر توليد صورة الفاتورة على هذا الجهاز — جرّب الطباعة بدلاً منها.'); }
+    })();
+    return () => { alive = false; };
+  }, [db, sale, fmt]);
+
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+
+  const buzzOk = () => { try { navigator.vibrate?.(15); } catch { } };
+  const act = async (kind) => {
+    if (busy) return;
+    setBusy(kind);
+    try {
+      if (kind === 'download') {
+        await downloadInvoiceImage(db, sale, fmt);
+        buzzOk();
+        notifySafe('تم تنزيل صورة الفاتورة 🖼️');
+      } else if (kind === 'share') {
+        const st = await shareInvoiceImage(db, sale, fmt);
+        if (st === 'shared' || st === 'shared-text') { buzzOk(); notifySafe('تمت مشاركة صورة الفاتورة ✅'); }
+        else if (st === 'downloaded') notifySafe('نزلّت صورة الفاتورة على جهازك 🖼️ — شاركها الآن من ملفات الصور (واتساب / أي تطبيق)');
+        else if (st === 'cancelled') notifySafe('أُلغيت المشاركة');
+      } else if (kind === 'copy') {
+        const ok = await copyInvoiceText(db, sale);
+        notifySafe(ok ? 'تم نسخ ملخص الفاتورة 📋 الصقه في أي مكان' : 'تعذّر النسخ على هذا الجهاز', ok ? 'ok' : 'err');
+      }
+    } catch { notifySafe('حدث خطأ أثناء تجهيز الصورة — حاول مجدداً', 'err'); }
+    finally { setBusy(''); }
+  };
+
+  const wa = whatsappInvoiceLink(db, sale);
+  return (
+    <Modal title={`🖼️ صورة فاتورة ${sale.invoiceNo}`} sub="معاينة حيّة للصورة كما ستُرسل — اختر المقاس ثم نزّلها أو شاركها" onClose={onClose}>
+      <div className="tabs" style={{ marginBottom: 10 }}>
+        <button type="button" className={fmt === 'receipt' ? 'on' : ''} onClick={() => setFmt('receipt')}>🧾 إيصال حراري</button>
+        <button type="button" className={fmt === 'a4' ? 'on' : ''} onClick={() => setFmt('a4')}>📄 فاتورة A4</button>
+      </div>
+      <div className="invoice-preview">
+        {err ? <div className="alertbox warn" style={{ margin: 0 }}>{err}</div>
+          : url ? <img src={url} alt={`صورة فاتورة ${sale.invoiceNo}`} />
+          : <div className="inv-loading"><span className="inv-spin" aria-hidden="true">🌿</span><span>جارٍ تجهيز صورة الفاتورة…</span></div>}
+      </div>
+      <div className="row" style={{ marginTop: 14 }}>
+        <button type="button" className="btn gold" disabled={busy !== '' || !url} onClick={() => act('share')}>{busy === 'share' ? '⏳ جارٍ التجهيز…' : '📤 مشاركة الصورة'}</button>
+        <button type="button" className="btn" disabled={busy !== '' || !url} onClick={() => act('download')}>{busy === 'download' ? '⏳ جارٍ التنزيل…' : '⬇️ تنزيل PNG'}</button>
+        {wa && <a className="btn ghost" href={wa} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }} title="إرسال ملخص الفاتورة للعميل على واتساب (للصورة نفسها استخدم «مشاركة الصورة» واختر واتساب)">💬 واتساب للعميل</a>}
+        <button type="button" className="btn ghost" disabled={busy !== ''} onClick={() => act('copy')}>📋 نسخ الملخص</button>
+      </div>
+      <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '10px 0 0', lineHeight: 1.9 }}>
+        💡 «مشاركة الصورة» تفتح قائمة النظام (واتساب، تليجرام، بلوتوث…) مع الصورة جاهزة للإرسال للعميل.
+        {fmt === 'receipt' ? ' المقاس الحراري مثالي للموبايل.' : ' مقاس A4 مثالي للمشاركة الرسمية والطباعة.'}
+      </p>
+    </Modal>
+  );
+}
+
+// زر صورة/مشاركة فاتورة يفتح النافذة — يُستخدم في الكاشير بعد البيع وفي سجل المبيعات
+export function InvoiceShareButtons({ db, sale, notify, compact = false, className = '' }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={compact ? `btn ghost sm ${className}` : `btn gold ${className}`} onClick={() => setOpen(true)}
+        aria-label="تصدير صورة الفاتورة ومشاركتها" title="صورة الفاتورة ومشاركتها (PNG)">
+        {compact ? '🖼️' : '🖼️ صورة ومشاركة الفاتورة'}
+      </button>
+      {open && <ShareInvoiceModal db={db} sale={sale} notify={notify} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 export function LabelsSheet({ db, items }) {
   const s = db.settings;
   const labels = [];
@@ -341,7 +431,7 @@ export function SmartEntry({ placeholder, hint, onApply, onScan, onImage, scanLa
   const [text, setText] = useState('');
   const apply = () => { if (text.trim()) onApply(text); };
   return (
-    <div style={{ background: 'linear-gradient(135deg,#ecfdf3,#f0f9ff)', border: '1.5px dashed #0b6b3a66', borderRadius: 14, padding: 12, marginBottom: 14 }}>
+    <div className="smart-entry">
       <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>✨ إدخال ذكي — اكتب جملة أو امسح كود وسيتم ملء النموذج تلقائياً</div>
       {hint && <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>{hint}</div>}
       <textarea className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}

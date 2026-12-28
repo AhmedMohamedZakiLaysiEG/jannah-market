@@ -3,6 +3,7 @@ import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
+import { waLinkForPhone } from '../lib/invoiceImage.js';
 
 export default function People({ db, mutate, notify }) {
   const [tab, setTab] = useState('customers');
@@ -105,6 +106,13 @@ export default function People({ db, mutate, notify }) {
     return rows.sort((a, b) => b.date.localeCompare(a.date));
   };
   const currentStmtRows = statement ? stmtRows(statement.party, statement.kind) : [];
+  const stmtWaText = statement ? [
+    `🧾 كشف حساب ${db.settings.storeName || 'جنة ماركت'} — ${statement.party.name}`,
+    `الرصيد الحالي: ${money(statement.party.balance || 0)} ${statement.kind === 'customer' ? 'مستحق عليكم' : 'مستحق لكم'}`,
+    '────────────',
+    ...currentStmtRows.slice(0, 15).map((x) => `${fmtDate(x.date)} · ${x.label} · مدين ${x.debit} · دائن ${x.credit}`),
+    currentStmtRows.length > 15 ? `… و${currentStmtRows.length - 15} عملية أخرى في كشف الحساب الكامل` : null,
+  ].filter(Boolean).join('\n') : '';
 
   return (
     <div>
@@ -135,6 +143,11 @@ export default function People({ db, mutate, notify }) {
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
                       <button type="button" className="btn ghost sm" onClick={() => setStatement({ kind: 'customer', party: c })}>📑 كشف حساب</button>
+                      {waLinkForPhone(c.phone) && (
+                        <a className="btn ghost sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer"
+                          href={waLinkForPhone(c.phone, c.balance > 0 ? `مرحباً ${c.name}، معاك ${db.settings.storeName || 'جنة ماركت'} — تذكير ودي بأن عليك رصيد آجل بقيمة ${money(c.balance)}. شكراً لتعاملك معنا 🌿` : `مرحباً ${c.name}، معاك ${db.settings.storeName || 'جنة ماركت'} — شكراً لتعاملك معنا 🌿`)}
+                          title="مراسلة واتساب" aria-label={`واتساب ${c.name}`}>💬</a>
+                      )}
                       {c.balance > 0 && <button type="button" className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
                       <button type="button" className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { if (c.balance > 0) return notify('لا يمكن حذف عميل عليه رصيد آجل — سجّل دفعة السداد أولاً', 'err'); mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
@@ -166,6 +179,11 @@ export default function People({ db, mutate, notify }) {
                     <td>
                       <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
                         <button type="button" className="btn ghost sm" onClick={() => setStatement({ kind: 'supplier', party: sp })}>📑 كشف حساب</button>
+                        {waLinkForPhone(sp.phone) && (
+                          <a className="btn ghost sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer"
+                            href={waLinkForPhone(sp.phone, sp.balance > 0 ? `مرحباً ${sp.name}، معاك ${db.settings.storeName || 'جنة ماركت'} — لكم عندنا مستحقات بقيمة ${money(sp.balance)}. شكراً لتعاملكم معنا 🌿` : `مرحباً ${sp.name}، معاك ${db.settings.storeName || 'جنة ماركت'} — شكراً لتعاملكم معنا 🌿`)}
+                            title="مراسلة واتساب" aria-label={`واتساب ${sp.name}`}>💬</a>
+                        )}
                         {sp.balance > 0 && <button type="button" className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
                         <button type="button" className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
                         <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { if (sp.balance > 0 || db.purchases.some((p) => p.supplierId === sp.id && p.status === 'مستلم' && p.paid < p.total)) return notify('لا يمكن حذف مورد له مستحقات — سدّد أرصدته أولاً', 'err'); mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
@@ -266,7 +284,12 @@ export default function People({ db, mutate, notify }) {
             </table>
           </div>
           <div className="alertbox ok" style={{ marginTop: 12 }}>الرصيد الحالي: <b>{money(statement.party.balance || 0)}</b> {statement.kind === 'customer' ? 'مستحق على العميل' : 'مستحق للمورد'}</div>
-          <button type="button" className="btn ghost block" onClick={() => setStatement(null)}>إغلاق</button>
+          <div className="row">
+            {waLinkForPhone(statement.party.phone, stmtWaText) && (
+              <a className="btn gold" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={waLinkForPhone(statement.party.phone, stmtWaText)}>💬 إرسال كشف الحساب واتساب</a>
+            )}
+            <button type="button" className="btn ghost" onClick={() => setStatement(null)}>إغلاق</button>
+          </div>
         </Modal>
       )}
     </div>
