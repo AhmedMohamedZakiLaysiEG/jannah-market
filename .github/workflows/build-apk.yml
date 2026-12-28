@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -55,3 +59,16 @@ jobs:
           name: jannah-market-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      # عند دفع وسم إصدار (v*) يُنشر الإصدار مباشرة من العدّاء مع الأصل بالاسم الثابت —
+      # رفع الأصول الكبيرة من بيئات خارجية قد يفشل بصمت، لذا النشر من داخل CI.
+      - name: Prepare release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk jannah-market.apk
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: جنة ماركت ${{ github.ref_name }}
+          files: jannah-market.apk
