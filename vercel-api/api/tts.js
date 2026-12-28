@@ -256,8 +256,16 @@ function isQuestion(text) {
   const t = String(text || '').trim();
   return /[؟?]\s*$/.test(t) || t.includes('؟');
 }
+function paceWordsAr(ratePct) {
+  if (ratePct >= 15) return 'بسرعة سريعة وحماسية لكن واضحة تماماً';
+  if (ratePct >= 8) return 'بسرعة طبيعية سريعة ومريحة';
+  return 'بهدوء ووضوح وبسرعة معتدلة';
+}
 function styleText(text, ratePct) {
-  return `Speak in a warm, professional Egyptian female voice using clear natural Egyptian Arabic dialect, friendly like a trusted supermarket advisor talking to the shop owner, ${paceWords(ratePct)}${isQuestion(text) ? ', with a gentle rising question intonation at the end' : ''}. Read only the following text aloud, nothing else: ${text}`;
+  return `تحدثي بصوت امرأة مصرية محترفة دافئة وطبيعية تماماً كأنك إنسانة حقيقية تتكلم، بلهجة عامية مصرية واضحة، كأنك مستشارة سوبر ماركت موثوقة تتحدث مع صاحب المحل، ${paceWordsAr(ratePct)}${isQuestion(text) ? '، وبنبرة سؤال طبيعية في النهاية' : ''}. اقرئي النص التالي فقط ولا تضيفي أي شيء آخر: ${text}`;
+}
+function styleShortAr(text, ratePct) {
+  return `صوت امرأة مصرية محترفة دافئة وطبيعية تماماً كأنها إنسانة حقيقية، لهجة عامية مصرية واضحة، نبرة مستشارة سوبر ماركت ودودة وموثوقة، ${paceWordsAr(ratePct)}${isQuestion(text) ? '، وبنبرة سؤال طبيعية في النهاية' : ''}`;
 }
 function styleShort(text, ratePct) {
   return `warm professional Egyptian female voice, clear natural Egyptian Arabic dialect, friendly supermarket advisor tone, ${paceWords(ratePct)}${isQuestion(text) ? ', gentle questioning intonation at the end' : ''}`;
@@ -296,16 +304,24 @@ async function fetchJsonTimeout(url, opts, ms = 12000) {
     return { status: r.status, json, txt: txt.slice(0, 300) };
   } finally { clearTimeout(t); }
 }
-async function geminiGenerateContent(model, voiceName, text, ratePct, key) {
+async function geminiGenerateContent(model, voiceName, text, ratePct, key, { ms = 12000, shape = 'prebuilt', lang = true, styledPart = false } = {}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const voiceConfig = shape === 'voice'
+    ? { voice: voiceName }
+    : { prebuiltVoiceConfig: { voiceName } };
+  const speechConfig = { voiceConfig };
+  if (lang) speechConfig.languageCode = 'ar-EG';
+  const partObj = styledPart
+    ? { text, speechMetadata: { style: styleShortAr(text, ratePct) } }
+    : { text: styleText(text, ratePct) };
   const body = {
-    contents: [{ parts: [{ text: styleText(text, ratePct) }] }],
+    contents: [{ parts: [partObj] }],
     generationConfig: {
       responseModalities: ['AUDIO'],
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+      speechConfig,
     },
   };
-  const { status, json, txt } = await fetchJsonTimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  const { status, json, txt } = await fetchJsonTimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) }, ms);
   if (status !== 200) { const e = new Error(`gemini ${model} ${status}: ${txt.slice(0, 180)}`); e.status = status; throw e; }
   const parts = json?.candidates?.[0]?.content?.parts || [];
   const part = parts.find((x) => x.inlineData?.data || x.inline_data?.data);
@@ -340,24 +356,25 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   if (!key) throw new Error('gemini key missing');
   const started = Date.now();
   const attempts = [
-    { name: 'gemini-3.8-flash-tts', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'gemini-2.5-flash-tts', run: () => geminiGenerateContent('gemini-2.5-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'gemini-2.5-flash-preview-tts', run: () => geminiGenerateContent('gemini-2.5-flash-preview-tts', voiceName, text, ratePct, key) },
+    { name: 'gc38voice', run: () => geminiGenerateContent('gemini-3.8-flash-tts', voiceName, text, ratePct, key, { ms: 14000, shape: 'voice', styledPart: true }) },
+    { name: 'gc38lite', run: () => geminiGenerateContent('gemini-3.8-flash-lite-tts', voiceName, text, ratePct, key, { ms: 10000, shape: 'voice', styledPart: true }) },
+    { name: 'interactions', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
+    { name: 'gc25', run: () => geminiGenerateContent('gemini-2.5-flash-tts', voiceName, text, ratePct, key, { ms: 9000, shape: 'prebuilt', lang: false }) },
   ];
   let lastErr = null;
-  for (let idx = 0; idx < attempts.length; idx++) {
-    const att = attempts[idx];
-    if (Date.now() - started > 25000) break;
+  const summary = [];
+  for (const att of attempts) {
+    if (Date.now() - started > 28000) break;
     try {
       const out = await att.run();
       return { ...out, model: att.name };
     } catch (e) {
       lastErr = e;
+      summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 40)}`);
       console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 220));
-      // 429 من مسار التفاعلات = حصة اليوم على الأرجح — سقوط فوري لـ Edge بدل إهدار وقت
-      if (idx === 0 && e?.status === 429) break;
     }
   }
+  if (lastErr) lastErr.summary = summary.join(' | ').slice(0, 230);
   throw lastErr || new Error('gemini failed');
 }
 
@@ -433,7 +450,7 @@ export default async function handler(req, res) {
       return res.end(buf);
     } catch (e) {
       geminiFailed = true;
-      geminiError = String(e?.message || e).slice(0, 220);
+      geminiError = String(e?.summary || e?.message || e).slice(0, 230);
       console.error('tts gemini fallback to edge:', geminiError);
     }
   }
