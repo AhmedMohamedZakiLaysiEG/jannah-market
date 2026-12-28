@@ -142,6 +142,120 @@ export function pitchForChunk(chunk) {
 
 const TTS_API_URL = 'https://jannah-market-api-cyan.vercel.app/api/tts';
 
+// ─── المسار المباشر من جهاز المستخدم إلى جيميني (Aoede) ───
+// خوادم Vercel تُحجب عن Gemini TTS المجاني (429 دائم من IP الخادم — مثبت حياً بقياسات
+// متكررة بنفس المفتاح الحي خارجها)، لذا يُولَّد الصوت الطبيعي من جهاز المستخدم مباشرة.
+// المفتاح يُحقن وقت البناء من متغيرات البيئة (VITE_GEMINI_KEY) ولا يُحفظ في المستودع
+// أبداً — يُبنى محلياً من .env.local ويُبنى في CI من أسرار المستودع. الضرر الأقصى عند
+// تسرّبه من الحزمة محصور بحصة المشروع اليومية (10 طلبات/يوم لكل موديل). يُفضّل تقييد
+// المفتاح في لوحة جوجل على Generative Language API فقط.
+const TTS_WORKER_URL = ''; // يُفعَّل تلقائياً عند نشر Cloudflare Worker (نفس عقد /api/tts)
+const GEMINI_DIRECT_KEYS = [
+  import.meta.env?.VITE_GEMINI_KEY,
+  import.meta.env?.VITE_GEMINI_KEY_2,
+  import.meta.env?.VITE_GEMINI_KEY_3,
+].map((k) => String(k || '').trim()).filter(Boolean);
+const GEMINI_DIRECT_MODELS = [
+  { name: 'gc38voice', model: 'gemini-3.8-flash-tts', shape: 'voice', ms: 25000 },
+  { name: 'gc38lite', model: 'gemini-3.8-flash-lite-tts', shape: 'voice', ms: 25000 },
+  { name: 'gc31', model: 'gemini-3.1-flash-tts-preview', shape: 'prebuilt', ms: 30000 },
+  { name: 'gc31voice', model: 'gemini-3.1-flash-tts-preview', shape: 'voice', ms: 25000 },
+  { name: 'flash25', model: 'gemini-2.5-flash-preview-tts', shape: 'prebuilt', ms: 60000 },
+];
+
+function paceWordsArClient(ratePct) {
+  if (ratePct >= 15) return 'بسرعة سريعة وحماسية لكن واضحة تماماً';
+  if (ratePct >= 8) return 'بسرعة طبيعية سريعة ومريحة';
+  return 'بهدوء ووضوح وبسرعة معتدلة';
+}
+function styleTextAr(text, ratePct) {
+  const q = /[؟?]\s*$/.test(String(text).trim()) || String(text).includes('؟');
+  return `تحدثي بصوت امرأة مصرية محترفة دافئة وطبيعية تماماً كأنك إنسانة حقيقية تتكلم، بلهجة عامية مصرية واضحة، كأنك مستشارة سوبر ماركت موثوقة تتحدث مع صاحب المحل، ${paceWordsArClient(ratePct)}${q ? '، وبنبرة سؤال طبيعية في النهاية' : ''}. اقرئي النص التالي فقط ولا تضيفي أي شيء آخر: ${text}`;
+}
+
+function pcmToWavBlob(b64, rate = 24000) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const buf = new ArrayBuffer(44 + bytes.length);
+  const v = new DataView(buf);
+  const wstr = (off, str) => { for (let i = 0; i < str.length; i++) v.setUint8(off + i, str.charCodeAt(i)); };
+  wstr(0, 'RIFF'); v.setUint32(4, 36 + bytes.length, true); wstr(8, 'WAVE');
+  wstr(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  wstr(36, 'data'); v.setUint32(40, bytes.length, true);
+  new Uint8Array(buf, 44).set(bytes);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function geminiDirectOnce(md, key, text, ratePct, signal) {
+  const speechConfig = md.shape === 'voice'
+    ? { languageCode: 'ar-EG', voiceConfig: { voice: 'Aoede' } }
+    : { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } } };
+  const body = {
+    contents: [{ parts: [{ text: styleTextAr(text, ratePct) }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig },
+  };
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${md.model}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) { const e = new Error(`gemini ${res.status}`); e.status = res.status; throw e; }
+  const j = await res.json();
+  const part = (j?.candidates?.[0]?.content?.parts || []).find((x) => x.inlineData?.data || x.inline_data?.data);
+  const data = part?.inlineData?.data || part?.inline_data?.data;
+  if (!data) throw new Error('gemini no audio');
+  const mime = part?.inlineData?.mimeType || part?.inline_data?.mimeType || '';
+  const rate = Number(/rate=(\d+)/.exec(mime)?.[1]) || 24000;
+  return pcmToWavBlob(data, rate);
+}
+
+async function fetchGeminiDirect(text, ratePct, signal) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let lastErr = null;
+  for (const key of GEMINI_DIRECT_KEYS) {
+    for (const md of GEMINI_DIRECT_MODELS) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), md.ms);
+        const onAbort = () => ctrl.abort();
+        signal?.addEventListener?.('abort', onAbort, { once: true });
+        try {
+          return await geminiDirectOnce(md, key, text, ratePct, ctrl.signal);
+        } catch (e) {
+          lastErr = e;
+          if (signal?.aborted) throw e;
+          if ((e.status === 429 || e.status === 503) && attempt === 0) { await sleep(1800); continue; }
+          break;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener?.('abort', onAbort);
+        }
+      }
+    }
+  }
+  throw lastErr || new Error('gemini direct failed');
+}
+
+async function fetchWorkerBlob(text, ratePct, pitchPct, voice, signal) {
+  const res = await fetch(TTS_WORKER_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`worker http ${res.status}`);
+  const provider = res.headers?.get?.('x-tts-provider') || '';
+  if (provider.includes('gemini-failed')) throw new Error('worker gemini-failed');
+  const blob = await res.blob();
+  if (!blob || blob.size < 400) throw new Error('worker empty audio');
+  return blob;
+}
+
 // صوت «جنة» الوحيد: جيميني Aoede بالمصرية الصريحة (ar-EG)
 export const JANNA_VOICES = [
   { id: 'gemini-aoede', label: 'دافئة — مصرية طبيعية', short: 'دافئة' },
@@ -179,6 +293,22 @@ export function stopNeuralSpeech() {
 async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 1) {
   const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
   if (neuralCache.has(key)) return neuralCache.get(key);
+  const tryCache = (blob) => {
+    neuralCache.set(key, blob);
+    if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
+    return blob;
+  };
+  // ١) Cloudflare Worker إن كان مهيأً (المفتاح مخفي) ٢) جيميني مباشرة من الجهاز ٣) خادم Vercel الاحتياطي
+  if (TTS_WORKER_URL) {
+    try { return tryCache(await fetchWorkerBlob(text, ratePct, pitchPct, voice, signal)); }
+    catch (e) { if (signal?.aborted) throw e; }
+  }
+  if (voice.startsWith('gemini-') && GEMINI_DIRECT_KEYS.length) {
+    try {
+      const blob = await fetchGeminiDirect(text, ratePct, signal);
+      if (blob && blob.size >= 400) return tryCache(blob);
+    } catch (e) { if (signal?.aborted) throw e; }
+  }
   const doFetch = async () => {
     const res = await fetch(TTS_API_URL, {
       method: 'POST',

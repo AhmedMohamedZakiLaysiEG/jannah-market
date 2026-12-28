@@ -252,6 +252,14 @@ const geminiKeys = () => {
     process.env.GOOGLE_GENERATIVE_AI_API_KEY,
     process.env.GEMINI_API_KEY_2,
     process.env.GOOGLE_AI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GOOGLE_AI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+    process.env.GOOGLE_AI_API_KEY_4,
+    process.env.GEMINI_API_KEY_5,
+    process.env.GOOGLE_AI_API_KEY_5,
+    process.env.GEMINI_API_KEY_6,
+    process.env.GOOGLE_AI_API_KEY_6,
   ];
   return [...new Set(raw.map((k) => String(k || '').trim()).filter(Boolean))];
 };
@@ -364,54 +372,75 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   const keys = geminiKeys();
   if (!keys.length) throw new Error('gemini key missing');
   const started = Date.now();
-  const GC = (model, opts) => (key) => geminiGenerateContent(model, voiceName, text, ratePct, key, opts);
-  // الترتيب مقصود: نماذج 2.5 (حصص يومية أكبر بكثير من 3.8) أولاً بأسمائها الصحيحة على v1beta،
-  // ثم Pro الأذكى، ثم عائلة 3.8 بأشكالها الموثقة، وأخيراً بدائل يائسة. كل موديل له حصة مستقلة.
-  const attempts = [
-    { name: 'flash25', run: GC('gemini-2.5-flash-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
-    { name: 'gc38lite', run: GC('gemini-3.8-flash-lite-tts', { ms: 10000, shape: 'voice', styledPart: true }) },
-    { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
-    { name: 'interactions', run: (key) => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'flash25lang', run: GC('gemini-2.5-flash-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: true }) },
-    { name: 'pro25', run: GC('gemini-2.5-pro-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
-    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
-    { name: 'gc31voice', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'voice', styledPart: false, lang: false }) },
-    { name: 'pro25voice', run: GC('gemini-2.5-pro-preview-tts', { ms: 8000, shape: 'voice', styledPart: true, lang: false }) },
+  // ملاحظات مثبتة حياً:
+  // - speechMetadata.style على المجاني يُسبّب رفضاً؛ الأسلوب يُدمج دائماً داخل النص (styleText).
+  // - الحدود اليومية ١٠ طلبات/مشروع/موديل على المجاني (تتصفر منتصف ليل Pacific) + رفض عابر متذبذب
+  //   (429/503 من ازدحام جوجل) ينجح غالباً بإعادة واحدة بعد ثوانٍ — لذا إعادة ×١ لكل شكل عند 429/503.
+  const MODELS = [
+    { id: 'gc38', model: 'gemini-3.8-flash-tts', shapes: [
+      { name: 'gc38voice', opts: { ms: 15000, shape: 'voice', styledPart: false } } ] },
+    { id: 'gc38lite', model: 'gemini-3.8-flash-lite-tts', shapes: [
+      { name: 'gc38lite', opts: { ms: 12000, shape: 'voice', styledPart: false } } ] },
+    { id: 'gc31', model: 'gemini-3.1-flash-tts-preview', shapes: [
+      { name: 'gc31', opts: { ms: 15000, shape: 'prebuilt', styledPart: false, lang: false } },
+      { name: 'gc31voice', opts: { ms: 12000, shape: 'voice', styledPart: false, lang: false } } ] },
+    { id: 'flash25', model: 'gemini-2.5-flash-preview-tts', shapes: [
+      { name: 'flash25', opts: { ms: 30000, shape: 'prebuilt', styledPart: false, lang: false } },
+      { name: 'flash25lang', opts: { ms: 20000, shape: 'prebuilt', styledPart: false, lang: true } } ] },
+    { id: 'pro25', model: 'gemini-2.5-pro-preview-tts', shapes: [
+      { name: 'pro25', opts: { ms: 20000, shape: 'prebuilt', styledPart: false, lang: false } },
+      { name: 'pro25voice', opts: { ms: 15000, shape: 'voice', styledPart: false, lang: false } } ] },
   ];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function runList(list, summary) {
+  async function runModels(deadline) {
     let lastErr = null;
-    for (const att of list) {
-      if (Date.now() - started > 42000) break;
+    let triedAny = false;
+    const notes = [];
+    for (const M of MODELS) {
+      if (Date.now() > deadline) break;
       for (let ki = 0; ki < keys.length; ki++) {
-        try {
-          const out = await att.run(keys[ki]);
-          return { ...out, model: att.name };
-        } catch (e) {
-          lastErr = e;
-          // 429 على مفتاح = جرّب مفتاح المشروع الآخر فوراً؛ أي خطأ آخر = انتقل للموديل التالي
-          if (e?.status === 429 && ki < keys.length - 1) continue;
-          summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 32)}`);
-          console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 180));
-          break;
+        const ck = `${M.id}#${ki}`;
+        if ((deadUntil.get(ck) || 0) > Date.now()) continue; // تبريد نشط لهذا الموديل+المفتاح
+        triedAny = true;
+        let throttled = false;
+        for (const sh of M.shapes) {
+          if (Date.now() > deadline) break;
+          let shapeThrottled = false;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            if (Date.now() > deadline) break;
+            try {
+              const out = sh.interactions
+                ? await geminiInteractions(M.model, voiceName, text, ratePct, keys[ki])
+                : await geminiGenerateContent(M.model, voiceName, text, ratePct, keys[ki], sh.opts);
+              deadUntil.delete(ck);
+              return { ...out, model: sh.name };
+            } catch (e) {
+              lastErr = e;
+              const st = e?.status;
+              if (st === 429 || st === 503) {
+                notes.push(`${sh.name}:${st}${attempt === 0 ? '~retry' : ''}`);
+                console.error('tts gemini attempt failed:', sh.name, String(e?.message || e).slice(0, 180));
+                if (attempt === 0) { await sleep(1800); continue; } // رفض عابر غالباً: إعادة بعد تنفّس قصير
+                shapeThrottled = true;
+                deadUntil.set(ck, Date.now() + 300000); // فشل مزدوج: برّد ٥ دقائق ثم تابع للالتالي
+                break;
+              }
+              notes.push(`${sh.name}:${st || String(e?.message || 'err').slice(0, 32)}`);
+              console.error('tts gemini attempt failed:', sh.name, String(e?.message || e).slice(0, 180));
+              break; // خطأ شكل/محتوى: جرّب الشكل التالي لنفس الموديل بنفس المفتاح
+            }
+          }
+          if (shapeThrottled) { throttled = true; break; }
         }
+        if (throttled) continue; // جرّب المفتاح التالي (مشروع آخر = سلة منفصلة)
       }
     }
-    if (lastErr) lastErr.summary = summary.join(' | ').slice(0, 230);
-    return { error: lastErr };
+    if (lastErr) lastErr.summary = notes.join(' | ').slice(0, 230);
+    // كل المحاولات متخطاة بالتبريد ≠ نجاح: أعِد خطأ صريحاً بدل كائن بلا buf
+    return { error: lastErr || Object.assign(new Error('all models cooled down'), { status: 429 }), triedAny, notes };
   }
-  const summary = [];
-  let res = await runList(attempts, summary);
-  if (res && !res.error) return res;
-  // حصص اللحظة (429) على المسارات الأولى: تنفّس قصير ثم فرصة ثانية لأسرعها
-  const top429 = summary.filter((x) => x.endsWith(':429')).length >= 2;
-  if (top429 && Date.now() - started < 30000) {
-    console.error('tts gemini: top buckets 429 — breathing 10s then retrying top attempts');
-    await sleep(10000);
-    const res2 = await runList(attempts.slice(0, 4), summary);
-    if (res2 && !res2.error) return res2;
-    res = res2;
-  }
+  const res = await runModels(started + 42000);
+  if (res && !res.error && res.buf) return res;
   throw (res?.error) || new Error('gemini failed');
 }
 
@@ -420,6 +449,8 @@ const hits = new Map();
 // كاش ذاكرة لصوت جيميني المولّد: نفس النص بنفس السرعة لا يحرق الحصة مرتين (حتى ٤٠ مقطعاً / ٣٢MB)
 const geminiAudioCache = new Map();
 let geminiCacheBytes = 0;
+// تبريد مؤقت (٤٥ ثانية) لكل موديل+مفتاح بعد رفض 429 — فلا تضيع الدفعات التالية وقتها على حصص مستنفدة
+const deadUntil = new Map();
 function rateLimited(ip) {
   const now = Date.now();
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
@@ -492,6 +523,7 @@ export default async function handler(req, res) {
     }
     try {
       const { buf, type, model } = await synthesizeGemini(text, { voiceName: geminiVoiceName, ratePct });
+      if (!buf || !buf.length) throw new Error('empty gemini audio'); // حارس: رد بلا صوت = سقوط للاحتياطي
       const provider = `gemini:${geminiVoiceName}@${model || 'unknown'}`;
       geminiAudioCache.set(cacheKey, { buf, type, provider });
       geminiCacheBytes += buf.length;

@@ -34,6 +34,10 @@ jobs:
 
       - name: Build web app
         run: npm run build
+        env:
+          VITE_GEMINI_KEY: ${{ secrets.VITE_GEMINI_KEY }}
+          VITE_GEMINI_KEY_2: ${{ secrets.VITE_GEMINI_KEY_2 }}
+          VITE_GEMINI_KEY_3: ${{ secrets.VITE_GEMINI_KEY_3 }}
 
       - name: Sync Capacitor (Android)
         run: |
