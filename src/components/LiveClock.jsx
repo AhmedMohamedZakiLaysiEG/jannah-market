@@ -157,6 +157,11 @@ export default function LiveClock({ compact = false }) {
   const [coords, setCoords] = useState(() => getStoredCoords());
   const [locMsg, setLocMsg] = useState('');
   useEffect(() => {
+    if (!locMsg) return;
+    const t = setTimeout(() => setLocMsg(''), 4500);
+    return () => clearTimeout(t);
+  }, [locMsg]);
+  useEffect(() => {
     const onCoords = () => setCoords(getStoredCoords());
     window.addEventListener('jannah-coords', onCoords);
     return () => window.removeEventListener('jannah-coords', onCoords);
@@ -186,7 +191,7 @@ export default function LiveClock({ compact = false }) {
 
   if (compact) {
     return (
-      <div className="live-clock-chip" role="timer" aria-label={fullLabel} title={fullLabel}>
+      <div className="live-clock-chip" role="timer" aria-label={fullLabel}>
         <span className="lc-dot" aria-hidden="true" />
         <span aria-hidden="true">🕌</span>
         <span className="lc-nextname">{next.name}</span>
@@ -200,35 +205,33 @@ export default function LiveClock({ compact = false }) {
   const CIRC = 2 * Math.PI * R;
   const blinkOff = cd.sNum % 2 === 1;
   return (
-    <section className="live-clock-hero" role="timer" aria-label={fullLabel} title={fullLabel}>
-      <div className="lc-main">
-        <div className="lc-greet">
-          <span className="lc-greet-icon" aria-hidden="true">{c.icon}</span>
-          <span>{c.greeting}</span>
+    <section className="live-clock-hero lc-compact" role="timer" aria-label={fullLabel}>
+      <div className="lc-next">
+        <div className="lc-next-top">
+          <span className="lc-nextlabel">🕌 الصلاة القادمة</span>
           <span className="lc-nowtime" dir="ltr">{c.hour}:{c.minute}:{c.second} {c.periodShort}</span>
-          <span className="lc-sync"><span className="lc-dot" aria-hidden="true" />متزامن الآن · توقيت القاهرة</span>
         </div>
-        <div className="lc-weekdaybig">📆 {c.weekday}</div>
-        <div className="lc-nextlabel">🕌 الصلاة القادمة — متبقّي على الأذان</div>
-        <div className="lc-timebig" dir="ltr">
-          <span className="lc-hm">{cd.h}</span>
-          <span className={`lc-colon${blinkOff ? ' off' : ''}`}>:</span>
-          <span className="lc-hm">{cd.m}</span>
-          <span className="lc-secs" aria-hidden="true">
-            <svg className="lc-ring" viewBox="0 0 100 100">
-              <circle className="lc-ringbg" cx="50" cy="50" r={R} />
-              <circle
-                className="lc-ringfg"
-                cx="50" cy="50" r={R}
-                strokeDasharray={CIRC}
-                strokeDashoffset={CIRC * (1 - cd.sNum / 60)}
-              />
-            </svg>
-            <span className="lc-seccol"><span key={cd.s} className="lc-secpop">{cd.s}</span><small>ثانية</small></span>
-          </span>
+        <div className="lc-next-row">
           <span className="lc-nextbadge">{next.icon} {next.name}</span>
+          <div className="lc-timebig" dir="ltr">
+            <span className="lc-hm">{cd.h}</span>
+            <span className={`lc-colon${blinkOff ? ' off' : ''}`}>:</span>
+            <span className="lc-hm">{cd.m}</span>
+            <span className="lc-secs" aria-hidden="true">
+              <svg className="lc-ring" viewBox="0 0 100 100">
+                <circle className="lc-ringbg" cx="50" cy="50" r={R} />
+                <circle
+                  className="lc-ringfg"
+                  cx="50" cy="50" r={R}
+                  strokeDasharray={CIRC}
+                  strokeDashoffset={CIRC * (1 - cd.sNum / 60)}
+                />
+              </svg>
+              <span className="lc-seccol"><span key={cd.s} className="lc-secpop">{cd.s}</span><small>ثانية</small></span>
+            </span>
+          </div>
         </div>
-        <div className="lc-nextat">موعد صلاة {next.name} عند <b dir="ltr">{next.label}</b> بإذن الله</div>
+        <div className="lc-nextat">موعدها <b dir="ltr">{next.label}</b> · متبقّي <b dir="ltr">{cd.text}</b></div>
         <div className="lc-hourbar" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
         <div className="lc-hourlbl">
           <span>{prev.icon} {prev.name}: <span dir="ltr">{prev.label}</span></span>
@@ -238,11 +241,8 @@ export default function LiveClock({ compact = false }) {
 
       <div className="lc-prayers">
         <div className="lc-prayers-head">
-          <span>🕋 مواقيت الصلاة اليوم</span>
+          <span>🕋 مواقيت اليوم · {coords.custom ? 'موقعك' : 'الفيوم'}</span>
           <button type="button" className="lc-locate" onClick={locate}>📍 موقعي</button>
-        </div>
-        <div className="lc-prayers-sub">
-          حسب توقيت {coords.custom ? 'موقعك الحالي' : 'الفيوم (افتراضي)'} — معايير الهيئة المصرية للمساحة
         </div>
         {locMsg && <div className="lc-locmsg">{locMsg}</div>}
         <div className="lc-prayers-grid">
@@ -251,9 +251,7 @@ export default function LiveClock({ compact = false }) {
             const passed = p.ts <= now;
             return (
               <div key={p.key} className={`lc-prayer${isNext ? ' next' : ''}${passed && !isNext ? ' passed' : ''}`}>
-                <span className="lc-prayer-name">{p.icon} {p.name}</span>
-                {isNext && <span className="lc-prayer-badge next">الصلاة القادمة</span>}
-                {!isNext && passed && p.isPrayer && <span className="lc-prayer-badge done">✓ تمت</span>}
+                <span className="lc-prayer-name">{p.icon} {p.name}{isNext && <span className="lc-prayer-badge next">القادمة</span>}{passed && !isNext && p.isPrayer && <span className="lc-prayer-badge done">✓</span>}</span>
                 <b className="lc-prayer-time" dir="ltr">{p.label}</b>
               </div>
             );
@@ -261,17 +259,9 @@ export default function LiveClock({ compact = false }) {
         </div>
       </div>
 
-      <div className="lc-dates">
-        <div className="lc-datecard">
-          <div className="lc-dlabel">📅 التاريخ الميلادي</div>
-          <div className="lc-dwritten">{c.gregWritten}</div>
-          <div className="lc-dnumeric" dir="ltr">{c.gregNumeric}</div>
-        </div>
-        <div className="lc-datecard hijri">
-          <div className="lc-dlabel">🌙 التاريخ الهجري</div>
-          <div className="lc-dwritten">{c.hijWritten}</div>
-          <div className="lc-dnumeric" dir="ltr">{c.hijNumeric}</div>
-        </div>
+      <div className="lc-datesline">
+        <div className="lc-dateline">📅 {c.weekday} • {c.gregWritten} <span className="lc-dnum" dir="ltr">({c.gregNumeric})</span></div>
+        <div className="lc-dateline hijri">🌙 {c.hijWritten} <span className="lc-dnum" dir="ltr">({c.hijNumeric})</span></div>
       </div>
     </section>
   );

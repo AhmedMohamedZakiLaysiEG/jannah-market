@@ -127,13 +127,12 @@ export default function App() {
     catch {
       // مساحة ممتلئة: حرّر مكاناً (كاش الصوت + أقدم اللقطات) ثم أعِد الحفظ مرة واحدة قبل أي تنبيه
       let recovered = false;
+      try { localStorage.removeItem('jannah-tts-cache-v1'); } catch { }
       try {
-        localStorage.removeItem('jannah-tts-cache-v1');
         const snaps = JSON.parse(localStorage.getItem('jannah-market-snapshots-v1') || '[]');
         if (Array.isArray(snaps) && snaps.length > 2) localStorage.setItem('jannah-market-snapshots-v1', JSON.stringify(snaps.slice(0, 2)));
-        localStorage.setItem(EXISTING_KEY, serDb);
-        recovered = true;
       } catch { }
+      try { localStorage.setItem(EXISTING_KEY, serDb); recovered = true; } catch { }
       if (!recovered && !storageWarned.current) {
         storageWarned.current = true;
         const id = ++toastId.current;
@@ -448,7 +447,7 @@ export default function App() {
               </button>
             )}
             <button type="button" className="sync-chip" title={theme === 'dark' ? 'الوضع النهاري — اضغط للإضاءة' : 'الوضع الليلي — اضغط للإعتام'} onClick={toggleTheme}>{theme === 'dark' ? '☀️ نهاري' : '🌙 ليلي'}</button>
-            <button type="button" className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>
+            {view !== 'pos' && <button type="button" className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>}
           </div>
         </div>
 

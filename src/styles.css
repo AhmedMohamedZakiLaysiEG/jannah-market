@@ -570,3 +570,73 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .lc-prayer{padding:10px 13px}
   .lc-prayer-time{font-size:17px}
 }
+
+/* ═══════════ 2.3.0 — شريط مواقيت مدمج (ارتفاع صغير على كل الشاشات) ═══════════ */
+.live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.12fr) minmax(0,1.28fr) minmax(0,.85fr);padding:14px 18px;gap:16px;margin-bottom:14px;border-radius:18px}
+.lc-next{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.lc-next-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lc-next .lc-nextlabel{margin-top:0;font-size:12.5px}
+.lc-next-row{display:flex;align-items:center;gap:12px;margin-top:5px;flex-wrap:wrap}
+.lc-compact .lc-nextbadge{font-size:19px;padding:6px 12px}
+.lc-compact .lc-hm{font-size:clamp(36px,4.6vw,52px)}
+.lc-compact .lc-colon{font-size:clamp(30px,4vw,44px)}
+.lc-compact .lc-secs{width:54px;height:54px}
+.lc-compact .lc-secpop{font-size:22px}
+.lc-nextat{font-size:12.5px;margin-top:6px}
+.lc-compact .lc-hourbar{margin-top:8px;height:5px}
+.lc-compact .lc-hourlbl{font-size:10.5px;margin-top:3px}
+.lc-compact .lc-prayers{padding:11px 13px;border-radius:14px}
+.lc-compact .lc-prayers-head{font-size:13.5px}
+.lc-compact .lc-locmsg{font-size:11.5px;margin-top:6px;padding:4px 8px}
+.lc-compact .lc-prayers-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:9px}
+.lc-compact .lc-prayer{flex-wrap:nowrap;padding:7px 10px;border-radius:10px;gap:4px 6px}
+.lc-compact .lc-prayer-name{font-size:12.5px;display:inline-flex;align-items:center;gap:5px;min-width:0}
+.lc-compact .lc-prayer-time{font-size:14.5px}
+.lc-compact .lc-prayer-badge{flex-basis:auto;order:0;font-size:9.5px;padding:1px 7px}
+.lc-compact .lc-prayer-badge.done{padding:1px 6px}
+.lc-datesline{display:flex;flex-direction:column;justify-content:center;gap:8px;min-width:0}
+.lc-dateline{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:11px;padding:8px 12px;font-weight:800;font-size:13px;color:#eafff1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc-dateline.hijri{border-color:rgba(236,198,92,.4)}
+.lc-dnum{color:#f3d67b;font-size:11.5px;font-variant-numeric:tabular-nums;font-weight:800}
+@media (max-width:1400px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr)}
+  .lc-datesline{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 250px}
+}
+@media (max-width:860px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr);padding:13px 14px;gap:12px}
+  .lc-compact .lc-prayers-grid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:3px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .lc-compact .lc-prayers-grid::-webkit-scrollbar{display:none}
+  .lc-compact .lc-prayer{flex:0 0 auto;scroll-snap-align:start}
+  .lc-datesline{flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 200px;font-size:12.5px}
+}
+@media (max-width:400px){
+  .lc-compact .lc-hm{font-size:34px}
+  .lc-compact .lc-secs{width:48px;height:48px}
+  .lc-compact .lc-nextbadge{font-size:16px;padding:5px 10px}
+}
+
+/* مراجعة 2.3.0: بطاقات الإحصاءات بعمودين على الشاشات الصغيرة بدل عمود طويل فارغ */
+@media (max-width:640px){
+  .g3{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* ضغط إضافي: ثلاثة أعمدة مدمجة حتى العروض المتوسطة (لا صف تواريخ منفصل يطيل البطاقة) */
+@media (min-width:1024px) and (max-width:1400px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.12fr) minmax(0,1.28fr) minmax(0,.85fr);padding:12px 16px}
+  .lc-datesline{grid-column:auto;flex-direction:column}
+  .lc-dateline{flex:none;white-space:normal;font-size:12.5px;line-height:1.55}
+}
+@media (max-width:1023px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr)}
+  .lc-datesline{grid-column:1/-1;flex-direction:row;flex-wrap:wrap}
+  .lc-dateline{flex:1 1 250px}
+}
+
+/* الموبايل عمود واحد دائماً (يتقدّم على قواعد العرض المتوسط) */
+@media (max-width:860px){
+  .live-clock-hero.lc-compact{grid-template-columns:minmax(0,1fr)}
+  .lc-datesline{grid-column:auto}
+}
