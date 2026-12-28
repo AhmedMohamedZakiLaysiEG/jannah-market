@@ -15,7 +15,7 @@ const MODES = [
 const WELCOME = {
   role: 'assistant',
   source: '📱 محلي فوري',
-  content: '👋 أهلاً بيك! أنا «جنة»، مساعدك الذكي في جنة ماركت.\nبقدر أجاوبك من بيانات متجرك فوراً، وأنفّذ إجراءات بالكلام أو الصوت، وكمان أحلّل صور الفواتير والأصناف بالنموذج السحابي.\nجرّب: «كم مبيعات اليوم؟» أو «حلّل وضع المتجر» أو 📷 صوّر فاتورة مورد.',
+  content: '👋 أهلاً وسهلاً بك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 🌿\nخبيرة إدارة سوبر ماركت أخدمك باحترافية وإبداع: أجاوبك من بيانات متجرك فوراً، وأنفّذ إجراءات بالكلام أو الصوت، وأحلّل صور الفواتير والأصناف بالنموذج السحابي.\nجرّب: «كم مبيعات اليوم؟» أو «حلّل وضع المتجر» أو اسألني صوتياً 🎧',
 };
 
 const loadHistory = () => {
@@ -23,6 +23,17 @@ const loadHistory = () => {
     const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
     return Array.isArray(h) ? h.filter((m) => m && typeof m.content === 'string' && m.content) : [];
   } catch { return []; }
+};
+
+const FEMALE_VOICE_HINTS = ['female', 'woman', 'salma', 'zariyah', 'layla', 'leila', 'maryam', 'noura', 'latifa', 'hessa', 'sara'];
+
+const pickArabicVoice = () => {
+  try {
+    const voices = window.speechSynthesis.getVoices() || [];
+    const ar = voices.filter((v) => /^ar/i.test(v.lang || ''));
+    if (!ar.length) return null;
+    return ar.find((v) => FEMALE_VOICE_HINTS.some((h) => String(v.name || '').toLowerCase().includes(h))) || ar[0];
+  } catch { return null; }
 };
 
 export default function Assistant({ db, mutate, notify, go, open, onOpenChange }) {
@@ -77,6 +88,14 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       })
       .catch(() => { if (alive) setCloudInfo({ any: false, providers: [] }); });
     return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return undefined;
+    try { window.speechSynthesis.getVoices(); } catch { }
+    const warm = () => { try { window.speechSynthesis.getVoices(); } catch { } };
+    try { window.speechSynthesis.addEventListener?.('voiceschanged', warm); } catch { }
+    return () => { try { window.speechSynthesis.removeEventListener?.('voiceschanged', warm); } catch { } };
   }, []);
 
   useEffect(() => {
@@ -324,7 +343,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     setVoiceLoop(true);
     notify('🎧 المحادثة الصوتية المباشرة شغالة — اتكلم، وجنة هترد بصوتها وتكمل معاك. للإيقاف اضغط ⏹');
     if ('speechSynthesis' in window) {
-      speakText('أهلاً بيك، أنا جنة. اتكلم وأنا سامعاك.', { onDone: () => maybeStartListening() });
+      speakText('أهلاً وسهلاً بك. أنا جنة، مستشارتك الذكية في جنة ماركت. تفضّل بالحديث، فأنا جاهزة لسماعك.', { onDone: () => maybeStartListening() });
     } else {
       startListening();
     }
@@ -345,6 +364,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     const u = new SpeechSynthesisUtterance(clean);
     u.lang = 'ar-EG';
     u.rate = 1.02;
+    const voice = pickArabicVoice();
+    try { if (voice) u.voice = voice; } catch { }
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -377,8 +398,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   return (
     <>
-      <button type="button" className="assistant-fab" onClick={() => onOpenChange(true)} title="جنة — مساعدك الذكي" aria-label="فتح جنة، المساعد الذكي">
-        🤖<span>جنة</span>
+      <button type="button" className="assistant-fab" onClick={() => onOpenChange(true)} title="جنة — مستشارتك الذكية" aria-label="فتح جنة، مستشارتك الذكية">
+        👩‍💼<span>جنة</span>
       </button>
 
       {open && (
@@ -386,7 +407,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
           <div className="assistant-panel" role="dialog" aria-label="جنة — المساعد الذكي">
             <div className="asst-head">
               <div className="asst-head-main">
-                <div className="asst-avatar">🤖</div>
+                <div className="asst-avatar">👩‍💼</div>
                 <div>
                   <div className="asst-title">جنة</div>
                   {voiceLoop && <div className="asst-status">🎧 محادثة صوتية مباشرة — اتكلم دلوقتي…</div>}

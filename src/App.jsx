@@ -64,7 +64,7 @@ class ErrorBoundary extends Component {
 
 const NAV = [
   { id: 'dashboard', icon: '🏠', label: 'لوحة التحكم' },
-  { id: 'assistant', icon: '🤖', label: 'جنة — المساعد الذكي' },
+  { id: 'assistant', icon: '👩‍💼', label: 'جنة — مستشارتك الذكية' },
   { id: 'pos', icon: '🛒', label: 'الكاشير POS' },
   { id: 'products', icon: '📦', label: 'الأصناف والتصنيفات' },
   { id: 'inventory', icon: '🏭', label: 'المخزون والصـلاحية' },

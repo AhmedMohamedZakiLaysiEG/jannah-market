@@ -182,9 +182,9 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
-            <h3>🤖 جنة — المساعد الذكي متعدد النماذج</h3>
+            <h3>👩‍💼 جنة — مستشارتك الذكية متعددة النماذج</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
-              «جنة» مساعد محادثة عربي يقرأ بيانات متجرك ويجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
+              «جنة» مستشارتك الذكية في إدارة السوبر ماركت — عقلية استشارية محترفة ومبدعة تقرأ بيانات متجرك وتجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
               وينفّذ إجراءات بالكلام أو الصوت (إضافة صنف، تسجيل مصروف، تعديل مخزون، تنقّل بين الشاشات)،
               ويحلّل صور فواتير الموردين والأصناف بالنموذج السحابي البصري.
               يعمل بالمحلي فوراً وبدون إنترنت، وعند تفعيل نموذج سحابي يجيب أيضاً على الأسئلة العامة والتحليلات المركبة ويقترح إجراءات تنفيذ منظمة.
@@ -202,7 +202,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">XAI_API_KEY</span> (Grok) و<span dir="ltr">DEEPSEEK_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">MISTRAL_API_KEY</span> و<span dir="ltr">NVIDIA_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة — أضف أياً منها وسيُفضّل الأقوى المتاح دائماً، مع رجوع فوري للمحلي عند أي عطل. كما يدعم التطبيق بوابة Vercel AI Gateway بمفتاح <span dir="ltr">AI_GATEWAY_API_KEY</span> من لوحة Vercel (AI Gateway ← API Keys) للوصول لأقوى النماذج عبر Vercel نفسه بحد إنفاق شهري آمن — فعّل رصيد البوابة من لوحة Vercel عند الحاجة.
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
-            <button className="btn sm gold" onClick={() => openAssistant?.()}>🤖 كلّم جنة الآن</button>
+            <button className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
@@ -224,7 +224,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.2.7</b></li>
+              <li>إصدار جنة ماركت: <b>1.2.8</b></li>
             </ul>
           </div>
         </div>

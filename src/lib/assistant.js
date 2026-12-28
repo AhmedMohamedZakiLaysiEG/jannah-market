@@ -431,7 +431,7 @@ export function answerLocal(db, question, opts = {}) {
 
   if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
     return reply([
-      `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة» مساعدك الذكي، وأقدر أساعدك في:`,
+      `👋 أهلاً وسهلاً بك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة»، مستشارتك الذكية — خبيرة إدارة سوبر ماركت أخدم متجرك باحترافية وإبداع، وأقدر أساعدك في:`,
       '• 📊 المبيعات والأرباح لأي فترة: «كم مبيعات اليوم؟» «ربح الشهر كام؟»',
       '• 📦 حالة صنف: «سعر اللبن كام؟» «المخزون قرب يخلص؟» «صلاحية الجبن؟»',
       '• 👥 الآجل والموردون: «مين عليه فلوس؟» «علينا كام للموردين؟»',
@@ -671,7 +671,7 @@ export function answerLocal(db, question, opts = {}) {
     const deadValue = round2(dead.reduce((a, p) => a + numOf(p.stock) * numOf(p.cost), 0));
     const debtTotal = round2(arr(db, 'customers').reduce((a, c) => a + Math.max(0, numOf(c.balance)), 0));
     const payTotal = round2(arr(db, 'suppliers').reduce((a, s) => a + Math.max(0, numOf(s.balance)), 0));
-    const lines = [`🧠 تحليل سريع — ${db?.settings?.storeName || 'جنة ماركت'} (داخل التطبيق، بدون إنترنت):`];
+    const lines = [`👩‍💼 تحليل «جنة» الاستشاري — ${db?.settings?.storeName || 'جنة ماركت'} (من بيانات جهازك، بدون إنترنت):`];
     const deltaPct = sY.net > 0 ? ((sT.net - sY.net) / sY.net) * 100 : 0;
     lines.push(`• مبيعات اليوم ${money(sT.net)} بربح ${money(sT.profit)} (${num(sT.count, 0)} فاتورة)${sY.count ? ` — ${deltaPct >= 0 ? '⬆️ أعلى من أمس بـ' : '⬇️ أقل من أمس بـ'} ${num(Math.abs(deltaPct), 0)}%` : ''}.`);
     lines.push(`• هذا الشهر: ${money(sM.net)} بربح ${money(sM.profit)} · الخزنة الآن: ${money(safeBalanceLocal(db))}.`);
@@ -682,14 +682,14 @@ export function answerLocal(db, question, opts = {}) {
     if (dead.length) lines.push(`• 📦 بضاعة راكدة (بدون بيع +30 يوم): ${num(dead.length, 0)} صنف بقيمة تكلفة ${money(deadValue)} — فكّر في عرض أو خصم لتصريفها.`);
     const top = productSalesAgg(db, periodOf('الشهر').test).sort((a, b) => b.profit - a.profit)[0];
     if (top) lines.push(`• 🏆 الأعلى ربحاً هذا الشهر: «${top.name}» (+${money(round2(top.profit))}).`);
-    lines.push('💡 لو عايز تفاصيل أي بند قولي مثل: «مين عليه آجل؟» أو «اطلب ايه؟».');
+    lines.push('💡 إن أردت التعمق في أي بند، اسأليني مثل: «مين عليه آجل؟» أو «اطلب ايه؟» — أنا جاهزة.');
     return reply(lines.join('\n'), 'insights', { suggestions: ['اطلب ايه؟', 'مين عليه آجل؟', 'صلاحية ايه قربت؟', 'كم ربح الشهر؟'] });
   }
 
   if (productHit) return reply(productCard(productHit.e), 'product.card');
 
   return reply([
-    '🤔 أنا جنة، ودي محتاجة تحليل أعمق من البيانات المحلية.',
+    '🤔 سؤال يستحق تحليلاً أعمق من بياناتي المحلية الفورية — وأنا جاهزة له بالنموذج السحابي.',
     'أنا أقدر أجاوب فوراً عن: المبيعات والأرباح لأي فترة، سعر ومخزون أي صنف، قرب النفاد والصلاحية، الآجل والموردين، الخزنة والمصروفات، المشتريات والحضور، وكمان أنفّذ إضافات وتعديلات بالكلام.',
     'فعّل نموذجاً سحابياً من الإعدادات (خطوة مجانية واحدة) عشان أجاوب على الأسئلة العامة والحسابات المركبة بأسلوب أذكى، أو جرّب صياغة تانية لسؤالك.',
   ].join('\n'), 'unknown', { confident: false, needsCloud: true });
