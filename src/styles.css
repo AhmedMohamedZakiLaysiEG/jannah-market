@@ -1145,3 +1145,51 @@ html[data-theme="dark"] .qa-btn.ghost{background:linear-gradient(150deg,#1d3327,
   .cat-chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
   .cat-chips button{flex:0 0 auto;white-space:nowrap}
 }
+
+/* ═══════════ 2.15.0 — تجربة أمتع وأوضح: هوية لونية حية + رصيف سفلي عائم + بطاقات تنقّلك لقسمها + بهجة محسوبة ═══════════ */
+/* وضوح أعلى للنصوص الثانوية (مع بقاء قيمة الوضع الليلي) */
+:root{--muted:#5b6d60}
+html[data-theme="dark"]{--muted:#97ad9f}
+/* القائمة الجانبية وشريط موبايل العلوي يتلونان بلون القسم الحالي (--acc/--acc2) */
+.sidebar{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 42%,#04150b),var(--acc) 58%,color-mix(in srgb,var(--acc2) 38%,#04150b))}
+.mobile-brand{background:linear-gradient(160deg,color-mix(in srgb,var(--acc) 68%,#04150b),var(--acc))}
+.nav button{transition:background .15s,transform .18s ease}
+@media (hover:hover){.nav button:hover{transform:translateX(-3px)}}
+.nav button.active{box-shadow:0 6px 18px rgba(0,0,0,.22),inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 45%,transparent)}
+.nav .ic{display:inline-block}
+.nav button.active .ic{animation:bbPop .42s cubic-bezier(.3,1.6,.4,1)}
+.sidebar kbd{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-family:inherit;font-size:11px}
+/* البطاقات: خط علوي بلون القسم — تمييز بصري فوري لكل شاشة */
+.card{border-top:3px solid color-mix(in srgb,var(--acc) 62%,#fff)}
+/* بطاقات الإحصاء القابلة للضغط: تنقلك للقسم المختص (لوحة مفاتيح مدعومة) */
+.stat.clickable{cursor:pointer}
+.stat.clickable:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 60%,#fff);outline-offset:2px}
+.stat .big-ic{pointer-events:none}
+th{color:color-mix(in srgb,var(--acc) 72%,var(--muted))}
+.tbl-wrap thead th{position:sticky;top:0;z-index:2}
+/* بلاطات الإجراءات السريعة: لوحة ألوان متنوعة لكل إجراء */
+.qa-grid .qa-btn:nth-child(3){background:linear-gradient(150deg,#0d9488,#14b8a6);border-color:transparent;color:#fff}
+.qa-grid .qa-btn:nth-child(4){background:linear-gradient(150deg,#7c3aed,#a78bfa);border-color:transparent;color:#fff}
+.qa-grid .qa-btn:nth-child(5){background:linear-gradient(150deg,#2563eb,#60a5fa);border-color:transparent;color:#fff}
+.qa-grid .qa-btn:nth-child(6){background:linear-gradient(150deg,#db2777,#f472b6);border-color:transparent;color:#fff}
+/* بلاطات الكاشير: أيقونة وخط علوي بلون تصنيف الصنف نفسه (--catc من POS) */
+.pos-item{border-top:3px solid color-mix(in srgb,var(--catc,var(--line)) 65%,transparent)}
+.pos-products .pos-item:nth-child(n) .ic{background:linear-gradient(150deg,color-mix(in srgb,var(--catc,#0b6b3a) 26%,#fff),color-mix(in srgb,var(--catc,#0b6b3a) 10%,#fff))}
+html[data-theme="dark"] .pos-products .pos-item:nth-child(n) .ic{background:linear-gradient(150deg,color-mix(in srgb,var(--catc,#0b6b3a) 42%,#142a1e),color-mix(in srgb,var(--catc,#0b6b3a) 22%,#142a1e))}
+/* زر العودة السريعة للأعلى (يظهر بعد التمرير، ويختفي من الكاشير كي لا يزاحم شريط البيع) */
+.to-top{position:fixed;inset-inline-end:18px;bottom:100px;z-index:95;width:48px;height:48px;border-radius:50%;border:2px solid rgba(255,255,255,.65);background:linear-gradient(160deg,var(--acc2),var(--acc));color:#fff;font-size:20px;line-height:1;cursor:pointer;box-shadow:0 12px 28px rgba(6,63,34,.35);display:grid;place-items:center;animation:pop .22s ease;transition:transform .15s}
+.to-top:hover{transform:translateY(-3px)}
+.to-top:active{transform:scale(.92)}
+@media (max-width:860px){
+  .to-top{bottom:calc(90px + env(safe-area-inset-bottom));inset-inline-end:14px}
+  /* الرصيف السفلي العائم — شريط تنقل زجاجي مدوّر فوق المحتوى بعيد عن حافة الشاشة */
+  .bottombar{inset-inline:10px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:24px;border:1.5px solid var(--line);box-shadow:0 18px 42px rgba(6,63,34,.24);padding:5px 8px}
+  .bottombar::before{inset-inline:22px}
+  .bb-btn{border-radius:16px;margin:1px}
+  .bb-btn.on{background:color-mix(in srgb,var(--acc) 16%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--acc) 38%,transparent)}
+  .bb-pos-lbl{margin-bottom:3px}
+  .chips button,.tabs button{min-height:42px}
+}
+@media (hover:hover){.menu-item:hover{transform:translateY(-3px);box-shadow:0 10px 22px rgba(6,63,34,.14)}}
+.stat.clickable .lbl::after{content:" ←";color:var(--acc);font-weight:900;opacity:.5;transition:opacity .15s}
+.stat.clickable:hover .lbl::after,.stat.clickable:focus-visible .lbl::after{opacity:1}

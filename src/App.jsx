@@ -109,6 +109,7 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [showTop, setShowTop] = useState(false);
   const [askPreset, setAskPreset] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const toastId = useRef(0);
@@ -457,6 +458,16 @@ export default function App() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
   useEffect(() => {
+    const onScrollTop = () => setShowTop(window.scrollY > 650);
+    onScrollTop();
+    window.addEventListener('scroll', onScrollTop, { passive: true });
+    return () => window.removeEventListener('scroll', onScrollTop);
+  }, []);
+  const scrollTop = () => {
+    const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  };
+  useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') { e.preventDefault(); setMenuOpen(false); setAssistantOpen(true); }
       if (e.key === 'Escape') setMenuOpen(false);
@@ -509,7 +520,7 @@ export default function App() {
           {db.settings.address && <>{db.settings.address}<br /></>}
           {db.settings.phone && <>📞 <span dir="ltr">{db.settings.phone}</span><br /></>}
           ضريبة القيمة المضافة: {db.settings.taxRate}٪<br />
-          يعمل بدون إنترنت 📴 ويتزامن سحابياً مع الموقع عند توفر الاتصال ☁️
+          يعمل بدون إنترنت 📴 ويتزامن سحابياً مع الموقع عند توفر الاتصال ☁️<br />⌨️ دوس <kbd dir="ltr">Ctrl+K</kbd> لفتح «جنة» بسرعة
         </div>
       </aside>
 
@@ -597,6 +608,10 @@ export default function App() {
       )}
 
       <Assistant db={db} mutate={mutate} notify={notify} go={go} open={assistantOpen} onOpenChange={setAssistantOpen} askPreset={askPreset} />
+
+      {showTop && view !== 'pos' && (
+        <button type="button" className="to-top" onClick={scrollTop} aria-label="العودة للأعلى" title="العودة للأعلى">⬆️</button>
+      )}
 
       <div className="toast-wrap">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>{t.msg}</div>)}

@@ -322,7 +322,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                 const low = p.stock <= (p.minStock || 5);
                 const inCart = cart.find((c) => c.productId === p.id);
                 return (
-                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} onClick={() => { buzz(8); addToCart(p); }}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} style={cat?.color ? { '--catc': cat.color } : undefined} onClick={() => { buzz(8); addToCart(p); }}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
                     {inCart && <span key={inCart.qty} className="pos-count" title="في السلة الآن">×{inCart.qty}</span>}

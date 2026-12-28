@@ -54,7 +54,7 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
   );
 }
 
-export function Stat({ label, value, hint, icon, cls = '' }) {
+export function Stat({ label, value, hint, icon, cls = '', onClick }) {
   const str = String(value ?? '');
   const m = /-?[\d,]*\.?\d+/.exec(str);
   const target = m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
@@ -82,8 +82,16 @@ export function Stat({ label, value, hint, icon, cls = '' }) {
   const shown = Number.isFinite(target) && m
     ? str.replace(m[0], (Math.round(disp * Math.pow(10, decimals)) / Math.pow(10, decimals)).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }))
     : str;
+  const clickable = typeof onClick === 'function';
   return (
-    <div className={`stat ${cls}`}>
+    <div
+      className={`stat ${cls}${clickable ? ' clickable' : ''}`}
+      {...(clickable ? {
+        role: 'button', tabIndex: 0, title: 'اضغط للانتقال للقسم المختص',
+        onClick,
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } },
+      } : {})}
+    >
       <div className="lbl">{label}</div>
       <div className="val">{shown}</div>
       {hint && <div className="hint">{hint}</div>}

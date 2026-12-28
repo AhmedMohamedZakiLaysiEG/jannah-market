@@ -63,14 +63,14 @@ export default function Dashboard({ db, go, askJanna }) {
         </div>
       )}
       <div className="grid g4" style={{ marginBottom: 16 }}>
-        <Stat label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
-        <Stat label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />
-        <Stat label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
-        <Stat label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />
-        <Stat label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />
-        <Stat label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
-        <Stat label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
-        <Stat label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
+        <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
+        <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />
+        <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
+        <Stat onClick={() => go('products')} label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />
+        <Stat onClick={() => go('inventory')} label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />
+        <Stat onClick={() => go('treasury')} label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
+        <Stat onClick={() => go('people')} label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
+        <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
