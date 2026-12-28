@@ -5,10 +5,8 @@ import { Modal, Receipt, Empty } from '../components/ui.jsx';
 
 const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
 
-// Short audible confirmation + haptic tick when a code is decoded, so the
-// cashier is sure the scan registered without looking at the screen.
 const scanFeedback = () => {
-  try { navigator.vibrate?.(70); } catch { /* unsupported */ }
+  try { navigator.vibrate?.(70); } catch {  }
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (AC) {
@@ -22,7 +20,7 @@ const scanFeedback = () => {
       osc.start();
       osc.stop(ctx.currentTime + 0.08);
     }
-  } catch { /* audio unavailable */ }
+  } catch {  }
 };
 
 export default function POS({ db, mutate, notify, printDoc, go }) {
@@ -51,25 +49,21 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
 
   useEffect(() => { searchRef.current?.focus(); }, []);
 
-  // Keep the screen awake while the till is open so a sale is never
-  // interrupted by the display sleeping mid-transaction.
   useEffect(() => {
     let lock = null;
     const acquire = async () => {
-      try { if (document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch { /* unsupported */ }
+      try { if (document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch {  }
     };
     acquire();
     const onVis = () => { if (document.visibilityState === 'visible') acquire(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { document.removeEventListener('visibilitychange', onVis); try { lock?.release?.(); } catch { /* noop */ } };
+    return () => { document.removeEventListener('visibilitychange', onVis); try { lock?.release?.(); } catch {  } };
   }, []);
   useEffect(() => { cartRef.current = cart; }, [cart]);
 
-  // Keep the selected cashier valid if employees change (deleted/deactivated).
   useEffect(() => {
     const valid = db.employees.filter((e) => e.active && ['كاشير', 'مدير'].includes(e.role));
     if (!valid.some((e) => e.id === cashierId)) setCashierId(valid[0]?.id || '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.employees]);
 
   const activeCashiers = db.employees.filter((e) => e.active && ['كاشير', 'مدير'].includes(e.role));
@@ -97,8 +91,6 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     return true;
   };
 
-  // Validated quantity setter for +/− buttons and qty inputs:
-  // integer-only for piece units, never above stock, removes the line at <= 0.
   const setCartQty = (productId, rawQty) => {
     const line = cartRef.current.find((c) => c.productId === productId);
     if (!line) return;
@@ -115,14 +107,10 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     applyCart(cartRef.current.map((c) => c.productId === productId ? { ...c, qty: v } : c));
   };
 
-  // Hardware barcode scanner: fast keystrokes ending with Enter. When the
-  // search input is focused, ITS Enter handler runs instead (using the DOM
-  // value, race-free) — this global handler must stay out of the way, or a
-  // scanned code is added twice.
   useEffect(() => {
     const onKey = (e) => {
       if (e.target.matches('input,textarea,select')) return;
-      if (document.querySelector('.overlay')) return; // a modal is open
+      if (document.querySelector('.overlay')) return; 
       const now = Date.now();
       if (now - scanBuffer.current.last > 120) scanBuffer.current.text = '';
       scanBuffer.current.last = now;
@@ -141,7 +129,6 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.products]);
 
   const subtotal = cart.reduce((a, c) => a + c.qty * c.price, 0);
@@ -156,9 +143,6 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     ? subtotal * clamp(manualRaw, 0, 100) / 100
     : Math.max(0, manualRaw);
   manual = Math.min(manual, subtotal);
-  // Points redemption: cap the NUMBER of points at the customer's balance,
-  // then convert to money. (Previously the money value was capped at the raw
-  // points count — only coincidentally right when pointValue = 1.)
   const custPoints = customer ? Math.max(0, Math.floor(Number(customer.points) || 0)) : 0;
   const redeemPts = Math.min(Math.max(0, Math.floor(parseFloat(redeemPoints) || 0)), custPoints);
   const redeemValue = redeemPts * (Number(s.pointValue) > 0 ? Number(s.pointValue) : 1);
@@ -224,9 +208,6 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       if (c.qty > p.stock) return notify(`المخزون لا يكفي: ${p.name} (متاح ${num(p.stock, 1)})`, 'err');
       if (c.price < 0) return notify(`سعر «${p.name}» سالب — صحّح السعر أولاً`, 'err');
     }
-    // `total` already reflects every discount including points redemption —
-    // do NOT subtract redeemValue again (that double-counted the discount in
-    // lifetime purchases, earned points and آجل balances).
     const pointsEarned = Math.floor(Math.max(0, total) / 100) * (s.pointsPer100 || 1);
     const sale = {
       id: uid('sale'), invoiceNo: `INV-${s.invoiceSeq}`, date: new Date().toISOString(),
@@ -275,14 +256,12 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                 <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return;
-                    // Read the DOM value directly: with a fast hardware scanner
-                    // React state may lag the last keystrokes.
                     const code = e.currentTarget.value.trim();
                     const p = resolveProductByCode(code, db.products) || filtered[0];
                     if (p && addToCart(p)) setQuery('');
                     else if (code) { const tlv = decodeEgyptianInvoiceQR(code); if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`); }
                   }}
-                  placeholder="ابحث بالاسم أو امسح باركود / QR (SCANNER)..." />
+                  placeholder="ابحث بالاسم أو امسح الباركود..." />
               </div>
               <button className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
               <button className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
@@ -371,7 +350,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
           </div>
 
           <div className="row" style={{ marginTop: 8 }}>
-            <input className="input" style={{ flex: 1, textTransform: 'uppercase' }} placeholder="كود خصم (WELCOME10)" value={couponInput} onChange={(e) => setCouponInput(e.target.value)} />
+            <input className="input" style={{ flex: 1, textTransform: 'uppercase' }} placeholder="كود الخصم" value={couponInput} onChange={(e) => setCouponInput(e.target.value)} />
             <button className="btn ghost sm" onClick={applyCoupon}>تطبيق</button>
             {coupon && <span className="badge ok">{coupon.code} ✓ <button style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={() => setCoupon(null)}>✕</button></span>}
           </div>
@@ -544,9 +523,6 @@ function CameraScan({ db, onClose, onFound, notify }) {
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
         if (!alive) return;
-        // Native BarcodeDetector (1D + QR) where available; otherwise fall
-        // back to bundled jsQR which decodes QR codes from video frames —
-        // essential inside the Android WebView (Capacitor APK).
         let detector = null;
         if ('BarcodeDetector' in window) {
           try {
@@ -580,7 +556,7 @@ function CameraScan({ db, onClose, onFound, notify }) {
                 const res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
                 if (res?.data) handleCode(res.data);
               }
-            } catch { /* keep scanning */ }
+            } catch {  }
           }
           if (alive) raf = requestAnimationFrame(loop);
         };
@@ -588,7 +564,6 @@ function CameraScan({ db, onClose, onFound, notify }) {
       } catch { if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح إذن الكاميرا في إعدادات المتصفح/التطبيق.'); }
     })();
     return () => { alive = false; cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <Modal title="📷 مسح باركود / QR بالكاميرا" sub="وجّه الكاميرا نحو باركود أو QR الصنف — سيُضاف للسلة تلقائياً عند التعرف عليه" onClose={onClose}>

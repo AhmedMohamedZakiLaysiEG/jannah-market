@@ -7,7 +7,7 @@ export default function People({ db, mutate, notify }) {
   const [q, setQ] = useState('');
   const [custForm, setCustForm] = useState(null);
   const [supForm, setSupForm] = useState(null);
-  const [statement, setStatement] = useState(null); // {kind:'customer'|'supplier', party}
+  const [statement, setStatement] = useState(null); 
   const [payFor, setPayFor] = useState(null);
   const [payAmt, setPayAmt] = useState('');
 
@@ -16,8 +16,6 @@ export default function People({ db, mutate, notify }) {
   const payParty = () => {
     const amtRaw = parseFloat(payAmt);
     if (!(amtRaw > 0)) return notify('أدخل مبلغاً صحيحاً أكبر من صفر', 'err');
-    // Never record more than the outstanding balance — overpayments used to
-    // vanish (balance clamped to 0 while the treasury moved the full amount).
     const amt = Math.min(amtRaw, Math.max(0, Number(payFor.party.balance) || 0));
     if (amt <= 0) return notify('لا يوجد رصيد مستحق لهذا الطرف', 'err');
     const cappedNote = amtRaw > amt ? ` (تم تسجيل المستحق فقط ${money(amt)})` : '';

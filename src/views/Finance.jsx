@@ -147,7 +147,7 @@ export default function Finance({ db, mutate, notify }) {
         <Modal title={form.id ? 'تعديل بند مالي' : form.kind === 'إيراد' ? '➕ إيراد جديد' : '➕ مصروف جديد'} onClose={() => setForm(null)}>
           <div className="form-grid">
             <Field label="النوع"><select className="select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option>مصروف</option><option>إيراد</option></select></Field>
-            <Field label="عنوان البند *"><input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="كهرباء شهر ديسمبر" /></Field>
+            <Field label="عنوان البند *"><input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="عنوان البند" /></Field>
             <Field label="التصنيف"><select className="select" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></Field>
             <Field label="المبلغ (ج.م) *"><input className="input" type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
             <Field label="طريقة الدفع / التحصيل"><select className="select" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select></Field>

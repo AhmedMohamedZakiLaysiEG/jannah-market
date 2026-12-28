@@ -3,7 +3,7 @@ import { money, num, uid, fmtDate, productAlerts } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 
 export default function Purchases({ db, mutate, notify }) {
-  const [showForm, setShowForm] = useState(null); // {supplierId, lines, notes, paid, receiveNow}
+  const [showForm, setShowForm] = useState(null); 
   const [detailId, setDetailId] = useState(null);
   const detail = db.purchases.find((p) => p.id === detailId) || null;
   const [payFor, setPayFor] = useState(null);
@@ -157,7 +157,7 @@ export default function Purchases({ db, mutate, notify }) {
         <Modal title="➕ أمر شراء / استلام بضاعة" sub="اختر منتجات من المخزون الحالي — أي منتج جديد يُضاف من شاشة الأصناف" onClose={() => setShowForm(null)} wide>
           <div className="form-grid">
             <Field label="المورد *"><select className="select" value={showForm.supplierId} onChange={(e) => setShowForm({ ...showForm, supplierId: e.target.value })}><option value="">— اختر المورد —</option>{db.suppliers.filter((s) => s.active !== false).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-            <Field label="ملاحظات"><input className="input" value={showForm.notes} onChange={(e) => setShowForm({ ...showForm, notes: e.target.value })} placeholder="فاتورة مورد رقم..." /></Field>
+            <Field label="ملاحظات"><input className="input" value={showForm.notes} onChange={(e) => setShowForm({ ...showForm, notes: e.target.value })} placeholder="ملاحظات" /></Field>
             <Field label="مدفوع مقدماً عند الاستلام (ج.م)"><input className="input" type="number" value={showForm.paid} onChange={(e) => setShowForm({ ...showForm, paid: e.target.value })} /></Field>
             <Field label="حالة الأمر"><select className="select" value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">استلام فوري الآن (يحدّث المخزون)</option><option value="0">طلب معلّق (لم يصل بعد)</option></select></Field>
           </div>

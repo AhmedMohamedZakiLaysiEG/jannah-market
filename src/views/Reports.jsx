@@ -61,8 +61,6 @@ export default function Reports({ db, printDoc }) {
   }, [sales, rets]);
 
   const byProduct = useMemo(() => {
-    // Allocate each invoice's discount (and VAT portion) across its items so
-    // per-product profit/revenue reconcile with invoice totals and sale.profit.
     const factors = (s) => {
       const included = s.taxIncluded !== undefined ? s.taxIncluded : db.settings.taxIncluded;
       const net = s.subtotal > 0 ? s.subtotal - (s.discount || 0) : 0;
@@ -103,7 +101,6 @@ export default function Reports({ db, printDoc }) {
   const expByCat = useMemo(() => {
     const m = new Map(); expInRange.forEach((e) => m.set(e.category, (m.get(e.category) || 0) + e.amount));
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.expenses, range]);
 
   const PeriodBtns = (

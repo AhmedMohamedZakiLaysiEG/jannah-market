@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { seedDB, normalizeDB, purgeDemoData, EXISTING_KEY } from './lib/data.js';
+import { seedDB, normalizeDB, EXISTING_KEY } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote } from './lib/sync.js';
 import { productAlerts } from './lib/utils.js';
 import Dashboard from './views/Dashboard.jsx';
@@ -24,10 +24,6 @@ const loadDB = () => {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         const db = normalizeDB(parsed);
-        // One-time removal of the pre-1.0.2 demo dataset (user-added data is kept).
-        if (!db.settings.demoPurged) { purgeDemoData(db); db.settings.demoPurged = true; }
-        // One-time migrations from pre-1.0.1 storage keys (attendance & held bills
-        // used to live outside the main DB and were missing from backups).
         try {
           if (!Object.keys(db.attendance).length) {
             const legacy = JSON.parse(localStorage.getItem('jannah-attendance-v1') || '{}');
@@ -37,11 +33,11 @@ const loadDB = () => {
             const held = JSON.parse(localStorage.getItem('jannah-held') || '[]');
             if (Array.isArray(held) && held.length) db.heldBills = held;
           }
-        } catch { /* legacy data unreadable — ignore */ }
+        } catch {  }
         return db;
       }
     }
-  } catch { /* start fresh */ }
+  } catch {  }
   return normalizeDB(seedDB());
 };
 
@@ -103,7 +99,6 @@ export default function App() {
   const storageWarned = useRef(false);
   const printTimer = useRef(null);
 
-  // ---- Cloud sync (phone APK <-> web app) ----
   const [syncInfo, setSyncInfo] = useState(() => getSyncState());
   const [syncStatus, setSyncStatus] = useState(() => (getSyncState().enabled ? 'syncing' : 'off'));
   const [pendingCode] = useState(() => codeFromHash());
@@ -123,7 +118,6 @@ export default function App() {
         setToasts((t) => [...t, { id, msg: '⚠️ مساحة التخزين ممتلئة على الجهاز — لم تُحفظ آخر التعديلات! نزّل نسخة احتياطية من الإعدادات.', kind: 'err' }]);
       }
     }
-    // Schedule a cloud upload when local data diverges from the synced copy.
     if (syncInfoRef.current.enabled) {
       const ser = JSON.stringify(db);
       if (ser !== lastSyncedRef.current) {
@@ -140,10 +134,6 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3800);
   };
 
-  // Synchronous mutation: recipes run NOW against the latest snapshot, so
-  // callers can safely read counters/flags they set inside the recipe.
-  // (Previously recipes ran later inside React's updater, so e.g. "changed"
-  // counts in stocktake/import were still 0 when the toast was shown.)
   const mutate = (recipe) => {
     const draft = cloneDB(dbRef.current);
     recipe(draft);
@@ -153,14 +143,12 @@ export default function App() {
 
   const replaceDB = (newDb) => {
     const normalized = normalizeDB(cloneDB(newDb));
-    if (!normalized.settings.demoPurged) { purgeDemoData(normalized); normalized.settings.demoPurged = true; }
     dbRef.current = normalized;
     setDb(normalized);
   };
 
   const go = (v) => { setView(v); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
-  // ---------- cloud sync implementation ----------
   const updateSyncInfo = (patch) => {
     const next = { ...syncInfoRef.current, ...patch };
     syncInfoRef.current = next;
@@ -279,7 +267,6 @@ export default function App() {
     setSyncStatus('off');
   };
 
-  // Initial pull, then poll + resync on visibility/online.
   useEffect(() => {
     if (!syncInfoRef.current.enabled || !syncInfoRef.current.storeId) return undefined;
     void syncNow();
@@ -293,13 +280,12 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('online', onOnline);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const printDoc = (kind, payload) => {
     setPrint({ kind, payload, nonce: Date.now() });
     if (printTimer.current) clearTimeout(printTimer.current);
-    printTimer.current = setTimeout(() => { try { window.print(); } catch { /* print unavailable in preview */ } }, 400);
+    printTimer.current = setTimeout(() => { try { window.print(); } catch {  } }, 400);
   };
 
   const lowCount = useMemo(() => db.products.filter((p) => p.active !== false && productAlerts(p).length).length, [db.products]);
@@ -328,7 +314,7 @@ export default function App() {
           ))}
         </nav>
         <div className="foot">
-          {db.settings.address}<br />
+          {db.settings.address && <>{db.settings.address}<br /></>}
           {db.settings.phone && <>📞 <span dir="ltr">{db.settings.phone}</span><br /></>}
           ضريبة القيمة المضافة: {db.settings.taxRate}٪<br />
           يعمل بدون إنترنت 📴 ويتزامن سحابياً مع الموقع عند توفر الاتصال ☁️

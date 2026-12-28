@@ -183,9 +183,9 @@ export default function Products({ db, mutate, notify, printDoc }) {
       {form && (
         <Modal title={form.id ? 'تعديل صنف' : '➕ إضافة صنف جديد'} sub="سعر الشراء ضروري لحساب الأرباح بدقة" onClose={() => setForm(null)} wide>
           <div className="form-grid">
-            <Field label="اسم الصنف *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="مثال: أرز مصري ١ كجم" /></Field>
+            <Field label="اسم الصنف *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسم الصنف" /></Field>
             <Field label="الماركة"><input className="input" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
-            <Field label="الباركود"><input className="input" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="622xxxxxxxxxx" /></Field>
+            <Field label="الباركود"><input className="input" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="الباركود" /></Field>
             <Field label="SKU / كود داخلي"><input className="input" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></Field>
             <Field label="التصنيف"><select className="select" value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}><option value="">— بدون تصنيف —</option>{db.categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></Field>
             <Field label="الوحدة"><select className="select" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>

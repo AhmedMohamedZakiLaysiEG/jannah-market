@@ -1,7 +1,7 @@
 {
   "name": "jannah-market",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "جنة ماركت — نظام إدارة سوبر ماركت متكامل: كاشير POS، مخزون، مشتريات، موردون، عملاء، موظفون، خزينة، وتقارير",
   "type": "module",
   "scripts": {

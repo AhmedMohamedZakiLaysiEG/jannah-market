@@ -7,16 +7,14 @@ const REASONS = ['تسوية جرد', 'هالك / تالف', 'كسر', 'انته
 export default function Inventory({ db, mutate, notify }) {
   const [tab, setTab] = useState('stock');
   const [q, setQ] = useState('');
-  const [adjust, setAdjust] = useState(null); // {product, mode:'add'|'count'}
+  const [adjust, setAdjust] = useState(null); 
   const [adjForm, setAdjForm] = useState({ qty: '', reason: 'تسوية جرد' });
-  const [counts, setCounts] = useState({}); // stocktake actual counts
+  const [counts, setCounts] = useState({}); 
   const [movQ, setMovQ] = useState('');
 
   const stats = useMemo(() => {
     const act = db.products.filter((p) => p.active !== false);
     return {
-      // Physical stock value includes inactive products (same as Dashboard/Reports);
-      // low/out/expiry alerts below stay active-only.
       units: db.products.reduce((a, p) => a + p.stock, 0),
       valueCost: db.products.reduce((a, p) => a + p.stock * (p.cost || 0), 0),
       out: act.filter((p) => p.stock <= 0).length,

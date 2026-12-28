@@ -66,9 +66,8 @@ export function Field({ label, children, span }) {
 }
 
 export function Barcode({ code, height = 44 }) {
-  // Real scannable barcode (EAN-13 / Code128-B) — see barcodeModules in utils.
   const runs = barcodeRuns(code);
-  const quiet = 10; // quiet-zone modules each side — scanners need it
+  const quiet = 10; 
   const totalW = runs.reduce((a, b) => a + b, 0) + quiet * 2;
   let x = quiet;
   const rects = runs.map((w, i) => {
@@ -188,7 +187,6 @@ export function InvoiceA4({ db, sale }) {
 }
 
 export function LabelsSheet({ db, items }) {
-  // items: [{product, qty}]
   const s = db.settings;
   const labels = [];
   items.forEach(({ product, qty }) => { for (let i = 0; i < Math.min(qty, 500) && labels.length < 1000; i++) labels.push(product); });

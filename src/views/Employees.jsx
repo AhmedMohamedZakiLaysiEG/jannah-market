@@ -6,8 +6,6 @@ const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'ع�
 
 export default function Employees({ db, mutate, notify, printDoc }) {
   const [form, setForm] = useState(null);
-  // Attendance lives in the main DB so it is included in backups (legacy
-  // localStorage data is migrated on load in App.jsx).
   const att = db.attendance || {};
   const [shiftEmp, setShiftEmp] = useState(() => db.employees.find((e) => e.role === 'كاشير')?.id || '');
   const [shiftDate, setShiftDate] = useState(todayStr());
@@ -23,7 +21,6 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
   useEffect(() => {
     if (shiftEmp && !db.employees.some((e) => e.id === shiftEmp)) setShiftEmp(db.employees[0]?.id || '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.employees]);
 
   const todayAtt = att[todayStr()] || {};
@@ -136,7 +133,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <Field label="الراتب الشهري (ج.م)"><input className="input" type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} /></Field>
             <Field label="الوردية"><select className="select" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}><option>صباحي</option><option>مسائي</option><option>ليلي</option></select></Field>
             <Field label="تاريخ التعيين"><input className="input" type="date" value={form.hireDate || ''} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} /></Field>
-            <Field label="PIN الموظف (للسجل فقط — لا يوجد قفل دخول حالياً)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
+            <Field label="رمز PIN الموظف (اختياري)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
             <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">نشط</option><option value="0">غير نشط</option></select></Field>
           </div>
           <button className="btn block" onClick={save}>💾 حفظ الموظف</button>

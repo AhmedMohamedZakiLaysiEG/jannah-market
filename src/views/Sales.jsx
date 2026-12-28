@@ -46,13 +46,11 @@ export default function Sales({ db, mutate, notify, printDoc }) {
     lines.forEach(({ it, qty }) => { refundSubtotal += qty * it.price; refundCogs += qty * (it.cost || 0); });
     const refundDisc = refundSubtotal * ratio;
     const refundNet = refundSubtotal - refundDisc;
-    // Tax must mirror the ORIGINAL sale (its rate/mode), not today's settings.
     const saleIncluded = sale.taxIncluded !== undefined ? sale.taxIncluded : db.settings.taxIncluded;
     const origNet = saleIncluded ? sale.total : sale.total - (sale.tax || 0);
     const taxRatio = origNet > 0 ? (sale.tax || 0) / origNet : 0;
     let refundTax = refundNet * taxRatio;
     let refundTotal = saleIncluded ? refundNet : refundNet + refundTax;
-    // Never refund more than what remains of the original invoice.
     const priorReturns = db.sales.filter((x) => x.type === 'return' && (x.originalSaleId === sale.id || String(x.invoiceNo).startsWith(`${sale.invoiceNo}-R`)));
     const priorRefunded = priorReturns.reduce((a, x) => a + x.total, 0);
     const remainingRefund = Math.max(0, sale.total - priorRefunded);
@@ -61,7 +59,6 @@ export default function Sales({ db, mutate, notify, printDoc }) {
       refundTax = Math.round(refundTax * scale * 100) / 100;
       refundTotal = remainingRefund;
     }
-    // Mirror the POS profit definition so a full return exactly reverses the sale's profit.
     const refundProfit = (saleIncluded ? refundNet - refundTax : refundNet) - refundCogs * (1 - ratio);
     const retSuffix = priorReturns.length ? String(priorReturns.length + 1) : '';
     const retRecord = {

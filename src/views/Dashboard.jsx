@@ -19,14 +19,12 @@ export default function Dashboard({ db, go }) {
     const stockValueCost = db.products.reduce((a, p) => a + p.stock * (p.cost || 0), 0);
     const stockValueSale = db.products.reduce((a, p) => a + p.stock * (p.price || 0), 0);
     const low = db.products.filter((p) => p.active !== false && productAlerts(p).length);
-    // 7 days chart
     const days = [];
     for (let d = 6; d >= 0; d--) {
       const day = addDays(today, -d);
       const v = netOf(db.sales.filter((s) => dayOf(s) === day));
       days.push({ day, v, label: d === 0 ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(day + 'T12:00:00')) });
     }
-    // top products
     const agg = new Map();
     const addTop = (s, sign) => s.items.forEach((it) => {
       const cur = agg.get(it.productId) || { name: it.name, qty: 0, rev: 0, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦' };
@@ -37,7 +35,6 @@ export default function Dashboard({ db, go }) {
     rets.forEach((s) => addTop(s, -1));
     const top = [...agg.values()].sort((a, b) => b.rev - a.rev).slice(0, 6);
     const cashSales = [...todaySales, ...todayRets].filter((s) => s.payment === 'نقدي').reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
-    // Match Finance's treasury definition: only "من الخزنة" items, income negated.
     const expensesToday = db.expenses.filter((e) => e.date === today && e.method === 'من الخزنة').reduce((a, e) => a + (e.kind === 'إيراد' ? -e.amount : e.amount), 0);
     const debtCustomers = db.customers.filter((c) => c.balance > 0).reduce((a, c) => a + c.balance, 0);
     const paySuppliers = db.suppliers.reduce((a, s) => a + Math.max(0, s.balance || 0), 0);
@@ -51,7 +48,7 @@ export default function Dashboard({ db, go }) {
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
-          <p style={{ color: '#6b5a00', lineHeight: 1.9, marginTop: 0 }}>لا توجد أي بيانات تجريبية. ابدأ بإضافة الكاشير وأصنافك الحقيقية، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
+          <p style={{ color: '#6b5a00', lineHeight: 1.9, marginTop: 0 }}>ابدأ بإضافة موظف الكاشير وأصنافك، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
           <div className="row">
             <button className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
             <button className="btn gold" onClick={() => go('products')}>📦 إضافة أول صنف</button>

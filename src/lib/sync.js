@@ -1,17 +1,3 @@
-// Cloud sync between devices (APK on phone + web app at ganaamarket.web.app).
-//
-// Transport: Firebase Realtime Database REST API (no SDK needed — works the
-// same in the browser and inside the Capacitor WebView).
-// Each paired "store" lives at /stores/<storeId> where storeId is an
-// unguessable random pairing code (the secret that links devices and also
-// authorises access via RTDB rules — treat it like a password).
-// The node payload is { db: "<JSON string>", rev, updatedAt, by, v:1 }.
-// Storing the DB as a JSON string avoids RTDB's array/object coercion
-// (empty arrays would otherwise come back as null).
-//
-// Conflict policy: last-write-wins by revision + edit timestamps. A device
-// with unsynced local edits compares its last edit time against the remote
-// node's updatedAt before overwriting or being overwritten.
 
 export const RTDB_URL = 'https://ahmed-planner-705c5-default-rtdb.europe-west1.firebasedatabase.app';
 export const SYNC_KEY = 'jannah-market-sync-v1';
@@ -31,7 +17,6 @@ const randomHex = (bytes) => {
 export const genStoreId = () => `jm-${randomHex(16)}`;
 export const genDeviceId = () => `dev-${randomHex(6)}`;
 
-// Accept a raw code, a full URL containing #sync=<code>, or messy pasted text.
 export const normalizeStoreCode = (input) => {
   const s = String(input || '');
   const m = s.match(/jm-[0-9a-f]{32}/i);
@@ -68,18 +53,16 @@ export const getSyncState = () => {
       if (st.storeId) st.storeId = normalizeStoreCode(st.storeId) || String(st.storeId);
       return st;
     }
-  } catch { /* corrupted — start clean */ }
+  } catch {  }
   return { ...defaultSyncState(), deviceId: genDeviceId() };
 };
 
 export const saveSyncState = (st) => {
   const ls = storage();
   if (!ls) return;
-  try { ls.setItem(SYNC_KEY, JSON.stringify(st)); } catch { /* storage full/blocked */ }
+  try { ls.setItem(SYNC_KEY, JSON.stringify(st)); } catch {  }
 };
 
-// Small stable fingerprint (length + FNV-1a) to detect unsynced local edits
-// across restarts without storing a second copy of the whole DB.
 export const fingerprint = (text) => {
   const s = String(text || '');
   let h1 = 0x811c9dc5;

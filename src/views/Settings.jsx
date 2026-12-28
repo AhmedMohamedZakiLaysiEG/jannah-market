@@ -46,7 +46,6 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
     mutate((d) => Object.assign(d.settings, {
       ...form,
       taxRate, openingBalance, pointsPer100, pointValue,
-      // Preserve live sequences — the form snapshot is stale by design.
       invoiceSeq: d.settings.invoiceSeq,
       purchaseSeq: d.settings.purchaseSeq,
     }));
@@ -179,10 +178,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
           <div className="card" style={{ marginBottom: 0 }}>
             <h3>📱 التطبيق على الموبايل</h3>
             <ul style={{ fontSize: 14, lineHeight: 2, margin: 0, paddingInlineStart: 18 }}>
-              <li><b>تثبيت فوري:</b> من متصفح الموبايل اختر «إضافة إلى الشاشة الرئيسية» — يعمل كتطبيق كامل بدون متجر تطبيقات (PWA).</li>
-              <li><b>ملف APK:</b> المشروع مجهّز بـ Capacitor — ابنِ الـ APK من مجلد <code dir="ltr">android/</code> (انظر README).</li>
-              <li><b>الكاميرا:</b> امسح باركود الأصناف من زر 📷 في الكاشير على الموبايل.</li>
-              <li>إصدار جنة ماركت: <b>1.1.0</b> · يعمل بدون إنترنت، ويتزامن سحابياً بين الـAPK والموقع بكود ربط واحد من قسم «المزامنة السحابية» بالأعلى ☁️.</li>
+              <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
+              <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
+              <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
+              <li>إصدار جنة ماركت: <b>1.2.0</b></li>
             </ul>
           </div>
         </div>
@@ -222,7 +221,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
       {couponForm && (
         <Modal title={couponForm.id ? 'تعديل كود خصم' : '🎟️ كود خصم جديد'} onClose={() => setCouponForm(null)}>
           <div className="form-grid">
-            <Field label="الكود *"><input className="input" style={{ textTransform: 'uppercase' }} value={couponForm.code} onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value })} placeholder="WELCOME10" /></Field>
+            <Field label="الكود *"><input className="input" style={{ textTransform: 'uppercase' }} value={couponForm.code} onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value })} placeholder="كود الخصم" /></Field>
             <Field label="الوصف"><input className="input" value={couponForm.desc} onChange={(e) => setCouponForm({ ...couponForm, desc: e.target.value })} /></Field>
             <Field label="النوع"><select className="select" value={couponForm.type} onChange={(e) => setCouponForm({ ...couponForm, type: e.target.value })}><option value="percent">نسبة مئوية ٪</option><option value="fixed">مبلغ ثابت ج.م</option></select></Field>
             <Field label="القيمة"><input className="input" type="number" value={couponForm.value} onChange={(e) => setCouponForm({ ...couponForm, value: e.target.value })} /></Field>

@@ -12,8 +12,6 @@ export const num = (n, d = 2) =>
 const pad2 = (v) => String(v).padStart(2, '0');
 const toLocalStr = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-// Local (Egypt) calendar date — NOT UTC. Using toISOString() here returned
-// yesterday's date during the first 2 hours after midnight (UTC+2 lag).
 export const todayStr = () => toLocalStr(new Date());
 
 export const addDays = (dateStr, days) => {
@@ -71,9 +69,7 @@ export const exportCSV = (filename, headers, rows) => {
   download(filename, csv, 'text/csv;charset=utf-8');
 };
 
-/* ---------------- CSV import ---------------- */
 
-// Proper CSV tokenizer: handles quoted fields, embedded commas/newlines and "" escapes.
 const tokenizeCSV = (text) => {
   const rows = [];
   let row = [], cur = '', inQ = false;
@@ -121,7 +117,6 @@ export const parseCSVProducts = (text) => {
   col.brand = find('ماركة', 'brand');
   col.unit = find('وحدة', 'unit');
   col.wholesale = find('جملة', 'wholesale');
-  // Cost must be resolved BEFORE price: "سعر الشراء" also contains "سعر".
   col.cost = find('شراء', 'تكلفة', 'cost');
   col.price = head.findIndex((h, i) =>
     i !== col.cost && i !== col.wholesale &&
@@ -149,11 +144,6 @@ export const parseCSVProducts = (text) => {
 
 export const sumBy = (arr, fn) => arr.reduce((a, x) => a + (Number(fn(x)) || 0), 0);
 
-/* ---------------- Barcodes (real, scannable) ----------------
-   The previous implementation drew decorative pseudo-bars that no scanner
-   could read. Now: valid EAN-13 (13-digit barcodes with correct checksum,
-   12-digit UPC payloads) and Code128-B for everything else (invoice numbers
-   like INV-1043, SKUs, 13-digit numbers with a wrong printed check digit). */
 
 const C128 = [
   '11011001100','11001101100','11001100110','10010011000',
@@ -213,13 +203,12 @@ const ean13Modules = (digits13) => {
 export const barcodeModules = (code) => {
   const raw = String(code ?? '').trim() || '000000';
   if (/^\d{13}$/.test(raw) && eanCheckDigit(raw.slice(0, 12)) === raw[12]) return ean13Modules(raw);
-  if (/^\d{12}$/.test(raw)) return ean13Modules('0' + raw); // UPC-A payload -> EAN-13
-  // Code128-B (ASCII 32..126); other characters degrade to '?' placeholders
+  if (/^\d{12}$/.test(raw)) return ean13Modules('0' + raw); 
   const txt = raw.split('').map((ch) => {
     const c = ch.charCodeAt(0);
     return c >= 32 && c <= 126 ? ch : '?';
   }).join('');
-  const values = [104]; // Start B
+  const values = [104]; 
   for (const ch of txt) values.push(ch.charCodeAt(0) - 32);
   let checksum = values[0];
   for (let i = 1; i < values.length; i++) checksum += i * values[i];
@@ -227,7 +216,6 @@ export const barcodeModules = (code) => {
   return values.map((v) => C128[v]).join('') + C128_STOP;
 };
 
-// Run-length widths of a module string, starting with a bar.
 export const barcodeRuns = (code) => {
   const mods = barcodeModules(code);
   const runs = [];
@@ -240,13 +228,8 @@ export const barcodeRuns = (code) => {
   return runs;
 };
 
-// Backwards-compatible helper (previously pseudo-bars).
 export const barcodeBars = (code) => barcodeRuns(code);
 
-/* ---------------- Scanned-code resolution (barcode + QR) ----------------
-   Hardware scanners and QR payloads can carry many shapes: a plain GTIN,
-   an SKU, a URL with the code in query/path, or a small JSON. Resolve all
-   of them to a product so whichever way a code was printed/read, POS finds it. */
 export const resolveProductByCode = (code, products) => {
   const raw = String(code ?? '').trim();
   if (!raw) return null;
@@ -260,7 +243,7 @@ export const resolveProductByCode = (code, products) => {
       const j = JSON.parse(raw);
       p = byBarcode(j.barcode || j.code) || bySku(j.sku || j.code);
       if (p) return p;
-    } catch { /* not JSON */ }
+    } catch {  }
   }
   if (/^https?:\/\//i.test(raw)) {
     try {
@@ -271,7 +254,7 @@ export const resolveProductByCode = (code, products) => {
       }
       const seg = u.pathname.split('/').filter(Boolean).pop();
       if (seg) { p = byBarcode(decodeURIComponent(seg)) || bySku(decodeURIComponent(seg)); if (p) return p; }
-    } catch { /* not a parseable URL */ }
+    } catch {  }
   }
   const latin = raw.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   for (const m of latin.matchAll(/\d{8,14}/g)) {
@@ -285,8 +268,6 @@ export const resolveProductByCode = (code, products) => {
   return null;
 };
 
-/* Egyptian ETA e-invoice/e-receipt QR payloads are Base64 TLV:
-   tag1 seller name, tag2 tax ID, tag3 date-time, tag4 invoice total, tag5 VAT total. */
 export const decodeEgyptianInvoiceQR = (code) => {
   try {
     const clean = String(code ?? '').trim().replace(/[^A-Za-z0-9+/=]/g, '');
