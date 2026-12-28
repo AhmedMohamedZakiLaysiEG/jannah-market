@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { money, num, todayStr, addDays, fmtDate, productAlerts } from '../lib/utils.js';
 import { Stat, Empty } from '../components/ui.jsx';
-import { smartInsights } from '../lib/smart.js';
+import { analyzeStore } from '../lib/analyses.js';
 
-export default function Dashboard({ db, go }) {
+const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok: '✅' };
+
+export default function Dashboard({ db, go, askJanna }) {
   const today = todayStr();
   const monthPrefix = today.slice(0, 7);
 
@@ -43,7 +45,7 @@ export default function Dashboard({ db, go }) {
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);
-  const insights = useMemo(() => smartInsights(db), [db]);
+  const analysis = useMemo(() => analyzeStore(db), [db]);
 
   return (
     <div>
@@ -140,15 +142,23 @@ export default function Dashboard({ db, go }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <div className="spread"><h3 style={{ margin: 0 }}>👩‍💼 رؤى «جنة» الذكية الفورية</h3>
-          <button className="btn ghost sm" onClick={() => go('assistant')}>اسألي جنة عن متجرك ←</button></div>
+        <div className="spread">
+          <h3 style={{ margin: 0 }}>📊 تحليل «جنة» الشامل للمتجر
+            {analysis.health && <span style={{ marginInlineStart: 8, fontSize: 12, background: '#dcfce7', color: 'var(--green-dark)', borderRadius: 999, padding: '2px 10px', fontWeight: 700 }}>نقاط الصحة: {num(analysis.health.score, 0)}/١٠٠ · {analysis.health.label}</span>}
+          </h3>
+          <button className="btn ghost sm" onClick={() => (askJanna ? askJanna('حللي متجري كله: المبيعات والمخزون والآجل والسيولة، وقوليلي أهم أولويات التطوير وخطة عملية') : go('assistant'))}>💬 خطتي مع جنة ←</button>
+        </div>
+        <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>تحليل منظم بيتجدد مع كل حركة في بياناتك — مبيعات وأرباح، منتجات ومخزون وصلاحية، آجل عملاء، موردون وسيولة، وفريق — مرتب بالأولوية: 🔴 عاجل ثم 🟠 مهم ثم 💡 فرصة.</p>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {insights.map((ins, i) => (
-            <div key={i} className="spread" style={{ background: '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
-              <span style={{ fontSize: 14, lineHeight: 1.7 }}>{ins.icon} {ins.text}</span>
+          {analysis.topActions.map((pt, i) => (
+            <div key={i} className="spread" style={{ background: pt.level === 'urgent' ? '#fef2f2' : '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
+              <span style={{ fontSize: 14, lineHeight: 1.7 }}><b>{LEVEL_ICON[pt.level]} {pt.title}</b> — {pt.detail}</span>
             </div>
           ))}
         </div>
+        {analysis.points.length > analysis.topActions.length && (
+          <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '8px 0 0' }}>وعندك {num(analysis.points.length - analysis.topActions.length, 0)} نقطة تانية هتلاقيها في التحليل الكامل مع «جنة» ←</p>
+        )}
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>

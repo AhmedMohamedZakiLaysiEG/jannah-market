@@ -104,6 +104,7 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [askPreset, setAskPreset] = useState(null);
   const toastId = useRef(0);
   const storageWarned = useRef(false);
   const printTimer = useRef(null);
@@ -346,7 +347,7 @@ export default function App() {
   const pendingPO = db.purchases.filter((p) => p.status === 'قيد الانتظار').length;
   const badges = { inventory: lowCount, purchases: pendingPO };
 
-  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true) };
+  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); } };
 
   return (
     <div className="app-shell">
@@ -406,7 +407,7 @@ export default function App() {
         </ErrorBoundary>
       </main>
 
-      <Assistant db={db} mutate={mutate} notify={notify} go={go} open={assistantOpen} onOpenChange={setAssistantOpen} />
+      <Assistant db={db} mutate={mutate} notify={notify} go={go} open={assistantOpen} onOpenChange={setAssistantOpen} askPreset={askPreset} />
 
       <div className="toast-wrap">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>{t.msg}</div>)}

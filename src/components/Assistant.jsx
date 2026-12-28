@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
+import { polishForSpeech, chunkForSpeech, pitchForChunk } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
 import { createChatSnapshot } from '../lib/backup.js';
@@ -104,19 +105,8 @@ const pickArabicVoice = () => {
 };
 
 // تجهيز النص للنطق البشري الطبيعي: حذف الرموز والروابط، وتحويل «ج.م» و«٪» لكلمات منطوقة واضحة
-const polishForSpeech = (content) => String(content || '')
-  .replace(/```[\s\S]*?```/g, ' ')
-  .replace(/https?:\/\/\S+/g, ' ')
-  .replace(/[☀-➿\u{1F000}-\u{1FAFF}️]/gu, '')
-  .replace(/\*\*/g, '')
-  .replace(/•/g, '. ')
-  .replace(/ج\.م/g, 'جنيه')
-  .replace(/٪|%/g, ' في المية')
-  .replace(/[—–]/g, '، ')
-  .replace(/\s+/g, ' ')
-  .trim();
 
-export default function Assistant({ db, mutate, notify, go, open, onOpenChange }) {
+export default function Assistant({ db, mutate, notify, go, open, onOpenChange, askPreset }) {
   const [book, setBook] = useState(loadBook);
   const activeChat = book.conversations.find((c) => c.id === book.activeId) || book.conversations[0];
   const messages = activeChat?.messages || [WELCOME];
@@ -129,6 +119,17 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceLoop, setVoiceLoop] = useState(false);
+  const [speechRate, setSpeechRate] = useState(() => { try { return Number(localStorage.getItem('jannah-market-speech-rate-v1')) || 1.08; } catch { return 1.08; } });
+  const speechRateRef = useRef(1.08);
+  speechRateRef.current = speechRate;
+  const cycleSpeechRate = () => {
+    const opts = [1.0, 1.08, 1.18];
+    const idx = opts.findIndex((r) => Math.abs(r - speechRateRef.current) < 0.01);
+    const next = opts[(idx + 1) % opts.length];
+    setSpeechRate(next);
+    try { localStorage.setItem('jannah-market-speech-rate-v1', String(next)); } catch { }
+    notify(`سرعة صوت جنة بقت: ${next === 1 ? 'عادية' : next === 1.08 ? 'سريعة طبيعية' : 'أسرع'}`);
+  };
   const [speakingId, setSpeakingId] = useState(null);
   const [doneActions, setDoneActions] = useState(() => new Set());
   const [mode, setMode] = useState(() => {
@@ -247,7 +248,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
         signal: ctl.signal,
         body: JSON.stringify({
           messages: history,
-          context: buildContext(dbRef.current),
+          context: buildContext(dbRef.current, mode === 'fast' ? { lite: true } : {}),
           mode: mode === 'fast' ? 'fast' : 'strong',
           ...(imageObj ? { image: { data: imageObj.base64, mimeType: imageObj.mimeType } } : {}),
         }),
@@ -597,6 +598,15 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     }
   };
 
+  const presetSeenRef = useRef(0);
+  useEffect(() => {
+    if (askPreset && askPreset.nonce && askPreset.nonce !== presetSeenRef.current && open) {
+      presetSeenRef.current = askPreset.nonce;
+      void send(askPreset.text);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askPreset, open]);
+
   const toggleListen = () => {
     if (listening) {
       try { recognitionRef.current?.stop(); } catch { }
@@ -611,8 +621,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     if (!clean) { onDone?.(); return false; }
     const token = ++speakTokenRef.current;
     // نطق طبيعي على دفعات بجمل كاملة مع وقفات خفيفة بينها — أشبه بالكلام البشري
-    const parts = clean.split(/(?<=[.!؟?])\s+/).map((x) => x.trim()).filter(Boolean);
-    const chunks = parts.length ? parts : [clean];
+    const chunks = chunkForSpeech(clean);
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -625,8 +634,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       if (i >= chunks.length) { finish(); return; }
       const u = new SpeechSynthesisUtterance(chunks[i]);
       u.lang = 'ar-EG';
-      u.rate = 0.98;
-      u.pitch = 1.05;
+      u.rate = speechRateRef.current;
+      u.pitch = pitchForChunk(chunks[i]);
       const voice = pickArabicVoice();
       try { if (voice) u.voice = voice; } catch { }
       u.onend = () => speakPart(i + 1);
@@ -819,6 +828,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
               )}
               <button type="button" className={`btn ghost asst-mic asst-voiceloop ${voiceLoop ? 'voiceloop-on' : ''}`} onClick={toggleVoiceLoop} title="محادثة صوتية مباشرة: اتكلم واسمع الرد واستمر في الحوار" aria-label="محادثة صوتية مباشرة">
                 {voiceLoop ? '⏹' : '🎧'}
+              </button>
+              <button type="button" className="btn ghost asst-mic" onClick={cycleSpeechRate} title="سرعة صوت جنة — دوس للتبديل بين عادية / سريعة طبيعية / أسرع" aria-label="تغيير سرعة صوت جنة">
+                🔊{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}
               </button>
               <input
                 ref={inputRef}

@@ -1,5 +1,6 @@
 import { money, num, todayStr, addDays, daysUntil, productAlerts } from './utils.js';
 import { parseSmartPerson, parseSmartEmployee, smartIcon } from './smart.js';
+import { analyzeStore, analysisSpokenText, analysisSummaryText } from './analyses.js';
 
 const cleanPhone = (v) => String(v || '').replace(/[^\d+]/g, '').slice(0, 16);
 
@@ -310,7 +311,7 @@ export function safeBalanceLocal(db) {
   return round2(bal);
 }
 
-export function buildContext(db) {
+export function buildContext(db, opts = {}) {
   const today = todayStr();
   const pToday = periodOf('');
   const pWeek = periodOf('الاسبوع');
@@ -325,10 +326,10 @@ export function buildContext(db) {
     .filter((p) => p.active !== false && p.expiry)
     .map((p) => ({ name: p.name, expiry: p.expiry, daysLeft: daysUntil(p.expiry), stock: numOf(p.stock) }))
     .filter((x) => x.daysLeft <= 30)
-    .sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 15);
+    .sort((a, b) => a.daysLeft - b.daysLeft).slice(0, opts.lite ? 8 : 15);
   const debtors = arr(db, 'customers')
     .filter((c) => numOf(c.balance) > 0)
-    .sort((a, b) => numOf(b.balance) - numOf(a.balance)).slice(0, 15)
+    .sort((a, b) => numOf(b.balance) - numOf(a.balance)).slice(0, opts.lite ? 8 : 15)
     .map((c) => ({ name: c.name, balance: numOf(c.balance), creditLimit: numOf(c.creditLimit), points: numOf(c.points) }));
   const suppliers = arr(db, 'suppliers')
     .filter((s) => numOf(s.balance) > 0)
@@ -354,7 +355,7 @@ export function buildContext(db) {
     weekNet: summarizeSales(db, pWeek.test).net,
     month: { net: sMonth.net, profit: sMonth.profit, invoices: sMonth.count },
     topProducts30d: top30,
-    lowStock: reorderPlan(db).slice(0, 20).map((r) => ({ name: r.p.name, stock: r.stock, minStock: numOf(r.p.minStock), daysLeft: Number.isFinite(r.daysLeft) ? Math.round(r.daysLeft) : null, suggestedOrderQty: r.suggest })),
+    lowStock: reorderPlan(db).slice(0, opts.lite ? 12 : 20).map((r) => ({ name: r.p.name, stock: r.stock, minStock: numOf(r.p.minStock), daysLeft: Number.isFinite(r.daysLeft) ? Math.round(r.daysLeft) : null, suggestedOrderQty: r.suggest })),
     expiringSoon: expiring,
     debtors,
     totalReceivables: round2(debtors.reduce((a, c) => a + c.balance, 0)),
@@ -369,6 +370,7 @@ export function buildContext(db) {
       present: arr(db, 'employees').filter((e) => attToday[e.id] === 'حاضر').map((e) => e.name),
       marked: Object.keys(attToday).length,
     },
+    storeAnalysis: analysisSummaryText(analyzeStore(db, today)),
     productsCount: arr(db, 'products').filter((p) => p.active !== false).length,
     stockValueAtCost: round2(arr(db, 'products').reduce((a, p) => a + numOf(p.stock) * numOf(p.cost), 0)),
   };
@@ -512,6 +514,17 @@ export function answerLocal(db, question, opts = {}) {
     return salesAnswer(period, null);
   }
 
+  if (/(حلل|حللي|تحليل شامل|خطة تطوير|خطه تطوير|طور المحل|تطوير المحل|طوّر المحل|راجع وضع|وضع المتجر|وضع المحل|ايه اللي ناقص المحل|المفروض اعمل ايه)/.test(q)) {
+    const a = analyzeStore(db);
+    const top = (a.topActions || []).filter((p) => p.level !== 'ok').slice(0, 3)
+      .map((p) => `• ${p.title}`).join('\n');
+    return reply([
+      analysisSpokenText(a),
+      top ? `\nأهم النقاط:\n${top}` : '',
+      'ولو حابب نفتح لوحة التحليل الكاملة بكل الأقسام، دوس الزر تحت 👇',
+    ].filter(Boolean).join('\n'), 'analysis', { actions: [{ type: 'navigate', view: 'dashboard', label: 'فتح تحليل المتجر ←' }] });
+  }
+
   if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
     return reply([
       `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة»، مستشارتك الذكية — خبيرة إدارة سوبر ماركت أخدم متجرك باحترافية وإبداع، وأقدر أساعدك في:`,
@@ -522,7 +535,7 @@ export function answerLocal(db, question, opts = {}) {
       '• 🧭 التنقل والإجراءات: «افتح شاشة المخزون» «ضيف صنف اسمه كذا سعره 25» «زود مخزون كذا بـ 10»',
       '• 🧠 تحليل شامل: «حلل وضع المتجر»',
       '📷 وصوّر فاتورة مورد أو صنف بزر الكاميرا في المحادثة وهستخرج بياناته (مع نموذج سحابي مفعّل).',
-      'اكتب أو املِ صوتاً 🎤 — ولو النموذج السحابي مفعّل هجاوبك بأسلوب أذكى على الأسئلة العامة كمان.',
+      'اكتب أو املِ صوتاً 🎤 — وقولي «حللي وضع المحل» وهعملك تحليل كامل للمبيعات والمخزون والآجل والسيولة مع خطة تطوير عملية. ولو النموذج السحابي مفعّل هجاوبك بأسلوب أذكى على الأسئلة العامة كمان.',
     ].join('\n'), 'help');
   }
 
