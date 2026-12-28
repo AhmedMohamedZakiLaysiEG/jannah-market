@@ -109,7 +109,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
             <option value="all">كل طرق الدفع</option>{['نقدي', 'بطاقة', 'محفظة إلكترونية', 'آجل'].map((m) => <option key={m}>{m}</option>)}
           </select>
           <input className="input" style={{ width: 170 }} type="date" value={dateF} onChange={(e) => setDateF(e.target.value)} aria-label="تاريخ" />
-          <button className="btn ghost" onClick={exportSales}>📤 تصدير CSV</button>
+          <button type="button" className="btn ghost" onClick={exportSales}>📤 تصدير CSV</button>
         </div>
         <div className="tbl-wrap">
           <table>
@@ -125,10 +125,10 @@ export default function Sales({ db, mutate, notify, printDoc }) {
                   <td><span className={`badge ${s.status === 'مكتملة' ? 'ok' : s.status?.includes('كلياً') ? 'red' : 'warn'}`}>{s.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button className="btn ghost sm" onClick={() => setDetail(s)}>👁️</button>
-                      <button className="btn ghost sm" title="طباعة إيصال" onClick={() => printDoc('receipt', s)}>🖨️</button>
-                      <button className="btn ghost sm" title="فاتورة A4" onClick={() => printDoc('invoice', s)}>📄</button>
-                      {s.type === 'sale' && s.status !== 'مرتجعة كلياً' && <button className="btn danger sm" onClick={() => openReturn(s)}>↩️ مرتجع</button>}
+                      <button type="button" className="btn ghost sm" onClick={() => setDetail(s)}>👁️</button>
+                      <button type="button" className="btn ghost sm" title="طباعة إيصال" onClick={() => printDoc('receipt', s)}>🖨️</button>
+                      <button type="button" className="btn ghost sm" title="فاتورة A4" onClick={() => printDoc('invoice', s)}>📄</button>
+                      {s.type === 'sale' && s.status !== 'مرتجعة كلياً' && <button type="button" className="btn danger sm" onClick={() => openReturn(s)}>↩️ مرتجع</button>}
                     </div>
                   </td>
                 </tr>
@@ -158,9 +158,9 @@ export default function Sales({ db, mutate, notify, printDoc }) {
                 <div className="grand"><span>الإجمالي</span><span>{money(detail.total)}</span></div>
               </div>
               <div className="row" style={{ marginTop: 12 }}>
-                {detail.type === 'sale' && detail.status !== 'مرتجعة كلياً' && <button className="btn danger" onClick={() => openReturn(detail)}>↩️ إنشاء مرتجع بيع</button>}
-                <button className="btn ghost" onClick={() => printDoc('receipt', detail)}>🖨️ إيصال حراري</button>
-                <button className="btn gold" onClick={() => printDoc('invoice', detail)}>📄 فاتورة ضريبية</button>
+                {detail.type === 'sale' && detail.status !== 'مرتجعة كلياً' && <button type="button" className="btn danger" onClick={() => openReturn(detail)}>↩️ إنشاء مرتجع بيع</button>}
+                <button type="button" className="btn ghost" onClick={() => printDoc('receipt', detail)}>🖨️ إيصال حراري</button>
+                <button type="button" className="btn gold" onClick={() => printDoc('invoice', detail)}>📄 فاتورة ضريبية</button>
               </div>
             </div>
             <div>
@@ -190,8 +190,8 @@ export default function Sales({ db, mutate, notify, printDoc }) {
           </table>
           <div className="alertbox warn">💡 سيُحتسب الاسترداد بعد خصم نسبة خصم الفاتورة الأصلية إن وُجدت، وستُضاف البضاعة للمخزون فوراً.</div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn ghost" onClick={() => setReturnFor(null)}>إلغاء</button>
-            <button className="btn danger" onClick={doReturn}>✅ تأكيد المرتجع</button>
+            <button type="button" className="btn ghost" onClick={() => setReturnFor(null)}>إلغاء</button>
+            <button type="button" className="btn danger" onClick={doReturn}>✅ تأكيد المرتجع</button>
           </div>
         </Modal>
       )}

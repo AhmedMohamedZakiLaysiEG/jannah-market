@@ -102,8 +102,8 @@ export default function People({ db, mutate, notify }) {
   return (
     <div>
       <div className="tabs">
-        <button className={tab === 'customers' ? 'on' : ''} onClick={() => setTab('customers')}>👥 العملاء ({db.customers.length})</button>
-        <button className={tab === 'suppliers' ? 'on' : ''} onClick={() => setTab('suppliers')}>🚚 الموردون ({db.suppliers.length})</button>
+        <button type="button" className={tab === 'customers' ? 'on' : ''} onClick={() => setTab('customers')}>👥 العملاء ({db.customers.length})</button>
+        <button type="button" className={tab === 'suppliers' ? 'on' : ''} onClick={() => setTab('suppliers')}>🚚 الموردون ({db.suppliers.length})</button>
       </div>
       <div className="search" style={{ marginBottom: 14, maxWidth: 420 }}><span className="sic">🔍</span><input placeholder="بحث بالاسم أو الموبايل..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
 
@@ -111,7 +111,7 @@ export default function People({ db, mutate, notify }) {
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>العملاء — آجل ونقاط ولاء وكشف حساب</h3>
-            <button className="btn sm" onClick={() => setCustForm({ name: '', phone: '', address: '', creditLimit: 0, balance: 0, points: 0, active: true, notes: '' })}>➕ عميل جديد</button>
+            <button type="button" className="btn sm" onClick={() => setCustForm({ name: '', phone: '', address: '', creditLimit: 0, balance: 0, points: 0, active: true, notes: '' })}>➕ عميل جديد</button>
           </div>
           <div className="tbl-wrap"><table>
             <thead><tr><th>العميل</th><th>الموبايل</th><th>الرصيد الآجل (عليه)</th><th>حد الائتمان</th><th>النقاط ⭐</th><th>إجمالي مشترياته</th><th>آخر شراء</th><th>إجراءات</th></tr></thead>
@@ -127,9 +127,9 @@ export default function People({ db, mutate, notify }) {
                   <td>{c.lastPurchase ? fmtDate(c.lastPurchase) : '—'}</td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
-                      <button className="btn ghost sm" onClick={() => setStatement({ kind: 'customer', party: c })}>📑 كشف حساب</button>
-                      {c.balance > 0 && <button className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
-                      <button className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setStatement({ kind: 'customer', party: c })}>📑 كشف حساب</button>
+                      {c.balance > 0 && <button type="button" className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
+                      <button type="button" className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { if (c.balance > 0) return notify('لا يمكن حذف عميل عليه رصيد آجل — سجّل دفعة السداد أولاً', 'err'); mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
                     </div>
                   </td>
@@ -143,7 +143,7 @@ export default function People({ db, mutate, notify }) {
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>الموردون — مستحقات وكشف حساب</h3>
-            <button className="btn sm" onClick={() => setSupForm({ name: '', company: '', phone: '', email: '', address: '', balance: 0, active: true })}>➕ مورد جديد</button>
+            <button type="button" className="btn sm" onClick={() => setSupForm({ name: '', company: '', phone: '', email: '', address: '', balance: 0, active: true })}>➕ مورد جديد</button>
           </div>
           <div className="tbl-wrap"><table>
             <thead><tr><th>المورد</th><th>الاتصال</th><th>إجمالي مشترياتنا منه</th><th>المستحق له (علينا)</th><th>إجراءات</th></tr></thead>
@@ -158,9 +158,9 @@ export default function People({ db, mutate, notify }) {
                     <td>{sp.balance > 0 ? <span className="badge warn">{money(sp.balance)}</span> : <span className="badge ok">خالص ✓</span>}</td>
                     <td>
                       <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
-                        <button className="btn ghost sm" onClick={() => setStatement({ kind: 'supplier', party: sp })}>📑 كشف حساب</button>
-                        {sp.balance > 0 && <button className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
-                        <button className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
+                        <button type="button" className="btn ghost sm" onClick={() => setStatement({ kind: 'supplier', party: sp })}>📑 كشف حساب</button>
+                        {sp.balance > 0 && <button type="button" className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
+                        <button type="button" className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
                         <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { if (sp.balance > 0 || db.purchases.some((p) => p.supplierId === sp.id && p.status === 'مستلم' && p.paid < p.total)) return notify('لا يمكن حذف مورد له مستحقات — سدّد أرصدته أولاً', 'err'); mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
                       </div>
                     </td>
@@ -196,7 +196,7 @@ export default function People({ db, mutate, notify }) {
             <Field label="الحالة"><select className="select" value={custForm.active === false ? '0' : '1'} onChange={(e) => setCustForm({ ...custForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
             <Field label="ملاحظات"><input className="input" value={custForm.notes || ''} onChange={(e) => setCustForm({ ...custForm, notes: e.target.value })} /></Field>
           </div>
-          <button className="btn block" onClick={saveCustomer}>💾 حفظ العميل</button>
+          <button type="button" className="btn block" onClick={saveCustomer}>💾 حفظ العميل</button>
         </Modal>
       )}
 
@@ -222,7 +222,7 @@ export default function People({ db, mutate, notify }) {
             <Field label="المستحق له حالياً (علينا)"><input className="input" type="number" value={supForm.balance} onChange={(e) => setSupForm({ ...supForm, balance: e.target.value })} /></Field>
             <Field label="الحالة"><select className="select" value={supForm.active === false ? '0' : '1'} onChange={(e) => setSupForm({ ...supForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
           </div>
-          <button className="btn block" onClick={saveSupplier}>💾 حفظ المورد</button>
+          <button type="button" className="btn block" onClick={saveSupplier}>💾 حفظ المورد</button>
         </Modal>
       )}
 
@@ -232,7 +232,7 @@ export default function People({ db, mutate, notify }) {
       {payFor && (
         <Modal title={payFor.kind === 'customer' ? `💰 دفعة من ${payFor.party.name}` : `💸 سداد ${payFor.party.name}`} sub={payFor.kind === 'customer' ? `الرصيد المستحق عليه: ${money(payFor.party.balance)} — ستُضاف للخزنة` : `المستحق له: ${money(payFor.party.balance)} — ستُخصم من الخزنة`} onClose={() => setPayFor(null)}>
           <Field label="المبلغ (ج.م)"><input className="input" type="number" value={payAmt} onChange={(e) => setPayAmt(e.target.value)} autoFocus /></Field>
-          <button className="btn block" onClick={payParty}>✅ تأكيد العملية</button>
+          <button type="button" className="btn block" onClick={payParty}>✅ تأكيد العملية</button>
         </Modal>
       )}
 
@@ -257,7 +257,7 @@ export default function People({ db, mutate, notify }) {
             </table>
           </div>
           <div className="alertbox ok" style={{ marginTop: 12 }}>الرصيد الحالي: <b>{money(statement.party.balance || 0)}</b> {statement.kind === 'customer' ? 'مستحق على العميل' : 'مستحق للمورد'}</div>
-          <button className="btn ghost block" onClick={() => setStatement(null)}>إغلاق</button>
+          <button type="button" className="btn ghost block" onClick={() => setStatement(null)}>إغلاق</button>
         </Modal>
       )}
     </div>

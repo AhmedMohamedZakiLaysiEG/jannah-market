@@ -70,7 +70,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
       <div className="card">
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>👔 الموظفون والصلاحيات</h3>
-          <button className="btn sm" onClick={() => setForm({ name: '', role: 'كاشير', phone: '', salary: '', shift: 'صباحي', pin: '', hireDate: todayStr(), active: true })}>➕ موظف جديد</button>
+          <button type="button" className="btn sm" onClick={() => setForm({ name: '', role: 'كاشير', phone: '', salary: '', shift: 'صباحي', pin: '', hireDate: todayStr(), active: true })}>➕ موظف جديد</button>
         </div>
         <div className="tbl-wrap"><table>
           <thead><tr><th>الموظف</th><th>الدور</th><th>الوردية</th><th>الموبايل</th><th>الراتب الشهري</th><th>تاريخ التعيين</th><th>الحالة</th><th>إجراءات</th></tr></thead>
@@ -82,8 +82,8 @@ export default function Employees({ db, mutate, notify, printDoc }) {
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                    <button className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
-                    <button className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.employees.find((y) => y.id === e.id); if (x) x.active = x.active === false ? true : false; }); notify(e.active === false ? 'تم تفعيل الموظف' : 'تم إيقاف الموظف'); }}>{e.active === false ? 'تفعيل' : 'إيقاف'}</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
+                    <button type="button" className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.employees.find((y) => y.id === e.id); if (x) x.active = x.active === false ? true : false; }); notify(e.active === false ? 'تم تفعيل الموظف' : 'تم إيقاف الموظف'); }}>{e.active === false ? 'تفعيل' : 'إيقاف'}</button>
                     <ConfirmButton label="🗑" className="btn danger sm" title={`حذف الموظف «${e.name}»؟`} onConfirm={() => { mutate((d) => { d.employees = d.employees.filter((x) => x.id !== e.id); }); notify('تم حذف الموظف'); }} />
                   </div>
                 </td>
@@ -121,7 +121,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <div className="grand"><span>صافي الوردية</span><span>{money(shiftReport.total)}</span></div>
             <div><span>النقدي المتوقع في الدرج</span><b style={{ color: 'var(--green)' }}>{money(shiftReport.byPay['نقدي'] || 0)}</b></div>
           </div>
-          <button className="btn gold block" style={{ marginTop: 12 }} onClick={printShift}>🖨️ طباعة تقرير الوردية Z</button>
+          <button type="button" className="btn gold block" style={{ marginTop: 12 }} onClick={printShift}>🖨️ طباعة تقرير الوردية Z</button>
         </div>
       </div>
 
@@ -146,7 +146,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <Field label="رمز PIN الموظف (اختياري)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
             <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">نشط</option><option value="0">غير نشط</option></select></Field>
           </div>
-          <button className="btn block" onClick={save}>💾 حفظ الموظف</button>
+          <button type="button" className="btn block" onClick={save}>💾 حفظ الموظف</button>
         </Modal>
       )}
     </div>

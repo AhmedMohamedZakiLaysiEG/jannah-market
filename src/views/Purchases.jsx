@@ -125,8 +125,8 @@ export default function Purchases({ db, mutate, notify }) {
 
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
-          <button className="btn" onClick={() => setShowForm({ supplierId: db.suppliers[0]?.id || '', lines: [emptyLine()], notes: '', paid: '', receiveNow: true })}>➕ أمر شراء جديد</button>
-          <button className="btn gold" disabled={!lowProducts.length} onClick={openSuggested}>🤖 اقتراح شراء تلقائي ({lowProducts.length})</button>
+          <button type="button" className="btn" onClick={() => setShowForm({ supplierId: db.suppliers[0]?.id || '', lines: [emptyLine()], notes: '', paid: '', receiveNow: true })}>➕ أمر شراء جديد</button>
+          <button type="button" className="btn gold" disabled={!lowProducts.length} onClick={openSuggested}>🤖 اقتراح شراء تلقائي ({lowProducts.length})</button>
         </div>
         <div className="tbl-wrap">
           <table>
@@ -140,9 +140,9 @@ export default function Purchases({ db, mutate, notify }) {
                   <td><span className={`badge ${po.status === 'مستلم' ? 'ok' : 'gold'}`}>{po.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button className="btn ghost sm" onClick={() => { setDetailId(po); setRetQty({}); }}>👁️ تفاصيل</button>
-                      {po.status === 'قيد الانتظار' && <button className="btn sm" onClick={() => receivePO(po)}>📥 استلام</button>}
-                      {po.status === 'مستلم' && po.total > po.paid && <button className="btn gold sm" onClick={() => { setPayFor(po); setPayAmt(String(po.total - po.paid)); }}>💸 سداد</button>}
+                      <button type="button" className="btn ghost sm" onClick={() => { setDetailId(po); setRetQty({}); }}>👁️ تفاصيل</button>
+                      {po.status === 'قيد الانتظار' && <button type="button" className="btn sm" onClick={() => receivePO(po)}>📥 استلام</button>}
+                      {po.status === 'مستلم' && po.total > po.paid && <button type="button" className="btn gold sm" onClick={() => { setPayFor(po); setPayAmt(String(po.total - po.paid)); }}>💸 سداد</button>}
                     </div>
                   </td>
                 </tr>
@@ -179,17 +179,17 @@ export default function Purchases({ db, mutate, notify }) {
                   <td><input className="input" type="number" step="0.01" value={l.cost} onChange={(e) => setShowForm({ ...showForm, lines: showForm.lines.map((x, j) => j === i ? { ...x, cost: e.target.value } : x) })} /></td>
                   <td><input className="input" type="date" value={l.expiry} onChange={(e) => setShowForm({ ...showForm, lines: showForm.lines.map((x, j) => j === i ? { ...x, expiry: e.target.value } : x) })} /></td>
                   <td><b>{money((parseFloat(l.qty) || 0) * (parseFloat(l.cost) || 0))}</b></td>
-                  <td><button className="btn danger sm" onClick={() => setShowForm({ ...showForm, lines: showForm.lines.filter((_, j) => j !== i) })}>🗑</button></td>
+                  <td><button type="button" className="btn danger sm" onClick={() => setShowForm({ ...showForm, lines: showForm.lines.filter((_, j) => j !== i) })}>🗑</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <button className="btn ghost sm" style={{ margin: '10px 0' }} onClick={() => setShowForm({ ...showForm, lines: [...showForm.lines, emptyLine()] })}>➕ إضافة بند</button>
+          <button type="button" className="btn ghost sm" style={{ margin: '10px 0' }} onClick={() => setShowForm({ ...showForm, lines: [...showForm.lines, emptyLine()] })}>➕ إضافة بند</button>
           <div className="spread" style={{ fontWeight: 900, fontSize: 17 }}>
             <span>إجمالي الأمر: {money(formTotal)}</span>
             <span className="row">
-              <button className="btn ghost" onClick={() => setShowForm(null)}>إلغاء</button>
-              <button className="btn" onClick={savePO}>💾 حفظ {showForm.receiveNow ? 'واستلام البضاعة' : 'أمر الشراء'}</button>
+              <button type="button" className="btn ghost" onClick={() => setShowForm(null)}>إلغاء</button>
+              <button type="button" className="btn" onClick={savePO}>💾 حفظ {showForm.receiveNow ? 'واستلام البضاعة' : 'أمر الشراء'}</button>
             </span>
           </div>
         </Modal>
@@ -209,7 +209,7 @@ export default function Purchases({ db, mutate, notify }) {
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                           <input className="input" style={{ width: 80 }} type="number" step="0.25" placeholder={String(it.qty - (it.returnedQty || 0))} value={retQty[i] || ''} onChange={(e) => setRetQty({ ...retQty, [i]: e.target.value })} />
-                          <button className="btn danger sm" onClick={() => returnItem(detail, i)}>إرجاع</button>
+                          <button type="button" className="btn danger sm" onClick={() => returnItem(detail, i)}>إرجاع</button>
                         </div>
                       </td>
                     )}
@@ -221,8 +221,8 @@ export default function Purchases({ db, mutate, notify }) {
           <div className="spread" style={{ marginTop: 12, fontWeight: 800 }}>
             <span>الإجمالي: {money(detail.total)} · المسدد: {money(detail.paid)} · المتبقي: {money(detail.total - detail.paid)}</span>
             <span className="row">
-              {detail.status === 'قيد الانتظار' && <button className="btn" onClick={() => receivePO(detail)}>📥 تأكيد الاستلام</button>}
-              <button className="btn ghost" onClick={() => setDetailId(null)}>إغلاق</button>
+              {detail.status === 'قيد الانتظار' && <button type="button" className="btn" onClick={() => receivePO(detail)}>📥 تأكيد الاستلام</button>}
+              <button type="button" className="btn ghost" onClick={() => setDetailId(null)}>إغلاق</button>
             </span>
           </div>
         </Modal>
@@ -231,7 +231,7 @@ export default function Purchases({ db, mutate, notify }) {
       {payFor && (
         <Modal title={`سداد ${payFor.poNo}`} sub={`المورد: ${supName(payFor.supplierId)} · المتبقي: ${money(payFor.total - payFor.paid)}`} onClose={() => setPayFor(null)}>
           <Field label="المبلغ المدفوع من الخزنة (ج.م)"><input className="input" type="number" value={payAmt} onChange={(e) => setPayAmt(e.target.value)} autoFocus /></Field>
-          <button className="btn block" onClick={payPO}>💸 تأكيد السداد</button>
+          <button type="button" className="btn block" onClick={payPO}>💸 تأكيد السداد</button>
         </Modal>
       )}
     </div>

@@ -68,9 +68,9 @@ export default function Finance({ db, mutate, notify }) {
       </div>
 
       <div className="tabs">
-        <button className={tab === 'expenses' ? 'on' : ''} onClick={() => setTab('expenses')}>💸 المصروفات والإيرادات</button>
-        <button className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركة الخزنة</button>
-        <button className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>📊 المصروفات حسب النوع</button>
+        <button type="button" className={tab === 'expenses' ? 'on' : ''} onClick={() => setTab('expenses')}>💸 المصروفات والإيرادات</button>
+        <button type="button" className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركة الخزنة</button>
+        <button type="button" className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>📊 المصروفات حسب النوع</button>
       </div>
 
       {tab === 'expenses' && (
@@ -78,8 +78,8 @@ export default function Finance({ db, mutate, notify }) {
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>المصروفات والإيرادات التشغيلية</h3>
             <span className="row">
-              <button className="btn sm" onClick={() => setForm({ title: '', category: CATS[0], amount: '', kind: 'مصروف', method: 'من الخزنة', date: todayStr(), notes: '' })}>➕ بند جديد</button>
-              <button className="btn gold sm" onClick={() => setForm({ title: '', category: 'أخرى', amount: '', kind: 'إيراد', method: 'من الخزنة', date: todayStr(), notes: '' })}>➕ إيراد</button>
+              <button type="button" className="btn sm" onClick={() => setForm({ title: '', category: CATS[0], amount: '', kind: 'مصروف', method: 'من الخزنة', date: todayStr(), notes: '' })}>➕ بند جديد</button>
+              <button type="button" className="btn gold sm" onClick={() => setForm({ title: '', category: 'أخرى', amount: '', kind: 'إيراد', method: 'من الخزنة', date: todayStr(), notes: '' })}>➕ إيراد</button>
             </span>
           </div>
           <div className="tbl-wrap"><table>
@@ -95,7 +95,7 @@ export default function Finance({ db, mutate, notify }) {
                   <td>{e.method}</td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title="حذف هذا البند؟" onConfirm={() => { mutate((d) => { d.expenses = d.expenses.filter((x) => x.id !== e.id); }); notify('تم الحذف وتحديث الخزنة'); }} />
                     </div>
                   </td>
@@ -165,7 +165,7 @@ export default function Finance({ db, mutate, notify }) {
             <Field label="ملاحظات"><input className="input" value={form.notes || ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
           </div>
           <div className="alertbox ok">اختر «من الخزنة» ليؤثر البند مباشرة في رصيد الخزنة المعروض.</div>
-          <button className="btn block" onClick={save}>💾 حفظ البند</button>
+          <button type="button" className="btn block" onClick={save}>💾 حفظ البند</button>
         </Modal>
       )}
     </div>

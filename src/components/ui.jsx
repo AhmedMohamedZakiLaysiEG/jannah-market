@@ -17,7 +17,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
             <h3>{title}</h3>
             {sub && <div className="msub">{sub}</div>}
           </div>
-          <button className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕ إغلاق</button>
+          <button type="button" className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕ إغلاق</button>
         </div>
         {children}
       </div>
@@ -29,13 +29,13 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={className} onClick={() => setOpen(true)}>{label}</button>
+      <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
       {open && (
         <Modal title={title} sub={text} onClose={() => setOpen(false)}>
           <div className="alertbox warn">⚠️ سيتم تنفيذ الإجراء فوراً ولا يمكن التراجع عنه.</div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn ghost" onClick={() => setOpen(false)}>إلغاء</button>
-            <button className="btn danger" onClick={() => { setOpen(false); onConfirm(); }}>نعم، تأكيد</button>
+            <button type="button" className="btn ghost" onClick={() => setOpen(false)}>إلغاء</button>
+            <button type="button" className="btn danger" onClick={() => { setOpen(false); onConfirm(); }}>نعم، تأكيد</button>
           </div>
         </Modal>
       )}
@@ -285,7 +285,7 @@ export function CameraScanModal({ title = '📷 مسح باركود / QR بال�
       {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
       {qrOnly && !err && <div className="alertbox warn" style={{ marginTop: 10 }}>ℹ️ هذا المتصفح/التطبيق لا يدعم مسح الباركود الخطي بالكاميرا — المسح هنا لـQR فقط. للباركود الخطي استخدم قارئ USB/بلوتوث أو اكتب الكود يدوياً.</div>}
       {detected && <div className="alertbox ok" style={{ marginTop: 10, wordBreak: 'break-all' }}>{detected}</div>}
-      <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
+      <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
     </Modal>
   );
 }
@@ -301,9 +301,9 @@ export function SmartEntry({ placeholder, hint, onApply, onScan, onImage, scanLa
       <textarea className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) apply(); }} style={{ width: '100%', resize: 'vertical' }} />
       <div className="row" style={{ marginTop: 8 }}>
-        <button className="btn sm" onClick={apply}>{applyLabel}</button>
-        {onScan && <button className="btn gold sm" onClick={onScan}>{scanLabel}</button>}
-        {onImage && <button className="btn ghost sm" onClick={onImage}>🖼️ من صورة (تعرف بالشكل)</button>}
+        <button type="button" className="btn sm" onClick={apply}>{applyLabel}</button>
+        {onScan && <button type="button" className="btn gold sm" onClick={onScan}>{scanLabel}</button>}
+        {onImage && <button type="button" className="btn ghost sm" onClick={onImage}>🖼️ من صورة (تعرف بالشكل)</button>}
       </div>
     </div>
   );
@@ -452,8 +452,8 @@ export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, 
         </div>
       )}
       <div className="row" style={{ marginTop: 10 }}>
-        <button className="btn gold" disabled={busy || Boolean(err)} onClick={manualCapture}>📸 التقط وتعرف الآن</button>
-        <button className="btn ghost" onClick={onClose}>إيقاف المسح الحي</button>
+        <button type="button" className="btn gold" disabled={busy || Boolean(err)} onClick={manualCapture}>📸 التقط وتعرف الآن</button>
+        <button type="button" className="btn ghost" onClick={onClose}>إيقاف المسح الحي</button>
       </div>
       <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, marginBottom: 0 }}>يُرسل إطار كل بضع ثوانٍ للنموذج البصري المجاني للتعرف على الشكل — الإضاءة الجيدة وقرب المنتج من الكاميرا يسرّعان التعرف.</p>
     </Modal>

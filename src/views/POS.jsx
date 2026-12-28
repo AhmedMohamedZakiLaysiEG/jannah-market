@@ -263,11 +263,11 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                   }}
                   placeholder="ابحث بالاسم أو امسح الباركود..." />
               </div>
-              <button className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
-              <button className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
+              <button type="button" className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
+              <button type="button" className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
             </div>
             <div className="chips" style={{ marginBottom: 10 }}>
-              <button className={catId === 'all' ? 'on' : ''} onClick={() => setCatId('all')}>الكل</button>
+              <button type="button" className={catId === 'all' ? 'on' : ''} onClick={() => setCatId('all')}>الكل</button>
               {db.categories.map((c) => <button key={c.id} className={catId === c.id ? 'on' : ''} onClick={() => setCatId(c.id)}>{c.icon} {c.name}</button>)}
             </div>
             <div className="pos-products">
@@ -304,7 +304,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               {!activeCashiers.length && (
                 <div className="alertbox warn" style={{ marginTop: 8, marginBottom: 0, padding: '8px 10px', fontSize: 12.5 }}>
                   لا يوجد موظف كاشير نشط —{' '}
-                  <button className="btn ghost sm" onClick={() => go('employees')}>أضف موظفاً من هنا</button>
+                  <button type="button" className="btn ghost sm" onClick={() => go('employees')}>أضف موظفاً من هنا</button>
                 </div>
               )}
             </div>
@@ -315,7 +315,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                   <option value="">زبون عابر</option>
                   {db.customers.filter((c) => c.active !== false).map((c) => <option key={c.id} value={c.id}>{c.name}{c.balance > 0 ? ` (عليه ${num(c.balance, 0)})` : ''}</option>)}
                 </select>
-                <button className="btn ghost sm" onClick={() => setShowCust(true)} title="عميل جديد">➕</button>
+                <button type="button" className="btn ghost sm" onClick={() => setShowCust(true)} title="عميل جديد">➕</button>
               </div>
             </div>
           </div>
@@ -337,11 +337,11 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                   <div style={{ textAlign: 'left' }}>
                     <b>{money(c.qty * c.price)}</b>
                     <div className="qtyctl" style={{ marginTop: 3 }}>
-                      <button onClick={() => setCartQty(c.productId, c.qty + step)}>+</button>
+                      <button type="button" onClick={() => setCartQty(c.productId, c.qty + step)}>+</button>
                       <input type="number" step={isWeightUnit(c.unit) ? '0.25' : '1'} min="0" value={c.qty}
                         onChange={(e) => setCartQty(c.productId, e.target.value)} />
-                      <button onClick={() => setCartQty(c.productId, c.qty - step)}>−</button>
-                      <button onClick={() => applyCart(cartRef.current.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
+                      <button type="button" onClick={() => setCartQty(c.productId, c.qty - step)}>−</button>
+                      <button type="button" onClick={() => applyCart(cartRef.current.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
                     </div>
                   </div>
                 </div>
@@ -351,8 +351,8 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
 
           <div className="row" style={{ marginTop: 8 }}>
             <input className="input" style={{ flex: 1, textTransform: 'uppercase' }} placeholder="كود الخصم" value={couponInput} onChange={(e) => setCouponInput(e.target.value)} />
-            <button className="btn ghost sm" onClick={applyCoupon}>تطبيق</button>
-            {coupon && <span className="badge ok">{coupon.code} ✓ <button style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={() => setCoupon(null)}>✕</button></span>}
+            <button type="button" className="btn ghost sm" onClick={applyCoupon}>تطبيق</button>
+            {coupon && <span className="badge ok">{coupon.code} ✓ <button type="button" style={{ border: 0, background: 'none', cursor: 'pointer' }} onClick={() => setCoupon(null)}>✕</button></span>}
           </div>
           <div className="row" style={{ marginTop: 6 }}>
             <select className="select" style={{ width: 105 }} value={discType} onChange={(e) => setDiscType(e.target.value)}>
@@ -390,16 +390,16 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               <div className="row" style={{ marginTop: 8 }}>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>إكمال سريع:</span>
                 {[50, 100, 200, 500].filter((v) => v >= total).map((v) => <button key={v} className="btn ghost sm" onClick={() => setTendered(String(v))}>{v}</button>)}
-                <button className="btn ghost sm" onClick={() => setTendered(String(Math.ceil(total)))}>⌈المستحق⌉</button>
+                <button type="button" className="btn ghost sm" onClick={() => setTendered(String(Math.ceil(total)))}>⌈المستحق⌉</button>
               </div>
             </>
           )}
 
-          <button className="btn block" disabled={!cart.length} style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — {money(total)}</button>
+          <button type="button" className="btn block" disabled={!cart.length} style={{ fontSize: 18, padding: 14, marginTop: 14 }} onClick={checkout}>✅ إتمام البيع — {money(total)}</button>
           <div className="row" style={{ marginTop: 8 }}>
-            <button className="btn ghost sm" style={{ flex: 1 }} onClick={holdBill}>📌 تعليق الفاتورة</button>
-            <button className="btn ghost sm" style={{ flex: 1 }} onClick={() => setShowHeld(true)}>📂 المعلّقة ({held.length})</button>
-            <button className="btn ghost sm" style={{ flex: 1 }} onClick={clearCart}>🧹 تفريغ</button>
+            <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={holdBill}>📌 تعليق الفاتورة</button>
+            <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={() => setShowHeld(true)}>📂 المعلّقة ({held.length})</button>
+            <button type="button" className="btn ghost sm" style={{ flex: 1 }} onClick={clearCart}>🧹 تفريغ</button>
           </div>
         </div>
       </div>
@@ -408,9 +408,9 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
         <Modal title={`تمت الفاتورة ${lastSale.invoiceNo} ✅`} sub={`${lastSale.payment} · ${money(lastSale.total)}${lastSale.change > 0 ? ` · الباقي للعميل ${money(lastSale.change)}` : ''}`} onClose={() => setLastSale(null)}>
           <Receipt db={db} sale={lastSale} />
           <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
-            <button className="btn" onClick={() => printDoc('receipt', lastSale)}>🖨️ طباعة الإيصال</button>
-            <button className="btn gold" onClick={() => printDoc('invoice', lastSale)}>📄 فاتورة ضريبية A4</button>
-            <button className="btn ghost" onClick={() => setLastSale(null)}>فاتورة جديدة</button>
+            <button type="button" className="btn" onClick={() => printDoc('receipt', lastSale)}>🖨️ طباعة الإيصال</button>
+            <button type="button" className="btn gold" onClick={() => printDoc('invoice', lastSale)}>📄 فاتورة ضريبية A4</button>
+            <button type="button" className="btn ghost" onClick={() => setLastSale(null)}>فاتورة جديدة</button>
           </div>
         </Modal>
       )}
@@ -422,8 +422,8 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
             <div key={h.id} className="spread" style={{ padding: '10px 0', borderBottom: '1px dashed var(--line)' }}>
               <span><b>{h.label}</b><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{h.cart.length} صنف</span></span>
               <span className="row">
-                <button className="btn sm" onClick={() => resumeHeld(h)}>استرجاع</button>
-                <button className="btn danger sm" onClick={() => mutate((d) => { d.heldBills = (d.heldBills || []).filter((x) => x.id !== h.id); })}>حذف</button>
+                <button type="button" className="btn sm" onClick={() => resumeHeld(h)}>استرجاع</button>
+                <button type="button" className="btn danger sm" onClick={() => mutate((d) => { d.heldBills = (d.heldBills || []).filter((x) => x.id !== h.id); })}>حذف</button>
               </span>
             </div>
           ))}
@@ -445,7 +445,7 @@ function QuickCustomer({ onClose, mutate, notify, onDone }) {
         <div className="field"><label className="fl">الاسم *</label><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div className="field"><label className="fl">الموبايل</label><input className="input" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
       </div>
-      <button className="btn block" onClick={() => {
+      <button type="button" className="btn block" onClick={() => {
         if (!f.name.trim()) return notify('اكتب اسم العميل', 'err');
         const id = uid('cus');
         mutate((d) => d.customers.push({ id, name: f.name.trim(), phone: f.phone.trim(), address: '', balance: 0, points: 0, lifetime: 0, creditLimit: 0, active: true, lastPurchase: '', notes: '' }));
@@ -472,7 +472,7 @@ function QuickProduct({ onClose, db, mutate, notify, onDone }) {
           <select className="select" value={f.categoryId} onChange={(e) => setF({ ...f, categoryId: e.target.value })}>{db.categories.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select>
         </div>
       </div>
-      <button className="btn block" onClick={() => {
+      <button type="button" className="btn block" onClick={() => {
         const price = parseFloat(f.price);
         const cost = parseFloat(f.cost) || 0;
         const stock = parseFloat(f.stock) || 0;
@@ -570,7 +570,7 @@ function CameraScan({ db, onClose, onFound, notify }) {
       {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
       {qrOnly && !err && <div className="alertbox warn" style={{ marginTop: 10 }}>ℹ️ هذا المتصفح/التطبيق لا يدعم مسح الباركود الخطي بالكاميرا — المسح هنا لـQR فقط. للباركود الخطي استخدم قارئ USB/بلوتوث أو البحث.</div>}
       {detected && <div className="alertbox warn" style={{ marginTop: 10, wordBreak: 'break-all' }}>{detected}</div>}
-      <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
+      <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
     </Modal>
   );
 }

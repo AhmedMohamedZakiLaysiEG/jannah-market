@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
+import { analyzeStore } from '../lib/analyses.js';
 
 function Section({ title, headers, rows, printDoc, rangeLabel }) {
   return (
@@ -8,8 +9,8 @@ function Section({ title, headers, rows, printDoc, rangeLabel }) {
       <div className="spread" style={{ marginBottom: 10 }}>
         <h3 style={{ margin: 0 }}>{title}</h3>
         <span className="row">
-          <button className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
-          <button className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${rangeLabel}`, headers, rows })}>🖨️ طباعة</button>
+          <button type="button" className="btn ghost sm" onClick={() => exportCSV(`${title}.csv`, headers, rows)}>📤 CSV</button>
+          <button type="button" className="btn ghost sm" onClick={() => printDoc('report', { title: `${title} — ${rangeLabel}`, headers, rows })}>🖨️ طباعة</button>
         </span>
       </div>
       <div className="tbl-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
@@ -26,6 +27,8 @@ function Section({ title, headers, rows, printDoc, rangeLabel }) {
 }
 
 export default function Reports({ db, printDoc }) {
+  const analysis = useMemo(() => analyzeStore(db), [db]);
+  const kpis = analysis.kpis || {};
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
   const [to, setTo] = useState(todayStr());
@@ -125,6 +128,30 @@ export default function Reports({ db, printDoc }) {
         <div className="spread">
           <div><b style={{ fontSize: 16 }}>📅 فترة التقرير:</b> <span className="badge gold">{range.label} ({fmtDate(range.f)} ← {fmtDate(range.t)})</span></div>
           {PeriodBtns}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="spread">
+          <h3 style={{ margin: 0 }}>🎯 مؤشرات الأداء العلمية — منهجية إدارة المتجر</h3>
+          <span className="badge gold">آخر ٣٠ يوم · تتجدد لحظياً</span>
+        </div>
+        <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8, margin: '8px 0 14px' }}>
+          إدارة علمية مش تخمين: المؤشرات دي بتقيس صحة كل قرار — التسعير، الشراء، المخزون، التحصيل. القيم المرجعية المكتوبة تحت كل مؤشر هي استرشادية لمتاجر البقالة والسوبر ماركت، و«جنة» بتربطها ببيانات محلك في تحليلها الدوري.
+        </p>
+        <div className="grid g3" style={{ marginBottom: 12 }}>
+          <Stat label="هامش الربح الإجمالي (٣٠ يوم)" value={kpis.marginPct30 != null ? `${num(kpis.marginPct30, 1)}٪` : '—'} hint="الربح ÷ صافي المبيعات بدون الضريبة · النموذجي للبقالة ١٥–٢٥٪" icon="📈" />
+          <Stat label="دوران المخزون / سنة" value={kpis.turnover != null ? `${num(kpis.turnover, 1)} مرة` : '—'} hint={`تكلفة المبيعات ÷ المخزون · المستهدف ٨–١٢ مرة${kpis.daysSupply ? ` · تغطية ${num(kpis.daysSupply, 0)} يوم` : ''}`} icon="🔄" cls="gold" />
+          <Stat label="عائد المخزون GMROI" value={kpis.gmroi != null ? num(kpis.gmroi, 2) : '—'} hint="إجمالي الربح السنوي ÷ قيمة المخزون · أكتر من ٢ يعني المخزون بيشتغل" icon="💹" cls="blue" />
+          <Stat label="نسبة البضاعة الراكدة" value={`${num(kpis.deadRatioPct || 0, 1)}٪`} hint="راكد فوق شهر ÷ إجمالي قيمة المخزون · المستهدف أقل من ١٠٪" icon="🐌" cls="red" />
+          <Stat label="أيام تحصيل الآجل" value={kpis.collectDays != null ? `${num(kpis.collectDays, 0)} يوم` : '—'} hint="مستحقات العملاء ÷ متوسط مبيعات اليوم · الأقل أفضل للسيولة" icon="⏳" />
+          <Stat label="نقطة التعادل الشهرية (تقريبي)" value={kpis.breakEvenMonth ? money(kpis.breakEvenMonth) : '—'} hint="مصروفات الشهر ÷ هامش الربح · المبيعات الصافية اللازمة شهرياً لتغطيتها" icon="⚖️" cls="gold" />
+        </div>
+        <div className="alertbox ok" style={{ marginBottom: 10 }}>
+          🏅 <b>تصنيف ABC</b> لآخر ٣٠ يوم بحسب الربح: فئة <b>A</b> (نجوم الربح — عينك ومخزون الأمان عليهم دايماً): {analysis.abc?.A?.length ? analysis.abc.A.join('، ') : 'لا يوجد بعد'} · فئة B: {num(analysis.abc?.B?.length || 0, 0)} صنف · فئة C: {num(analysis.abc?.Ccount || 0, 0)} صنف (راجِعهم: يا يتحركوا بعروض يا يتشالوا من الطلبات).
+        </div>
+        <div className="alertbox warn" style={{ marginBottom: 0 }}>
+          🔁 منهجية التطوير المستمر (PDCA): <b>خطّط</b> من المؤشرات دي ← <b>نفّذ</b> خطوة واحدة محددة ← <b>قيّم</b> أثرها بالأرقام أسبوعياً ← <b>حسّن</b> وكرّر. «جنة» بتطبق الدورة دي معاك في تحليلها الدوري.
         </div>
       </div>
 

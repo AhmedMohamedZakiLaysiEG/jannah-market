@@ -210,7 +210,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <Field label="رصيد افتتاحي للخزنة (ج.م)"><input className="input" type="number" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></Field>
             <Field label="رسالة أسفل الإيصال" span><input className="input" value={form.receiptMsg} onChange={(e) => setForm({ ...form, receiptMsg: e.target.value })} /></Field>
           </div>
-          <button className="btn block" onClick={saveSettings}>💾 حفظ الإعدادات</button>
+          <button type="button" className="btn block" onClick={saveSettings}>💾 حفظ الإعدادات</button>
           <div className="alertbox ok" style={{ marginTop: 12 }}>💰 رصيد الخزنة الحالي المحسوب: <b>{money(safeBalance(db))}</b></div>
         </div>
 
@@ -245,11 +245,11 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <>
                 <Field label="🔑 كود ربط هذا المتجر (سري — لا تشاركه مع أحد)"><input className="input sync-code" dir="ltr" readOnly value={sync.info.storeId} onFocus={(e) => e.target.select()} /></Field>
                 <div className="row">
-                  <button className="btn sm" onClick={copySyncCode}>📋 نسخ الكود</button>
+                  <button type="button" className="btn sm" onClick={copySyncCode}>📋 نسخ الكود</button>
                   {sync.info.enabled
-                    ? <button className="btn ghost sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅')}>🔄 مزامنة الآن</button>
-                    : <button className="btn sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onResume(), 'تم استئناف المزامنة ☁️')}>▶️ استئناف المزامنة</button>}
-                  {sync.info.enabled && <button className="btn ghost sm" onClick={() => { sync.onDisable(); notify('تم إيقاف المزامنة — الكود محفوظ ويمكن الاستئناف لاحقاً'); }}>⏸️ إيقاف المزامنة</button>}
+                    ? <button type="button" className="btn ghost sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅')}>🔄 مزامنة الآن</button>
+                    : <button type="button" className="btn sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onResume(), 'تم استئناف المزامنة ☁️')}>▶️ استئناف المزامنة</button>}
+                  {sync.info.enabled && <button type="button" className="btn ghost sm" onClick={() => { sync.onDisable(); notify('تم إيقاف المزامنة — الكود محفوظ ويمكن الاستئناف لاحقاً'); }}>⏸️ إيقاف المزامنة</button>}
                   <a className="btn ghost sm" href={`https://ganaamarket.web.app/#sync=${sync.info.storeId}`} target="_blank" rel="noreferrer">🌐 فتح الموقع بالكود جاهزاً</a>
                 </div>
                 <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, marginBottom: 0 }}>
@@ -291,23 +291,23 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">XAI_API_KEY</span> (Grok) و<span dir="ltr">DEEPSEEK_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">MISTRAL_API_KEY</span> و<span dir="ltr">NVIDIA_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة — أضف أياً منها وسيُفضّل الأقوى المتاح دائماً، مع رجوع فوري للمحلي عند أي عطل. كما يدعم التطبيق مزوّد Pollinations المجاني تماماً وبدون أي مفتاح أو بطاقة كخط أخير قبل الرجوع للمحلي — لا يُستخدم أي مزوّد مدفوع في التطبيق إطلاقاً.
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
-            <button className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
+            <button type="button" className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
             <div className="row">
-              <button className="btn" onClick={exportBackup}>📥 تنزيل نسخة احتياطية JSON</button>
-              <button className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
+              <button type="button" className="btn" onClick={exportBackup}>📥 تنزيل نسخة احتياطية JSON</button>
+              <button type="button" className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
               <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup} />
             </div>
             <div style={{ marginTop: 16, borderTop: '1px dashed var(--line)', paddingTop: 12 }}>
               <b>🛟 نقاط الاستعادة التلقائية (حماية من فقدان البيانات)</b>
               <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.8, margin: '6px 0 10px' }}>يُنشئ التطبيق نقطة استعادة تلقائياً عند بدء التشغيل وقبل أي استيراد أو مزامنة أو مسح — بحيث يمكنك الرجوع لأي نسخة سابقة في أي وقت دون فقدان أي بيانات.</p>
               <div className="row" style={{ marginBottom: 10 }}>
-                <button className="btn ghost sm" onClick={() => { createSnapshot(db, 'حفظ يدوي الآن'); refreshSnapshots(); notify('تم حفظ نقطة استعادة الآن 🛟'); }}>🛟 حفظ نقطة استعادة الآن</button>
-                <button className="btn ghost sm" onClick={refreshSnapshots}>🔄 تحديث القائمة</button>
+                <button type="button" className="btn ghost sm" onClick={() => { createSnapshot(db, 'حفظ يدوي الآن'); refreshSnapshots(); notify('تم حفظ نقطة استعادة الآن 🛟'); }}>🛟 حفظ نقطة استعادة الآن</button>
+                <button type="button" className="btn ghost sm" onClick={refreshSnapshots}>🔄 تحديث القائمة</button>
               </div>
               {snapshots.length === 0 ? <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>لا توجد نقاط بعد — ستُنشأ تلقائياً عند الاستخدام.</p> : snapshots.map((sn, i) => (
                 <div key={i} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)' }}>
@@ -323,8 +323,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                 يمكنك أيضاً تصديرها كملف احتياطي أو استيرادها على أي جهاز، أو استعادة آخر لقطة تلقائية فوراً.
               </p>
               <div className="row">
-                <button className="btn ghost sm" onClick={exportChats}>⬇️ تصدير محادثات جنة</button>
-                <button className="btn ghost sm" onClick={() => chatsImportRef.current?.click()}>📤 استيراد محادثات</button>
+                <button type="button" className="btn ghost sm" onClick={exportChats}>⬇️ تصدير محادثات جنة</button>
+                <button type="button" className="btn ghost sm" onClick={() => chatsImportRef.current?.click()}>📤 استيراد محادثات</button>
                 <input ref={chatsImportRef} type="file" accept=".json,application/json" hidden onChange={importChats} />
                 <ConfirmButton label="🛟 استعادة آخر لقطة محادثات" className="btn ghost sm" title="استعادة لقطة المحادثات؟" text="سيتم استبدال محادثات «جنة» الحالية بآخر لقطة حماية تلقائية (وستُحفظ نسخة من الحالية أولاً)." onConfirm={restoreLatestChatSnapshot} />
               </div>
@@ -362,10 +362,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               {driveConnected ? ' · الربط بجوجل درايف: مفعّل ✓ (صلاحية التوكن جلسة واحدة — أعد الربط عند انتهائها)' : ' · الربط بجوجل درايف: غير مربوط بعد'}
             </p>
             <div className="row">
-              <button className="btn sm" disabled={driveBusy} onClick={connectDrive}>🔗 ربط جوجل درايف</button>
-              <button className="btn gold sm" disabled={driveBusy} onClick={backupToDriveNow}>☁️ نسخ الآن إلى درايف</button>
-              <button className="btn ghost sm" disabled={driveBusy} onClick={() => { saveDriveSettings(); notify('تم حفظ إعدادات درايف ✅'); }}>💾 حفظ الإعدادات</button>
-              <button className="btn ghost sm" disabled={driveBusy} onClick={refreshDriveList}>📂 أحدث نسخ درايف</button>
+              <button type="button" className="btn sm" disabled={driveBusy} onClick={connectDrive}>🔗 ربط جوجل درايف</button>
+              <button type="button" className="btn gold sm" disabled={driveBusy} onClick={backupToDriveNow}>☁️ نسخ الآن إلى درايف</button>
+              <button type="button" className="btn ghost sm" disabled={driveBusy} onClick={() => { saveDriveSettings(); notify('تم حفظ إعدادات درايف ✅'); }}>💾 حفظ الإعدادات</button>
+              <button type="button" className="btn ghost sm" disabled={driveBusy} onClick={refreshDriveList}>📂 أحدث نسخ درايف</button>
             </div>
             {driveFiles && (
               <div style={{ marginTop: 10 }}>
@@ -389,7 +389,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.6.0</b></li>
+              <li>إصدار جنة ماركت: <b>1.7.0</b></li>
             </ul>
           </div>
         </div>
@@ -398,7 +398,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       <div className="card" style={{ marginTop: 16 }}>
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>🎟️ أكواد الخصم والعروض</h3>
-          <button className="btn sm" onClick={() => setCouponForm({ code: '', desc: '', type: 'percent', value: '', start: todayStr(), end: todayStr(), active: true })}>➕ كود جديد</button>
+          <button type="button" className="btn sm" onClick={() => setCouponForm({ code: '', desc: '', type: 'percent', value: '', start: todayStr(), end: todayStr(), active: true })}>➕ كود جديد</button>
         </div>
         <div className="tbl-wrap"><table>
           <thead><tr><th>الكود</th><th>الوصف</th><th>القيمة</th><th>النوع</th><th>من</th><th>إلى</th><th>الحالة</th><th></th></tr></thead>
@@ -413,8 +413,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                   <td><span className={`badge ${valid ? 'ok' : 'grey'}`}>{valid ? 'سارٍ ✓' : c.active ? 'منتهي' : 'موقوف'}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button className="btn ghost sm" onClick={() => setCouponForm({ ...c })}>✏️</button>
-                      <button className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.coupons.find((y) => y.id === c.id); if (x) x.active = !x.active; }); }}>{c.active ? 'إيقاف' : 'تفعيل'}</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setCouponForm({ ...c })}>✏️</button>
+                      <button type="button" className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.coupons.find((y) => y.id === c.id); if (x) x.active = !x.active; }); }}>{c.active ? 'إيقاف' : 'تفعيل'}</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title={`حذف كود ${c.code}؟`} onConfirm={() => { mutate((d) => { d.coupons = d.coupons.filter((x) => x.id !== c.id); }); notify('تم حذف الكود'); }} />
                     </div>
                   </td>
@@ -437,7 +437,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <Field label="ينتهي في"><input className="input" type="date" value={couponForm.end} onChange={(e) => setCouponForm({ ...couponForm, end: e.target.value })} /></Field>
             <Field label="الحالة"><select className="select" value={couponForm.active === false ? '0' : '1'} onChange={(e) => setCouponForm({ ...couponForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">موقوف</option></select></Field>
           </div>
-          <button className="btn block" onClick={saveCoupon}>💾 حفظ الكود</button>
+          <button type="button" className="btn block" onClick={saveCoupon}>💾 حفظ الكود</button>
         </Modal>
       )}
     </div>

@@ -54,9 +54,9 @@ export default function Dashboard({ db, go, askJanna }) {
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
           <p style={{ color: '#6b5a00', lineHeight: 1.9, marginTop: 0 }}>ابدأ بإضافة موظف الكاشير وأصنافك، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
           <div className="row">
-            <button className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
-            <button className="btn gold" onClick={() => go('products')}>📦 إضافة أول صنف</button>
-            <button className="btn ghost" onClick={() => go('purchases')}>🚚 تسجيل أول استلام بضاعة</button>
+            <button type="button" className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
+            <button type="button" className="btn gold" onClick={() => go('products')}>📦 إضافة أول صنف</button>
+            <button type="button" className="btn ghost" onClick={() => go('purchases')}>🚚 تسجيل أول استلام بضاعة</button>
           </div>
         </div>
       )}
@@ -85,7 +85,7 @@ export default function Dashboard({ db, go, askJanna }) {
           </div>
           <div className="spread" style={{ marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>
             <span>إجمالي الأسبوع: <b style={{ color: 'var(--green-dark)' }}>{money(data.days.reduce((a, d) => a + d.v, 0))}</b></span>
-            <button className="btn ghost sm" onClick={() => go('reports')}>كل التقارير ←</button>
+            <button type="button" className="btn ghost sm" onClick={() => go('reports')}>كل التقارير ←</button>
           </div>
         </div>
 
@@ -108,7 +108,7 @@ export default function Dashboard({ db, go, askJanna }) {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 16 }}>
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="spread"><h3 style={{ margin: 0 }}>🚨 مركز التنبيهات ({data.low.length})</h3>
-            <button className="btn ghost sm" onClick={() => go('inventory')}>المخزون ←</button></div>
+            <button type="button" className="btn ghost sm" onClick={() => go('inventory')}>المخزون ←</button></div>
           {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.low.slice(0, 8).map((p) => (
@@ -126,7 +126,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="spread"><h3 style={{ margin: 0 }}>🧾 أحدث الفواتير</h3>
-            <button className="btn ghost sm" onClick={() => go('sales')}>كل الفواتير ←</button></div>
+            <button type="button" className="btn ghost sm" onClick={() => go('sales')}>كل الفواتير ←</button></div>
           <div className="tbl-wrap" style={{ marginTop: 8 }}>
             <table>
               <thead><tr><th>رقم</th><th>الوقت</th><th>الدفع</th><th>الإجمالي</th></tr></thead>
@@ -146,7 +146,7 @@ export default function Dashboard({ db, go, askJanna }) {
           <h3 style={{ margin: 0 }}>📊 تحليل «جنة» الشامل للمتجر
             {analysis.health && <span style={{ marginInlineStart: 8, fontSize: 12, background: '#dcfce7', color: 'var(--green-dark)', borderRadius: 999, padding: '2px 10px', fontWeight: 700 }}>نقاط الصحة: {num(analysis.health.score, 0)}/١٠٠ · {analysis.health.label}</span>}
           </h3>
-          <button className="btn ghost sm" onClick={() => (askJanna ? askJanna('حللي متجري كله: المبيعات والمخزون والآجل والسيولة، وقوليلي أهم أولويات التطوير وخطة عملية') : go('assistant'))}>💬 خطتي مع جنة ←</button>
+          <button type="button" className="btn ghost sm" onClick={() => (askJanna ? askJanna('حللي متجري كله: المبيعات والمخزون والآجل والسيولة، وقوليلي أهم أولويات التطوير وخطة عملية') : go('assistant'))}>💬 خطتي مع جنة ←</button>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>تحليل منظم بيتجدد مع كل حركة في بياناتك — مبيعات وأرباح، منتجات ومخزون وصلاحية، آجل عملاء، موردون وسيولة، وفريق — مرتب بالأولوية: 🔴 عاجل ثم 🟠 مهم ثم 💡 فرصة.</p>
         <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -164,11 +164,11 @@ export default function Dashboard({ db, go, askJanna }) {
       <div className="card" style={{ marginTop: 16 }}>
         <h3>⚡ إجراءات سريعة</h3>
         <div className="row">
-          <button className="btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
-          <button className="btn gold" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
-          <button className="btn ghost" onClick={() => go('products')}>📦 إضافة صنف جديد</button>
-          <button className="btn ghost" onClick={() => go('treasury')}>💰 تسجيل مصروف / دفع مورد</button>
-          <button className="btn ghost" onClick={() => go('reports')}>📑 تقرير اليوم وإقفال الوردية</button>
+          <button type="button" className="btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
+          <button type="button" className="btn gold" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
+          <button type="button" className="btn ghost" onClick={() => go('products')}>📦 إضافة صنف جديد</button>
+          <button type="button" className="btn ghost" onClick={() => go('treasury')}>💰 تسجيل مصروف / دفع مورد</button>
+          <button type="button" className="btn ghost" onClick={() => go('reports')}>📑 تقرير اليوم وإقفال الوردية</button>
         </div>
       </div>
     </div>

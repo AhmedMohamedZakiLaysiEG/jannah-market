@@ -74,17 +74,17 @@ export default function Inventory({ db, mutate, notify }) {
       </div>
 
       <div className="tabs">
-        <button className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>📦 جرد المخزون</button>
-        <button className={tab === 'take' ? 'on' : ''} onClick={() => setTab('take')}>🧮 جرد فعلي سريع</button>
-        <button className={tab === 'expiry' ? 'on' : ''} onClick={() => setTab('expiry')}>⏰ الصلاحية ({expiryList.length})</button>
-        <button className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركات المخزون</button>
+        <button type="button" className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>📦 جرد المخزون</button>
+        <button type="button" className={tab === 'take' ? 'on' : ''} onClick={() => setTab('take')}>🧮 جرد فعلي سريع</button>
+        <button type="button" className={tab === 'expiry' ? 'on' : ''} onClick={() => setTab('expiry')}>⏰ الصلاحية ({expiryList.length})</button>
+        <button type="button" className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركات المخزون</button>
       </div>
 
       {tab === 'stock' && (
         <div className="card">
           <div className="row" style={{ marginBottom: 12 }}>
             <div className="search"><span className="sic">🔍</span><input placeholder="بحث في المخزون..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
-            <button className="btn ghost" onClick={exportStock}>📤 تصدير المخزون CSV</button>
+            <button type="button" className="btn ghost" onClick={exportStock}>📤 تصدير المخزون CSV</button>
           </div>
           <div className="tbl-wrap">
             <table>
@@ -102,8 +102,8 @@ export default function Inventory({ db, mutate, notify }) {
                       <td>{alerts.length ? alerts.map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : a.type === 'expiry' ? 'gold' : 'warn'}`}>{a.label}</span>) : <span className="badge ok">متوفر</span>}</td>
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                          <button className="btn sm" onClick={() => { setAdjust({ product: p, mode: 'add' }); setAdjForm({ qty: '', reason: 'تسوية جرد' }); }}>± تعديل</button>
-                          <button className="btn ghost sm" onClick={() => { setAdjust({ product: p, mode: 'count' }); setAdjForm({ qty: String(p.stock), reason: 'تسوية جرد' }); }}>🧮 عدد فعلي</button>
+                          <button type="button" className="btn sm" onClick={() => { setAdjust({ product: p, mode: 'add' }); setAdjForm({ qty: '', reason: 'تسوية جرد' }); }}>± تعديل</button>
+                          <button type="button" className="btn ghost sm" onClick={() => { setAdjust({ product: p, mode: 'count' }); setAdjForm({ qty: String(p.stock), reason: 'تسوية جرد' }); }}>🧮 عدد فعلي</button>
                         </div>
                       </td>
                     </tr>
@@ -138,7 +138,7 @@ export default function Inventory({ db, mutate, notify }) {
               </tbody>
             </table>
           </div>
-          <button className="btn block" style={{ marginTop: 14 }} onClick={applyStocktake}>✅ اعتماد الجرد وتحديث المخزون</button>
+          <button type="button" className="btn block" style={{ marginTop: 14 }} onClick={applyStocktake}>✅ اعتماد الجرد وتحديث المخزون</button>
         </div>
       )}
 
@@ -199,8 +199,8 @@ export default function Inventory({ db, mutate, notify }) {
             </Field>
           </div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn ghost" onClick={() => setAdjust(null)}>إلغاء</button>
-            <button className="btn" onClick={applyAdjust}>💾 تطبيق التسوية</button>
+            <button type="button" className="btn ghost" onClick={() => setAdjust(null)}>إلغاء</button>
+            <button type="button" className="btn" onClick={applyAdjust}>💾 تطبيق التسوية</button>
           </div>
         </Modal>
       )}

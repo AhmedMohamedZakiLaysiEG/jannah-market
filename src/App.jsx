@@ -60,8 +60,8 @@ class ErrorBoundary extends Component {
         <h3>حدث خطأ غير متوقع في هذه الشاشة</h3>
         <p style={{ color: 'var(--muted)' }}>بياناتك محفوظة كما هي — جرّب الشاشات الأخرى، أو أعد تحميل التطبيق.</p>
         <div className="row" style={{ justifyContent: 'center' }}>
-          <button className="btn" onClick={() => this.setState({ err: null })}>↩️ المحاولة مرة أخرى</button>
-          <button className="btn ghost" onClick={() => window.location.reload()}>🔄 إعادة تحميل التطبيق</button>
+          <button type="button" className="btn" onClick={() => this.setState({ err: null })}>↩️ المحاولة مرة أخرى</button>
+          <button type="button" className="btn ghost" onClick={() => window.location.reload()}>🔄 إعادة تحميل التطبيق</button>
         </div>
       </div>
     );
@@ -105,6 +105,7 @@ export default function App() {
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [askPreset, setAskPreset] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const toastId = useRef(0);
   const storageWarned = useRef(false);
   const printTimer = useRef(null);
@@ -346,6 +347,7 @@ export default function App() {
   const lowCount = useMemo(() => db.products.filter((p) => p.active !== false && productAlerts(p).length).length, [db.products]);
   const pendingPO = db.purchases.filter((p) => p.status === 'قيد الانتظار').length;
   const badges = { inventory: lowCount, purchases: pendingPO };
+  const totalBadges = lowCount + pendingPO;
 
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); } };
 
@@ -377,6 +379,13 @@ export default function App() {
       </aside>
 
       <main className="main">
+        <div className="mobile-brand">
+          <div className="logo"><img src="./logo.png" alt="" /></div>
+          <div>
+            <h1>{db.settings.storeName || 'جنة ماركت'}</h1>
+            <small>إدارة السوبر ماركت المتكاملة</small>
+          </div>
+        </div>
         <div className="topbar">
           <div>
             <h2>{TITLES[view][0]}</h2>
@@ -384,15 +393,16 @@ export default function App() {
           </div>
           <div className="row">
             {syncInfo.storeId && (
-              <button className="sync-chip" title="المزامنة السحابية بين الموبايل والموقع — اضغط للمزامنة الآن" onClick={() => void syncNow()}>
+              <button type="button" className="sync-chip" title="المزامنة السحابية بين الموبايل والموقع — اضغط للمزامنة الآن" onClick={() => void syncNow()}>
                 {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? '☁️ متزامن ✓' : '☁️ المزامنة متوقفة'}
               </button>
             )}
-            <button className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>
+            <button type="button" className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>
           </div>
         </div>
 
         <ErrorBoundary key={view}>
+          <div className="view-anim">
           {view === 'dashboard' && <Dashboard {...common} />}
           {view === 'pos' && <POS {...common} />}
           {view === 'products' && <Products {...common} />}
@@ -404,8 +414,49 @@ export default function App() {
           {view === 'treasury' && <Finance {...common} />}
           {view === 'reports' && <Reports {...common} />}
           {view === 'settings' && <Settings {...common} replaceDB={replaceDB} sync={{ info: syncInfo, status: syncStatus, pendingCode, onCreate: createSync, onPair: pairSync, onResume: resumeSync, onDisable: disableSync, onSyncNow: () => syncNow() }} />}
+          </div>
         </ErrorBoundary>
       </main>
+
+
+      <nav className="bottombar" aria-label="التنقل الرئيسي بالموبايل">
+        <button type="button" className={`bb-btn ${view === 'dashboard' ? 'on' : ''}`} onClick={() => go('dashboard')}>
+          <span className="bic">🏠</span><span>الرئيسية</span>
+        </button>
+        <button type="button" className={`bb-btn ${view === 'products' ? 'on' : ''}`} onClick={() => go('products')}>
+          <span className="bic">📦</span><span>الأصناف</span>
+        </button>
+        <div className="bb-pos-wrap">
+          <button type="button" className="bb-pos" onClick={() => go('pos')} aria-label="الكاشير — نقطة البيع">🛒</button>
+          <span className="bb-pos-lbl">الكاشير</span>
+        </div>
+        <button type="button" className="bb-btn" onClick={() => setAssistantOpen(true)}>
+          <span className="bic">👩‍💼</span><span>جنة</span>
+        </button>
+        <button type="button" className={`bb-btn ${menuOpen ? 'on' : ''}`} onClick={() => setMenuOpen(true)}>
+          <span className="bic">☰{totalBadges > 0 && <span className="bb-badge">{totalBadges}</span>}</span><span>المزيد</span>
+        </button>
+      </nav>
+
+      {menuOpen && (
+        <div className="menu-sheet-overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
+          <div className="menu-sheet" role="dialog" aria-label="كل أقسام التطبيق">
+            <div className="spread" style={{ marginBottom: 14 }}>
+              <b style={{ color: 'var(--green-dark)', fontSize: 16 }}>🧭 كل أقسام «جنة ماركت»</b>
+              <button type="button" className="btn ghost sm" onClick={() => setMenuOpen(false)}>✕ إغلاق</button>
+            </div>
+            <div className="menu-grid">
+              {NAV.map((n) => (
+                <button type="button" key={n.id} className={`menu-item ${view === n.id && n.id !== 'assistant' ? 'on' : ''}`} onClick={() => { setMenuOpen(false); if (n.id === 'assistant') setAssistantOpen(true); else go(n.id); }}>
+                  <span className="mic">{n.icon}</span>
+                  <span>{n.label}</span>
+                  {badges[n.id] > 0 && <span className="mbadge">{badges[n.id]}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <Assistant db={db} mutate={mutate} notify={notify} go={go} open={assistantOpen} onOpenChange={setAssistantOpen} askPreset={askPreset} />
 

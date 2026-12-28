@@ -239,3 +239,75 @@ tr:hover td{background:#faf6ec}
 .asst-chatopen{background:none;border:0;text-align:right;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0;padding:0}
 .asst-chatopen b{font-size:14px;color:var(--green-dark)}
 .asst-chatopen span{font-size:11.5px;color:var(--muted)}
+
+/* ═══════════ 1.7.0 — تجربة موبايل احترافية تفاعلية ═══════════ */
+*{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid rgba(11,107,58,.35);outline-offset:1px;border-radius:8px}
+button{touch-action:manipulation}
+.view-anim{animation:viewIn .3s ease backwards}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes sheetUp{from{transform:translateY(46px);opacity:.35}to{transform:none;opacity:1}}
+.card{transition:box-shadow .2s ease}
+.stat{transition:transform .18s ease,box-shadow .2s ease}
+@media (hover:hover){ .stat:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(6,63,34,.13)} }
+.nav button{min-height:44px}
+
+/* شريط علوي مدمج للموبايل (البديل عن الشريط الجانبي) */
+.mobile-brand{display:none}
+
+/* شريط التنقل السفلي للموبايل */
+.bottombar{display:none}
+.bb-btn{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:7px 2px 4px;font-size:11px;font-weight:800;color:var(--muted);cursor:pointer;position:relative;min-height:58px;transition:.15s}
+.bb-btn .bic{font-size:22px;line-height:1;position:relative;transition:.15s}
+.bb-btn:active .bic{transform:scale(1.2)}
+.bb-btn.on{color:var(--green-dark)}
+.bb-btn.on .bic{transform:scale(1.14)}
+.bb-btn.on::after{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);width:26px;height:3.5px;border-radius:0 0 99px 99px;background:var(--green)}
+.bb-badge{position:absolute;top:-5px;inset-inline-end:-13px;background:var(--danger);color:#fff;font-size:10px;min-width:18px;height:18px;border-radius:99px;display:grid;place-items:center;font-weight:900;padding:0 4px;border:1.5px solid #fffdf8}
+.bb-pos-wrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;position:relative}
+.bb-pos{width:58px;height:58px;border-radius:50%;border:3px solid #fffdf8;background:linear-gradient(160deg,#e8c04a,var(--gold));font-size:27px;cursor:pointer;box-shadow:0 12px 24px rgba(160,120,10,.42);transform:translateY(-15px);transition:.15s;display:grid;place-items:center}
+.bb-pos:active{transform:translateY(-15px) scale(.92)}
+.bb-pos-lbl{font-size:11px;font-weight:900;color:var(--green-dark);margin-top:-13px;margin-bottom:2px}
+
+/* ورقة القائمة «المزيد» (Bottom Sheet) */
+.menu-sheet-overlay{position:fixed;inset:0;background:rgba(6,40,24,.55);backdrop-filter:blur(3px);z-index:130;display:flex;align-items:flex-end;justify-content:center;animation:fadeIn .18s ease}
+.menu-sheet{background:#fffdf8;width:min(560px,100%);border-radius:24px 24px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));max-height:84dvh;overflow-y:auto;animation:sheetUp .28s cubic-bezier(.3,.9,.3,1.15);position:relative}
+.menu-sheet::before{content:"";position:absolute;top:9px;left:50%;transform:translateX(-50%);width:46px;height:5px;border-radius:99px;background:var(--line)}
+.menu-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.menu-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 6px 13px;border:1.5px solid var(--line);background:#fff;border-radius:17px;cursor:pointer;font-weight:800;font-size:12.5px;color:var(--green-dark);transition:.14s;line-height:1.5;text-align:center}
+.menu-item:active{transform:scale(.96)}
+.menu-item.on{background:var(--green-light);border-color:var(--green)}
+.menu-item .mic{font-size:27px;line-height:1.1}
+.menu-item .mbadge{position:absolute;top:7px;inset-inline-end:9px;background:var(--danger);color:#fff;font-size:10.5px;min-width:20px;height:20px;border-radius:99px;display:grid;place-items:center;font-weight:900;padding:0 5px}
+
+@media (max-width:860px){
+  .app-shell{display:block}
+  .sidebar{display:none}
+  .mobile-brand{display:flex;align-items:center;gap:10px;background:linear-gradient(160deg,var(--green-dark),var(--green));color:#eafff1;padding:10px 14px;position:sticky;top:0;z-index:55;box-shadow:0 6px 18px rgba(6,63,34,.25)}
+  .mobile-brand .logo{width:40px;height:40px;border-radius:12px;background:#fffdf6;display:grid;place-items:center;overflow:hidden;flex:0 0 40px}
+  .mobile-brand .logo img{width:100%;height:100%;object-fit:contain}
+  .mobile-brand h1{font-size:16.5px;margin:0;color:#fff;line-height:1.2}
+  .mobile-brand small{color:#b7e4c7;font-size:11px}
+  .bottombar{display:flex;position:fixed;bottom:0;inset-inline:0;z-index:100;background:rgba(255,253,248,.97);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding:2px 6px calc(3px + env(safe-area-inset-bottom));box-shadow:0 -8px 28px rgba(6,63,34,.14)}
+  .main{padding:14px 12px calc(112px + env(safe-area-inset-bottom))}
+  .assistant-fab{display:none}
+  .toast-wrap{bottom:calc(96px + env(safe-area-inset-bottom));inset-inline-start:12px}
+  .input,.select,textarea.input,.search input{font-size:16px}
+  .btn{min-height:44px}
+  .btn.sm{min-height:38px}
+  .overlay{place-items:end stretch;padding:0}
+  .modal{width:100%;max-width:none;border-radius:24px 24px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));max-height:92dvh;overflow-y:auto;animation:sheetUp .28s cubic-bezier(.3,.9,.3,1.12)}
+  .modal.wide{width:100%}
+  table{font-size:13.5px}
+  .stat .val{font-size:21px}
+  .card{padding:15px}
+  .pos-products{grid-template-columns:repeat(auto-fill,minmax(122px,1fr))}
+  .topbar h2{font-size:20px}
+  .tabs button{min-height:40px}
+  .chips button{min-height:38px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+  html{scroll-behavior:auto}
+}

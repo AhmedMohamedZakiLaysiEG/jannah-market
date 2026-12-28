@@ -251,18 +251,18 @@ export default function Products({ db, mutate, notify, printDoc }) {
   return (
     <div>
       <div className="tabs">
-        <button className={tab === 'products' ? 'on' : ''} onClick={() => setTab('products')}>📦 الأصناف ({num(db.products.length, 0)})</button>
-        <button className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>🗂️ التصنيفات ({db.categories.length})</button>
+        <button type="button" className={tab === 'products' ? 'on' : ''} onClick={() => setTab('products')}>📦 الأصناف ({num(db.products.length, 0)})</button>
+        <button type="button" className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>🗂️ التصنيفات ({db.categories.length})</button>
       </div>
 
       {tab === 'cats' ? (
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>تصنيفات الأقسام</h3>
-            <button className="btn sm" onClick={() => setCatForm({ name: '', icon: '📦', color: '#0b6b3a', code: '' })}>➕ تصنيف جديد</button>
-            <button className="btn gold sm" onClick={() => setScanMode('newCategory')}>📷 مسح لإضافة تصنيف</button>
-            <button className="btn ghost sm" disabled={recognizing} onClick={() => setLiveKind('category')}>🎥 مسح حي للقسم بالشكل</button>
-            <button className="btn ghost sm" disabled={recognizing} onClick={() => { imgKindRef.current = 'category'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ قسم من صورة'}</button>
+            <button type="button" className="btn sm" onClick={() => setCatForm({ name: '', icon: '📦', color: '#0b6b3a', code: '' })}>➕ تصنيف جديد</button>
+            <button type="button" className="btn gold sm" onClick={() => setScanMode('newCategory')}>📷 مسح لإضافة تصنيف</button>
+            <button type="button" className="btn ghost sm" disabled={recognizing} onClick={() => setLiveKind('category')}>🎥 مسح حي للقسم بالشكل</button>
+            <button type="button" className="btn ghost sm" disabled={recognizing} onClick={() => { imgKindRef.current = 'category'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ قسم من صورة'}</button>
           </div>
           <div className="grid g3">
             {db.categories.map((c) => (
@@ -273,7 +273,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
                   {c.code ? <span className="badge">🔖 {c.code}</span> : ''}
                 </div>
                 <div className="row" style={{ marginTop: 10 }}>
-                  <button className="btn ghost sm" onClick={() => setCatForm({ ...c })}>تعديل</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setCatForm({ ...c })}>تعديل</button>
                   <ConfirmButton label="حذف" title={`حذف تصنيف «${c.name}»؟`} text="ستبقى الأصناف التابعة له دون تصنيف." onConfirm={() => { mutate((d) => { d.categories = d.categories.filter((x) => x.id !== c.id); d.products.forEach((p) => { if (p.categoryId === c.id) p.categoryId = ''; }); }); notify('تم حذف التصنيف'); }} />
                 </div>
               </div>
@@ -293,14 +293,14 @@ export default function Products({ db, mutate, notify, printDoc }) {
             </select>
           </div>
           <div className="row" style={{ marginBottom: 12 }}>
-            <button className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
-            <button className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
-            <button className="btn ghost" disabled={recognizing} onClick={() => setLiveKind('product')}>🎥 مسح حي بالشكل</button>
-            <button className="btn ghost" disabled={recognizing} onClick={() => { imgKindRef.current = 'product'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ منتج من صورة'}</button>
-            <button className="btn ghost" onClick={() => fileRef.current?.click()}>📥 استيراد CSV</button>
+            <button type="button" className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
+            <button type="button" className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
+            <button type="button" className="btn ghost" disabled={recognizing} onClick={() => setLiveKind('product')}>🎥 مسح حي بالشكل</button>
+            <button type="button" className="btn ghost" disabled={recognizing} onClick={() => { imgKindRef.current = 'product'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ منتج من صورة'}</button>
+            <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}>📥 استيراد CSV</button>
             <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onImport} />
-            <button className="btn ghost" onClick={exportProducts}>📤 تصدير CSV</button>
-            <button className="btn gold" onClick={() => setLabelOpen(true)}>🏷️ طباعة ملصقات باركود</button>
+            <button type="button" className="btn ghost" onClick={exportProducts}>📤 تصدير CSV</button>
+            <button type="button" className="btn gold" onClick={() => setLabelOpen(true)}>🏷️ طباعة ملصقات باركود</button>
             <span style={{ fontSize: 13, color: 'var(--muted)' }}>النتائج: {filtered.length} صنف</span>
           </div>
           <div className="tbl-wrap">
@@ -324,8 +324,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
                       <td>{alerts.map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : a.type === 'expiry' ? 'gold' : a.type === 'grey' ? 'grey' : 'warn'}`}>{a.label}</span>)}</td>
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                          <button className="btn ghost sm" onClick={() => setForm({ ...p })}>✏️</button>
-                          <button className="btn ghost sm" title="طباعة ملصق" onClick={() => printDoc('labels', [{ product: p, qty: 1 }])}>🏷️</button>
+                          <button type="button" className="btn ghost sm" onClick={() => setForm({ ...p })}>✏️</button>
+                          <button type="button" className="btn ghost sm" title="طباعة ملصق" onClick={() => printDoc('labels', [{ product: p, qty: 1 }])}>🏷️</button>
                           <ConfirmButton label="🗑" className="btn danger sm" title={`حذف «${p.name}»؟`} onConfirm={() => {
                             if (db.purchases.some((po) => po.status === 'قيد الانتظار' && po.items.some((it) => it.productId === p.id))) return notify('لا يمكن حذف صنف مطلوب في أمر شراء لم يُستلم بعد — احذف البند من الأمر أولاً أو استلمه ثم احذف', 'err');
                             mutate((d) => { d.products = d.products.filter((x) => x.id !== p.id); }); notify('تم حذف الصنف');
@@ -377,8 +377,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
           {Number(form.price) > 0 && form.cost !== '' && form.cost != null && <div className="alertbox ok">هامش الربح الحالي: <b>{num(((parseFloat(form.price) - parseFloat(form.cost)) / parseFloat(form.price)) * 100, 1)}٪</b> ({money(Math.max(0, (parseFloat(form.price) || 0) - (parseFloat(form.cost) || 0)))} للوحدة)</div>}
           {form.barcode && <div style={{ textAlign: 'center', margin: '8px 0' }}><Barcode code={form.barcode} height={52} /><div style={{ fontSize: 12, letterSpacing: 2 }}>{form.barcode}</div></div>}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button>
-            <button className="btn" onClick={save}>💾 حفظ الصنف</button>
+            <button type="button" className="btn ghost" onClick={() => setForm(null)}>إلغاء</button>
+            <button type="button" className="btn" onClick={save}>💾 حفظ الصنف</button>
           </div>
         </Modal>
       )}
@@ -403,7 +403,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <Field label="اسم التصنيف *"><input className="input" value={catForm.name} onChange={(e) => setCatForm({ ...catForm, name: e.target.value })} /></Field>
             <Field label="الأيقونة"><div className="chips">{ICONS.map((ic) => <button key={ic} className={catForm.icon === ic ? 'on' : ''} onClick={() => setCatForm({ ...catForm, icon: ic })}>{ic}</button>)}</div></Field>
           </div>
-          <button className="btn block" onClick={() => {
+          <button type="button" className="btn block" onClick={() => {
             if (!catForm.name.trim()) return notify('اكتب اسم التصنيف', 'err');
             if (catForm.id) mutate((d) => { const c = d.categories.find((x) => x.id === catForm.id); if (c) Object.assign(c, catForm); });
             else mutate((d) => d.categories.push({ ...catForm, id: uid('cat') }));
@@ -460,8 +460,8 @@ function LabelsModal({ db, onClose, printDoc, filtered }) {
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 12 }}>
         <span style={{ fontSize: 13, color: 'var(--muted)' }}>إجمالي الملصقات: <b>{items.reduce((a, i) => a + i.qty, 0)}</b></span>
         <span className="row">
-          <button className="btn ghost" onClick={() => { const m = {}; filtered.slice(0, 60).forEach((p) => { m[p.id] = 1; }); setQtyMap(m); }}>تحديد الكل ×١</button>
-          <button className="btn" disabled={!items.length} onClick={() => printDoc('labels', items)}>🖨️ طباعة الملصقات</button>
+          <button type="button" className="btn ghost" onClick={() => { const m = {}; filtered.slice(0, 60).forEach((p) => { m[p.id] = 1; }); setQtyMap(m); }}>تحديد الكل ×١</button>
+          <button type="button" className="btn" disabled={!items.length} onClick={() => printDoc('labels', items)}>🖨️ طباعة الملصقات</button>
         </span>
       </div>
     </Modal>

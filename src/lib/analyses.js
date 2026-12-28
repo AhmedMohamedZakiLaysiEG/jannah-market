@@ -120,6 +120,34 @@ export function analyzeStore(db, today = todayStr()) {
   const attToday = db?.attendance?.[today] || {};
   const presentToday = employees.filter((e) => attToday[e.id] === 'حاضر').length;
 
+  // ─── مؤشرات الأداء العلمية (KPI) وتصنيف ABC ───
+  const taxRate = numOf(db?.settings?.taxRate) || 14;
+  const last30 = agg(inWindow(addDays(today, -29), today));
+  const netExTax30 = last30.net / (1 + taxRate / 100);
+  const cogs30 = round2(netExTax30 - last30.profit);
+  const marginPct30 = netExTax30 > 0 ? round2((last30.profit / netExTax30) * 100) : null;
+  const turnover = stockValue > 0 && cogs30 > 0 ? round2((cogs30 * 12) / stockValue) : null;
+  const kpis = {
+    marginPct30,
+    turnover,
+    daysSupply: turnover && turnover > 0 ? round2(365 / turnover) : null,
+    gmroi: stockValue > 0 ? round2((last30.profit * 12) / stockValue) : null,
+    deadRatioPct: stockValue > 0 ? round2((deadValue / stockValue) * 100) : 0,
+    collectDays: last30.net > 0 ? round2(receivables / (last30.net / 30)) : null,
+    breakEvenMonth: marginPct30 && marginPct30 > 0 ? round2(expensesMTD / (marginPct30 / 100)) : null,
+  };
+  const abcPos = [...pmap.values()].filter((x) => x.profit > 0).sort((a, b) => b.profit - a.profit);
+  const totalPosProfit = abcPos.reduce((a, x) => a + x.profit, 0);
+  const abcA = []; const abcB = []; let abcCcount = 0; let cumProfit = 0;
+  abcPos.forEach((x) => {
+    cumProfit += x.profit;
+    const share = totalPosProfit > 0 ? cumProfit / totalPosProfit : 0;
+    if (share <= 0.75 || abcA.length === 0) abcA.push(x.name);
+    else if (share <= 0.95) abcB.push(x.name);
+    else abcCcount += 1;
+  });
+  const abc = { A: abcA, B: abcB, Ccount: abcCcount };
+
   // ─── النقاط والتوصيات ───
   const points = [];
   const P = (level, section, title, detail) => points.push({ level, section, title, detail });
@@ -150,6 +178,14 @@ export function analyzeStore(db, today = todayStr()) {
     P('urgent', 'products', 'صلاحية منتهية في المخزون!', `${names(expired)} — دي لازم تتشال فوراً ولا تتباع أبداً، التزاماً بحقوق الزبائن والقانون. راجِع المخزون وسجّل الهالك.`);
   } else if (expiringSoon.length) {
     P('important', 'products', 'صلاحيات قربت تنتهي خلال أسبوعين', `${names(expiringSoon)} — نزّلها في عرض تصفية أو رجّعها للمورد قبل ما تبقى خسارة كاملة.`);
+  }
+  if (kpis.turnover !== null) {
+    if (kpis.turnover < 4) P('important', 'products', 'المخزون بيلف ببطء', `دوران المخزون حوالي ${numOf(kpis.turnover)} مرة في السنة (تغطية تقارب ${numOf(kpis.daysSupply)} يوم) — المستهدف الاسترشادي لمتاجر البقالة ٨–١٢ مرة. الراكد والأصناف البطيئة هم السبب غالباً، صفّيهم أو بدّلهم.`);
+    else if (kpis.turnover >= 8) P('ok', 'products', 'دوران مخزون صحي وسريع', `المخزون بيلف ${numOf(kpis.turnover)} مرة في السنة (تغطية ${numOf(kpis.daysSupply)} يوم) — ده مستوى ممتاز لمتجر بقالة، يعني الفلوس مش محبوسة في رفوف.`);
+  }
+  const aLow = low.filter((x) => abc.A.includes(x.name));
+  if (aLow.length) {
+    P('urgent', 'products', 'صنف نجم (من فئة A) مخزونه ناقص!', `${names(aLow)} — دي الأصناف اللي بتعمل معظم ربحك (تصنيف ABC: فئة A) ونقصها بيخسرك يومياً. اطلبها فوراً وحافظ على مخزون أمان أعلى لها.`);
   }
   if (low.length) {
     const out = low.filter((x) => x.stock <= 0).length;
@@ -220,6 +256,7 @@ export function analyzeStore(db, today = todayStr()) {
     points, sections,
     topActions: sorted.slice(0, 3),
     topProfit, worstProfit,
+    kpis, abc,
     bestDay: bestDay >= 0 ? WEEKDAYS[bestDay] : '',
     deadExamples: dead.slice(0, 5),
     lowExamples: low.slice(0, 5),
@@ -237,6 +274,10 @@ export function analysisSummaryText(a) {
     `مخزون: راكد ${t.deadCount} صنف بقيمة تكلفة ${t.deadValue} ج من إجمالي مخزون ${t.stockValue} ج، تحت حد الأمان ${t.lowCount}، صلاحية منتهية ${t.expiredCount}، قرب الانتهاء ${t.expiringSoonCount}`,
     `آجل عملاء مستحق: ${t.receivables} ج — مستحقات موردين: ${t.payables} ج`,
   ];
+  if (a.kpis) {
+    const k = a.kpis;
+    lines.push(`مؤشرات علمية: هامش ربح ٣٠ يوم ${k.marginPct30 !== null && k.marginPct30 !== undefined ? `${k.marginPct30}%` : '—'}، دوران مخزون ${k.turnover ?? '—'} مرة/سنة (تغطية ${k.daysSupply ?? '—'} يوم)، GMROI ${k.gmroi ?? '—'}، راكد ${k.deadRatioPct}% من قيمة المخزون، آجل معلق ≈ ${k.collectDays ?? '—'} يوم مبيعات${k.breakEvenMonth ? `، نقطة تعادل شهرية ≈ ${k.breakEvenMonth} ج صافي مبيعات` : ''} — نجوم الربح (ABC فئة A): ${a.abc?.A?.join('، ') || 'لا يوجد بعد'}`);
+  }
   if (a.topActions.length) {
     lines.push('أهم النقاط مرتبة بالأولوية:');
     a.topActions.forEach((p, i) => lines.push(`${i + 1}. [${p.level}] ${p.title} — ${p.detail}`));
