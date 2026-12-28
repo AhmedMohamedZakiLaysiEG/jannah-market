@@ -4,6 +4,8 @@ import { seedDB } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
+import { listSnapshots, createSnapshot, snapshotStats } from '../lib/backup.js';
+import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant }) {
   const [form, setForm] = useState({ ...db.settings });
@@ -13,6 +15,11 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [syncBusy, setSyncBusy] = useState(false);
   const [apiHealth, setApiHealth] = useState('checking');
   const [assistantProviders, setAssistantProviders] = useState(null);
+  const [snapshots, setSnapshots] = useState(() => listSnapshots());
+  const [driveForm, setDriveForm] = useState({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveFiles, setDriveFiles] = useState(null);
+  const driveConnected = Boolean(getStoredDriveToken());
 
   useEffect(() => {
     let alive = true;
@@ -87,6 +94,54 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       } catch { notify('الملف غير صالح — تأكد أنه نسخة احتياطية من هذا التطبيق', 'err'); }
     });
     e.target.value = '';
+  };
+
+
+  const refreshSnapshots = () => setSnapshots(listSnapshots());
+  const saveDriveSettings = (extra = {}) => {
+    mutate((d) => Object.assign(d.settings, { driveClientId: driveForm.driveClientId.trim(), driveAuto: Boolean(driveForm.driveAuto), driveIntervalHours: Math.max(1, Number(driveForm.driveIntervalHours) || 24), ...extra }));
+  };
+  const connectDrive = async () => {
+    if (driveBusy) return;
+    setDriveBusy(true);
+    try {
+      saveDriveSettings();
+      await requestDriveToken(driveForm.driveClientId);
+      notify('تم ربط جوجل درايف بنجاح ☁️ فعّل «النسخ التلقائي» وسيتم رفع نسخ دورية تلقائياً');
+      setDriveFiles(null);
+    } catch (e) { notify(e?.message || 'تعذّر ربط جوجل درايف', 'err'); }
+    finally { setDriveBusy(false); }
+  };
+  const backupToDriveNow = async () => {
+    if (driveBusy) return;
+    setDriveBusy(true);
+    try {
+      saveDriveSettings();
+      const up = await uploadBackupToDrive(db);
+      mutate((d) => { d.settings.lastDriveBackup = Date.now(); });
+      notify(`تم رفع النسخة إلى درايف: ${up.name} ☁️`);
+      setDriveFiles(null);
+    } catch (e) { notify(e?.message || 'تعذّر رفع النسخة إلى درايف', 'err'); }
+    finally { setDriveBusy(false); }
+  };
+  const refreshDriveList = async () => {
+    if (driveBusy) return;
+    setDriveBusy(true);
+    try { setDriveFiles(await listDriveBackups(8)); }
+    catch { notify('تعذّر قراءة نسخ درايف — check الاتصال ثم حاول مجدداً', 'err'); }
+    finally { setDriveBusy(false); }
+  };
+  const restoreFromDrive = async (file) => {
+    if (driveBusy) return;
+    setDriveBusy(true);
+    try {
+      const parsed = await downloadDriveBackup(file.id);
+      if (!parsed || typeof parsed !== 'object' || !('products' in parsed) || !('sales' in parsed)) throw new Error('bad');
+      replaceDB(parsed);
+      setForm((f) => ({ ...f, ...(parsed.settings || {}) }));
+      notify('تمت استعادة النسخة من درايف بنجاح ✅ (حُفظت نسخة من بياناتك الحالية كنقطة استعادة)');
+    } catch { notify('تعذّرت استعادة النسخة من درايف — تحقق من الاتصال وحاول مجدداً', 'err'); }
+    finally { setDriveBusy(false); }
   };
 
   const emptyDB = () => seedDB();
@@ -185,7 +240,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <h3>👩‍💼 جنة — مستشارتك الذكية متعددة النماذج</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
               «جنة» مستشارتك الذكية في إدارة السوبر ماركت — عقلية استشارية محترفة ومبدعة تقرأ بيانات متجرك وتجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
-              وينفّذ إجراءات بالكلام أو الصوت (إضافة صنف، تسجيل مصروف، تعديل مخزون، تنقّل بين الشاشات)،
+              وينفّذ إجراءات كاملة بالكلام أو الصوت بموافقتك (إضافة وتعديل أصناف وتصنيفات، عملاء وموردون وموظفون، مصروفات ومدفوعات آجل، تعديل مخزون وأسعار، تسجيل حضور، وتنقّل بين الشاشات)،
               ويحلّل صور فواتير الموردين والأصناف بالنموذج السحابي البصري.
               يعمل بالمحلي فوراً وبدون إنترنت، وعند تفعيل نموذج سحابي يجيب أيضاً على الأسئلة العامة والتحليلات المركبة ويقترح إجراءات تنفيذ منظمة.
             </p>
@@ -199,7 +254,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9 }}>
               لتفعيل نموذج قوي مجاني: افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> وأنشئ مفتاح API مجاني،
               ثم في Vercel بمشروع <b dir="ltr">jannah-market-api</b> ← Settings ← Environment Variables أضف المتغير <b dir="ltr">GEMINI_API_KEY</b> ونفّذ Redeploy.
-              يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">XAI_API_KEY</span> (Grok) و<span dir="ltr">DEEPSEEK_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">MISTRAL_API_KEY</span> و<span dir="ltr">NVIDIA_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة — أضف أياً منها وسيُفضّل الأقوى المتاح دائماً، مع رجوع فوري للمحلي عند أي عطل. كما يدعم التطبيق بوابة Vercel AI Gateway بمفتاح <span dir="ltr">AI_GATEWAY_API_KEY</span> من لوحة Vercel (AI Gateway ← API Keys) للوصول لأقوى النماذج عبر Vercel نفسه بحد إنفاق شهري آمن — فعّل رصيد البوابة من لوحة Vercel عند الحاجة.
+              يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">XAI_API_KEY</span> (Grok) و<span dir="ltr">DEEPSEEK_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">MISTRAL_API_KEY</span> و<span dir="ltr">NVIDIA_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة — أضف أياً منها وسيُفضّل الأقوى المتاح دائماً، مع رجوع فوري للمحلي عند أي عطل. كما يدعم التطبيق مزوّد Pollinations المجاني تماماً وبدون أي مفتاح أو بطاقة كخط أخير قبل الرجوع للمحلي — لا يُستخدم أي مزوّد مدفوع في التطبيق إطلاقاً.
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
             <button className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
@@ -213,9 +268,72 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <button className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
               <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup} />
             </div>
+            <div style={{ marginTop: 16, borderTop: '1px dashed var(--line)', paddingTop: 12 }}>
+              <b>🛟 نقاط الاستعادة التلقائية (حماية من فقدان البيانات)</b>
+              <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.8, margin: '6px 0 10px' }}>يُنشئ التطبيق نقطة استعادة تلقائياً عند بدء التشغيل وقبل أي استيراد أو مزامنة أو مسح — بحيث يمكنك الرجوع لأي نسخة سابقة في أي وقت دون فقدان أي بيانات.</p>
+              <div className="row" style={{ marginBottom: 10 }}>
+                <button className="btn ghost sm" onClick={() => { createSnapshot(db, 'حفظ يدوي الآن'); refreshSnapshots(); notify('تم حفظ نقطة استعادة الآن 🛟'); }}>🛟 حفظ نقطة استعادة الآن</button>
+                <button className="btn ghost sm" onClick={refreshSnapshots}>🔄 تحديث القائمة</button>
+              </div>
+              {snapshots.length === 0 ? <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>لا توجد نقاط بعد — ستُنشأ تلقائياً عند الاستخدام.</p> : snapshots.map((sn, i) => (
+                <div key={i} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)' }}>
+                  <span style={{ fontSize: 13 }}>{fmtDateTime(new Date(sn.at).toISOString())} — {sn.reason}<br /><span style={{ color: 'var(--muted)' }}>{snapshotStats(sn)}</span></span>
+                  <ConfirmButton label="↩️ استعادة" className="btn ghost sm" title="استعادة هذه النقطة؟" text="سيتم استبدال البيانات الحالية بمحتويات نقطة الاستعادة هذه (وستُحفظ نسخة من الحالية تلقائياً قبل الاستبدال)." onConfirm={() => { replaceDB(sn.db); setForm((f) => ({ ...f, ...(sn.db.settings || {}) })); refreshSnapshots(); notify('تمت استعادة نقطة الاستعادة بنجاح ✅'); }} />
+                </div>
+              ))}
+            </div>
             <div className="row" style={{ marginTop: 14 }}>
               <ConfirmButton label="🗑️ مسح كل البيانات والبدء من الصفر" className="btn danger sm" title="مسح كل شيء نهائياً؟" text="ستصبح كل القوائم فارغة (أصناف وفواتير وعملاء). لا يمكن التراجع — نزّل نسخة احتياطية أولاً إن أردت." onConfirm={() => { const empty = emptyDB(); replaceDB(empty); setForm({ ...empty.settings }); notify('تم مسح البيانات — ابدأ بإضافة موظف كاشير وأصنافك من الشاشات المختصة'); }} />
             </div>
+          </div>
+
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>☁️ النسخ الاحتياطي التلقائي إلى Google Drive</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9 }}>
+              اربط حساب جوجل مرة واحدة وسيقوم التطبيق تلقائياً برفع نسخة احتياطية كاملة إلى مجلد
+              <b dir="ltr"> Jannah Market Backups </b> في درايف الخاص بك بالفاصل الذي تختاره — بالإضافة لنقاط الاستعادة على الجهاز بالأعلى، فلا تُفقد أي بيانات أبداً.
+              التطبيق يطلب إذن <b dir="ltr">drive.file</b> فقط (الملفات التي ينشئها هو).
+            </p>
+            <div className="form-grid">
+              <Field label="🔑 معرّف عميل OAuth (Client ID)">
+                <input className="input" dir="ltr" value={driveForm.driveClientId} onChange={(e) => setDriveForm({ ...driveForm, driveClientId: e.target.value })} placeholder="xxxxxxxx.apps.googleusercontent.com" />
+              </Field>
+              <Field label="⏱️ النسخ التلقائي كل">
+                <select className="select" value={String(driveForm.driveIntervalHours)} onChange={(e) => setDriveForm({ ...driveForm, driveIntervalHours: Number(e.target.value) })}>
+                  <option value="6">٦ ساعات</option><option value="12">١٢ ساعة</option><option value="24">يوم</option><option value="168">أسبوع</option>
+                </select>
+              </Field>
+              <Field label="الحالة">
+                <select className="select" value={driveForm.driveAuto ? '1' : '0'} onChange={(e) => setDriveForm({ ...driveForm, driveAuto: e.target.value === '1' })}>
+                  <option value="0">النسخ التلقائي متوقف</option><option value="1">النسخ التلقائي مفعّل</option>
+                </select>
+              </Field>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, margin: '4px 0 10px' }}>
+              آخر نسخة لدرايف: <b>{db.settings.lastDriveBackup ? fmtDateTime(new Date(Number(db.settings.lastDriveBackup)).toISOString()) : 'لم تُرفع بعد'}</b>
+              {driveConnected ? ' · الربط بجوجل درايف: مفعّل ✓ (صلاحية التوكن جلسة واحدة — أعد الربط عند انتهائها)' : ' · الربط بجوجل درايف: غير مربوط بعد'}
+            </p>
+            <div className="row">
+              <button className="btn sm" disabled={driveBusy} onClick={connectDrive}>🔗 ربط جوجل درايف</button>
+              <button className="btn gold sm" disabled={driveBusy} onClick={backupToDriveNow}>☁️ نسخ الآن إلى درايف</button>
+              <button className="btn ghost sm" disabled={driveBusy} onClick={() => { saveDriveSettings(); notify('تم حفظ إعدادات درايف ✅'); }}>💾 حفظ الإعدادات</button>
+              <button className="btn ghost sm" disabled={driveBusy} onClick={refreshDriveList}>📂 أحدث نسخ درايف</button>
+            </div>
+            {driveFiles && (
+              <div style={{ marginTop: 10 }}>
+                {driveFiles.length === 0 ? <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>لا توجد نسخ مرفوعة في درايف بعد.</p> : driveFiles.map((f) => (
+                  <div key={f.id} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)' }}>
+                    <span style={{ fontSize: 13 }} dir="ltr">{f.name}<br /><span style={{ color: 'var(--muted)' }}>{f.createdTime ? fmtDateTime(f.createdTime) : ''}</span></span>
+                    <ConfirmButton label="↩️ استعادة" className="btn ghost sm" title="استعادة نسخة درايف؟" text="سيتم استبدال البيانات الحالية بهذه النسخة المرفوعة في درايف (وستُحفظ نسخة من الحالية تلقائياً قبل الاستبدال)." onConfirm={() => restoreFromDrive(f)} />
+                  </div>
+                ))}
+              </div>
+            )}
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 12, marginBottom: 0 }}>
+              لإنشاء معرّف العميل مجاناً (مرة واحدة): افتح <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">Google Cloud Console ← Credentials</a> ←
+              إنشاء OAuth Client ID من نوع Web، فعّل مكتبة Drive API، وأضف نطاق موقع التطبيق (origin) كمصدر موثوق — ثم الصق المعرّف هنا واضغط «ربط جوجل درايف».
+            </p>
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
@@ -224,7 +342,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.3.0</b></li>
+              <li>إصدار جنة ماركت: <b>1.4.0</b></li>
             </ul>
           </div>
         </div>

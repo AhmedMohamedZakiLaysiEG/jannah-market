@@ -2,6 +2,8 @@ import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import { seedDB, normalizeDB, EXISTING_KEY } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
 import { productAlerts } from './lib/utils.js';
+import { createSnapshot, latestSnapshot } from './lib/backup.js';
+import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
 import Products from './views/Products.jsx';
@@ -38,6 +40,10 @@ const loadDB = () => {
         return db;
       }
     }
+  } catch {  }
+  try {
+    const snap = latestSnapshot();
+    if (snap?.db) return normalizeDB(snap.db);
   } catch {  }
   return normalizeDB(seedDB());
 };
@@ -131,6 +137,29 @@ export default function App() {
     }
   }, [db]);
 
+  // نقطة استعادة عند كل تشغيل (تُمنع التكرار إن لم تتغير البيانات) + نسخ درايف التلقائي الدوري
+  const driveCheckedRef = useRef(0);
+  useEffect(() => {
+    try { createSnapshot(dbRef.current, 'بداية التشغيل'); } catch { }
+  }, []);
+  useEffect(() => {
+    const settings = db.settings || {};
+    if (!settings.driveAuto || !settings.driveClientId) return undefined;
+    const now = Date.now();
+    const intervalMs = Math.max(1, Number(settings.driveIntervalHours) || 24) * 3600000;
+    if (now - (Number(settings.lastDriveBackup) || 0) < intervalMs || now - driveCheckedRef.current < 60000) return undefined;
+    driveCheckedRef.current = now;
+    let alive = true;
+    (async () => {
+      const uploaded = await maybeAutoDriveBackup(dbRef.current, dbRef.current.settings);
+      if (alive && uploaded) {
+        mutate((d) => { d.settings.lastDriveBackup = Date.now(); });
+        notify('☁️ تم رفع النسخة الاحتياطية التلقائية إلى جوجل درايف بنجاح');
+      }
+    })();
+    return () => { alive = false; };
+  }, [db.settings?.driveAuto, db.settings?.driveClientId, db.settings?.driveIntervalHours, db.settings?.lastDriveBackup]);
+
   const notify = (msg, kind = 'ok') => {
     const id = ++toastId.current;
     setToasts((t) => [...t, { id, msg, kind }]);
@@ -145,6 +174,7 @@ export default function App() {
   };
 
   const replaceDB = (newDb) => {
+    try { createSnapshot(dbRef.current, 'قبل الاستبدال الكامل للبيانات'); } catch { }
     const normalized = normalizeDB(cloneDB(newDb));
     dbRef.current = normalized;
     setDb(normalized);

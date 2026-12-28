@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, parseCloudActions } from '../lib/assistant.js';
+import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
-import { uid, money, num } from '../lib/utils.js';
+import { uid, money, num, todayStr } from '../lib/utils.js';
+import { smartIcon } from '../lib/smart.js';
 
 const HISTORY_KEY = 'jannah-market-assistant-v1';
 const MODE_KEY = 'jannah-market-assistant-mode';
@@ -15,7 +16,7 @@ const MODES = [
 const WELCOME = {
   role: 'assistant',
   source: '📱 محلي فوري',
-  content: '👋 أهلاً وسهلاً بك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 🌿\nخبيرة إدارة سوبر ماركت أخدمك باحترافية وإبداع: أجاوبك من بيانات متجرك فوراً، وأنفّذ إجراءات بالكلام أو الصوت، وأحلّل صور الفواتير والأصناف بالنموذج السحابي.\nجرّب: «كم مبيعات اليوم؟» أو «حلّل وضع المتجر» أو اسألني صوتياً 🎧',
+  content: '👋 أهلاً بيك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 👩‍💼\nجنبك في كل حاجة تخص المحل: مبيعات وأرباح ومخزون وصلاحية وآجل وموردين وخزنة. كلّمني بصوتك أو بالكتابة، ولو قلت لي «ضيف عميل كذا» أو «سجّل مصروف كذا» أو «زوّد مخزون كذا» هنفّذ لك على طول بعد ما توافق.\nجرّب تقول: «كم مبيعات النهارده؟» أو «حلّلي وضع المحل» 🎧',
 };
 
 const loadHistory = () => {
@@ -25,16 +26,42 @@ const loadHistory = () => {
   } catch { return []; }
 };
 
-const FEMALE_VOICE_HINTS = ['female', 'woman', 'salma', 'zariyah', 'layla', 'leila', 'maryam', 'noura', 'latifa', 'hessa', 'sara'];
+const FEMALE_VOICE_HINTS = ['salma', 'zariyah', 'zaria', 'layla', 'leila', 'maryam', 'mariam', 'noura', 'noora', 'latifa', 'hessa', 'sara', 'sarah', 'fatima', 'fatimah', 'amira', 'rania', 'female', 'woman'];
 
+// اختيار أفضل صوت عربي نسائي — أولوية قصوى للهجة المصرية ar-EG (مثل Salma)
 const pickArabicVoice = () => {
   try {
     const voices = window.speechSynthesis.getVoices() || [];
-    const ar = voices.filter((v) => /^ar/i.test(v.lang || ''));
-    if (!ar.length) return null;
-    return ar.find((v) => FEMALE_VOICE_HINTS.some((h) => String(v.name || '').toLowerCase().includes(h))) || ar[0];
+    if (!voices.length) return null;
+    const scoreVoice = (v) => {
+      const lang = String(v.lang || '').toLowerCase();
+      const name = String(v.name || '').toLowerCase();
+      let sc = 0;
+      if (lang === 'ar-eg') sc += 100; else if (lang.startsWith('ar')) sc += 40;
+      if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) sc += 60;
+      if (name.includes('salma')) sc += 30;
+      if (v.default) sc += 5;
+      return sc;
+    };
+    const ranked = [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+    const best = ranked[0];
+    if (best && String(best.lang || '').toLowerCase().startsWith('ar')) return best;
+    return ranked.find((v) => String(v.lang || '').toLowerCase().startsWith('ar')) || null;
   } catch { return null; }
 };
+
+// تجهيز النص للنطق البشري الطبيعي: حذف الرموز والروابط، وتحويل «ج.م» و«٪» لكلمات منطوقة واضحة
+const polishForSpeech = (content) => String(content || '')
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/https?:\/\/\S+/g, ' ')
+  .replace(/[☀-➿\u{1F000}-\u{1FAFF}️]/gu, '')
+  .replace(/\*\*/g, '')
+  .replace(/•/g, '. ')
+  .replace(/ج\.م/g, 'جنيه')
+  .replace(/٪|%/g, ' في المية')
+  .replace(/[—–]/g, '، ')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 export default function Assistant({ db, mutate, notify, go, open, onOpenChange }) {
   const [messages, setMessages] = useState(() => {
@@ -65,6 +92,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const fileRef = useRef(null);
   const voiceLoopRef = useRef(false);
   const busyRef = useRef(false);
+  const speakTokenRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -212,20 +240,43 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     }
     if (action.type === 'addProduct') {
       const pl = action.payload;
+      if (pl.barcode && dbRef.current.products.some((x) => x.barcode === String(pl.barcode))) {
+        const existing = dbRef.current.products.find((x) => x.barcode === String(pl.barcode));
+        notify(`الباركود ${pl.barcode} مسجل لصنف «${existing?.name || ''}» بالفعل — لم تتم الإضافة منعاً للتكرار`, 'err');
+        return;
+      }
+      let createdCategory = '';
       mutate((d) => {
+        let categoryId = pl.categoryId || '';
+        if (!categoryId && pl.category) {
+          const want = normalizeArabic(pl.category);
+          let cat = d.categories.find((c) => { const cn = normalizeArabic(c.name); return cn && (cn === want || cn.includes(want) || want.includes(cn)); });
+          if (!cat) {
+            cat = { id: uid('cat'), name: String(pl.category).trim(), icon: smartIcon(String(pl.category)), color: '#0b6b3a', code: '' };
+            d.categories.push(cat);
+            createdCategory = cat.name;
+          }
+          categoryId = cat.id;
+        }
+        let supplierId = '';
+        if (pl.supplierName) {
+          const sn = normalizeArabic(pl.supplierName);
+          const sup = d.suppliers.find((x) => { const n = normalizeArabic(x.name); return n && (n === sn || n.includes(sn) || sn.includes(n)); });
+          if (sup) supplierId = sup.id;
+        }
         const p = {
-          id: uid('p'), name: pl.name, barcode: String(Date.now()).slice(-8), sku: '',
-          categoryId: pl.categoryId || '', category: pl.category || '', brand: '',
-          unit: pl.unit || 'قطعة', cost: pl.cost || 0, price: pl.price || 0, wholesale: 0,
-          stock: pl.stock || 0, minStock: 3, expiry: '', supplierId: '', icon: '📦', active: true,
+          id: uid('p'), name: pl.name, barcode: pl.barcode ? String(pl.barcode) : String(Date.now()).slice(-8), sku: pl.sku || '',
+          categoryId, brand: pl.brand || '',
+          unit: pl.unit || 'قطعة', cost: pl.cost || 0, price: pl.price || 0, wholesale: pl.wholesale || 0,
+          stock: pl.stock || 0, minStock: Number.isFinite(Number(pl.minStock)) ? Number(pl.minStock) : 5, expiry: pl.expiry || '', supplierId, icon: pl.icon || smartIcon(pl.name), active: true,
         };
         d.products.push(p);
         if (pl.stock > 0) {
           d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: pl.name, type: 'IN', qty: pl.stock, reason: 'إضافة الصنف عبر المساعد الذكي', balanceAfter: pl.stock });
         }
       });
-      setDoneActions((s) => new Set(s).add(key));
-      append({ role: 'assistant', source: '📱 محلي فوري', content: `✅ تمت إضافة الصنف «${pl.name}» بسعر ${money(pl.price)}${pl.cost ? ` وتكلفة ${money(pl.cost)}` : ''} وكمية ${num(pl.stock, 0)}. هتلاقيه فوراً في شاشة الأصناف والكاشير، وتقدر تعدّل أي تفاصيل من هناك.` });
+      setDoneActions((st) => new Set(st).add(key));
+      append({ role: 'assistant', source: '📱 محلي فوري', content: `✅ تمت إضافة الصنف «${pl.name}» بسعر ${money(pl.price)}${pl.cost ? ` وتكلفة ${money(pl.cost)}` : ''} وكمية ${num(pl.stock, 0)}${createdCategory ? ` — وعملت لك تصنيف «${createdCategory}» جديد تلقائياً` : ''}. هتلاقيه فوراً في شاشة الأصناف والكاشير، وتقدر تعدّل أي تفاصيل من هناك.` });
       return;
     }
     if (action.type === 'addExpense') {
@@ -253,6 +304,115 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       } else {
         notify('الصنف لم يعد موجوداً — حدّث البيانات وحاول مجدداً', 'err');
       }
+    }
+    if (action.type === 'addCategory') {
+      const pl = action.payload;
+      const dup = dbRef.current.categories.find((c) => normalizeArabic(c.name) === normalizeArabic(pl.name));
+      if (dup) { notify(`التصنيف «${dup.name}» موجود بالفعل`, 'err'); return; }
+      mutate((d) => { d.categories.push({ id: uid('cat'), name: pl.name, icon: pl.icon || smartIcon(pl.name), color: '#0b6b3a', code: pl.code || '' }); });
+      setDoneActions((st) => new Set(st).add(key));
+      append({ role: 'assistant', source: '📱 محلي فوري', content: `✅ تمت إضافة التصنيف «${pl.name}»${pl.code ? ` بكود ${pl.code}` : ''} — هتلاقيه في «الأصناف والتصنيفات» وتقدر تنسب له أصناف من هناك.` });
+      return;
+    }
+    if (action.type === 'addCustomer' || action.type === 'addSupplier') {
+      const pl = action.payload;
+      const isSup = action.type === 'addSupplier';
+      const list = isSup ? dbRef.current.suppliers : dbRef.current.customers;
+      const digits = String(pl.phone || '').replace(/\D/g, '');
+      const dup = digits.length >= 8 ? list.find((x) => String(x.phone || '').replace(/\D/g, '') === digits) : null;
+      if (dup) { notify(`${isSup ? 'المورد' : 'العميل'} «${dup.name}» موجود بالفعل بنفس الرقم`, 'err'); return; }
+      mutate((d) => {
+        if (isSup) d.suppliers.push({ id: uid('sup'), name: pl.name, company: pl.company || '', phone: pl.phone || '', email: pl.email || '', address: pl.address || '', balance: pl.balance || 0, active: true });
+        else d.customers.push({ id: uid('cus'), name: pl.name, phone: pl.phone || '', address: pl.address || '', balance: pl.balance || 0, creditLimit: pl.creditLimit || 0, points: 0, lifetime: 0, lastPurchase: '', active: true });
+      });
+      setDoneActions((st) => new Set(st).add(key));
+      append({ role: 'assistant', source: '📱 محلي فوري', content: `✅ تمت إضافة ${isSup ? 'المورد' : 'العميل'} «${pl.name}»${pl.phone ? ` برقم ${pl.phone}` : ''}${pl.balance ? ` ورصيد ${money(pl.balance)}` : ''} — هتلاقيه في شاشة العملاء والموردين.` });
+      return;
+    }
+    if (action.type === 'addEmployee') {
+      const pl = action.payload;
+      mutate((d) => {
+        d.employees.push({ id: uid('emp'), name: pl.name, phone: pl.phone || '', salary: pl.salary || 0, role: pl.role || 'بائع', shift: pl.shift || 'صباحي', hireDate: todayStr(), pin: '', active: true });
+      });
+      setDoneActions((st) => new Set(st).add(key));
+      append({ role: 'assistant', source: '📱 محلي فوري', content: `✅ تمت إضافة الموظف «${pl.name}»${pl.role ? ` (${pl.role})` : ''}${pl.salary ? ` براتب ${money(pl.salary)}` : ''} — هتلاقيه في شاشة الموظفين والورديات.` });
+      return;
+    }
+    if (action.type === 'updateProduct') {
+      const pl = action.payload;
+      let result = '';
+      mutate((d) => {
+        const p = (pl.productId ? d.products.find((x) => x.id === pl.productId) : null) || matchProductByName(d.products, pl.productName);
+        if (!p) return;
+        const changes = [];
+        if (pl.price != null) { p.price = pl.price; changes.push(`سعر البيع بقى ${money(pl.price)}`); }
+        if (pl.cost != null) { p.cost = pl.cost; changes.push(`سعر الشراء بقى ${money(pl.cost)}`); }
+        if (pl.wholesale != null) { p.wholesale = pl.wholesale; changes.push(`سعر الجملة بقى ${money(pl.wholesale)}`); }
+        if (pl.minStock != null) { p.minStock = pl.minStock; changes.push(`حد إعادة الطلب بقى ${num(pl.minStock, 0)}`); }
+        if (changes.length) result = `✅ حدّثت «${p.name}»: ${changes.join(' · ')}.`;
+      });
+      if (result) {
+        setDoneActions((st) => new Set(st).add(key));
+        append({ role: 'assistant', source: '📱 محلي فوري', content: result });
+      } else {
+        notify('الصنف مش موجود أو مفيش تعديل صالح — حدّث البيانات وحاول تاني', 'err');
+      }
+      return;
+    }
+    if (action.type === 'recordPayment') {
+      const pl = action.payload;
+      const isSup = pl.partyType === 'supplier';
+      let result = '';
+      mutate((d) => {
+        const list = isSup ? d.suppliers : d.customers;
+        const want = normalizeArabic(pl.partyName);
+        const party = list.find((x) => normalizeArabic(x.name) === want) || list.find((x) => { const n = normalizeArabic(x.name); return n && (n.includes(want) || want.includes(n)); });
+        if (!party) return;
+        let amt = Math.min(Number(pl.amount) || 0, Math.max(0, Number(party.balance) || 0));
+        if (amt <= 0) { result = 'NO_BALANCE'; return; }
+        amt = Math.round(amt * 100) / 100;
+        if (isSup) {
+          let left = amt;
+          const pos = d.purchases.filter((po) => po.supplierId === party.id && po.status === 'مستلم' && po.paid < po.total).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+          for (const po of pos) { const due = po.total - po.paid; const part = Math.min(due, left); po.paid = Math.round((po.paid + part) * 100) / 100; left = Math.round((left - part) * 100) / 100; if (left <= 0) break; }
+          party.balance = Math.max(0, Math.round(((Number(party.balance) || 0) - amt) * 100) / 100);
+          d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'supplier', partyId: party.id, amount: amt, method: 'من الخزنة', notes: 'سداد مورد عبر جنة' });
+          result = `✅ اتسدّد للمورد «${party.name}» مبلغ ${money(amt)} من الخزنة${amt < Number(pl.amount) ? ` (المستحق كان ${money(pl.amount)} فدفعنا المتاح بس)` : ''} — المتبقي له دلوقتي ${money(party.balance)}.`;
+        } else {
+          party.balance = Math.max(0, Math.round(((Number(party.balance) || 0) - amt) * 100) / 100);
+          d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'customer', partyId: party.id, amount: amt, method: 'نقدي بالخزنة', notes: 'سداد آجل عبر جنة' });
+          result = `✅ اتسجّل دفع العميل «${party.name}» بمبلغ ${money(amt)} في الخزنة${amt < Number(pl.amount) ? ` (المستحق كان ${money(pl.amount)} فسجّلنا المتاح بس)` : ''} — المتبقي عليه دلوقتي ${money(party.balance)}.`;
+        }
+      });
+      if (result === 'NO_BALANCE') {
+        notify('مفيش رصيد مستحق لهذا الطرف حالياً', 'err');
+      } else if (result) {
+        setDoneActions((st) => new Set(st).add(key));
+        append({ role: 'assistant', source: '📱 محلي فوري', content: result });
+      } else {
+        notify('الطرف مش موجود — حدّث البيانات وحاول تاني', 'err');
+      }
+      return;
+    }
+    if (action.type === 'setAttendance') {
+      const pl = action.payload;
+      let result = '';
+      mutate((d) => {
+        const want = normalizeArabic(pl.employeeName);
+        const emp = d.employees.find((e) => normalizeArabic(e.name) === want) || d.employees.find((e) => { const n = normalizeArabic(e.name); return n && (n.includes(want) || want.includes(n)); });
+        if (!emp) return;
+        const today = todayStr();
+        d.attendance = d.attendance || {};
+        d.attendance[today] = { ...(d.attendance[today] || {}), [emp.id]: pl.status };
+        result = `✅ اتسجّل «${emp.name}» ${pl.status} النهارده.`;
+      });
+      if (result) {
+        setDoneActions((st) => new Set(st).add(key));
+        append({ role: 'assistant', source: '📱 محلي فوري', content: result });
+      } else {
+        notify('الموظف مش موجود — حدّث البيانات وحاول تاني', 'err');
+      }
+      return;
     }
   };
 
@@ -324,6 +484,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   };
 
   const stopVoiceLoop = () => {
+    speakTokenRef.current += 1;
     voiceLoopRef.current = false;
     setVoiceLoop(false);
     try { recognitionRef.current?.stop(); } catch { }
@@ -343,7 +504,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     setVoiceLoop(true);
     notify('🎧 المحادثة الصوتية المباشرة شغالة — اتكلم، وجنة هترد بصوتها وتكمل معاك. للإيقاف اضغط ⏹');
     if ('speechSynthesis' in window) {
-      speakText('أهلاً وسهلاً بك. أنا جنة، مستشارتك الذكية في جنة ماركت. تفضّل بالحديث، فأنا جاهزة لسماعك.', { onDone: () => maybeStartListening() });
+      speakText('أهلاً وسهلاً بيك. أنا جنة، مستشارتك الذكية في جنة ماركت. اتفضّل اتكلم، أنا جاهزة أسمعك وهنمشي خطوة بخطوة سوا.', { onDone: () => maybeStartListening() });
     } else {
       startListening();
     }
@@ -359,30 +520,41 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   const speakText = (content, { onDone, id } = {}) => {
     if (!('speechSynthesis' in window)) { onDone?.(); return false; }
-    const clean = String(content || '').replace(/[☀-➿\u{1F000}-\u{1FAFF}️]/gu, '').replace(/\s+/g, ' ');
-    if (!clean.trim()) { onDone?.(); return false; }
-    const u = new SpeechSynthesisUtterance(clean);
-    u.lang = 'ar-EG';
-    u.rate = 1.02;
-    const voice = pickArabicVoice();
-    try { if (voice) u.voice = voice; } catch { }
+    const clean = polishForSpeech(content);
+    if (!clean) { onDone?.(); return false; }
+    const token = ++speakTokenRef.current;
+    // نطق طبيعي على دفعات بجمل كاملة مع وقفات خفيفة بينها — أشبه بالكلام البشري
+    const parts = clean.split(/(?<=[.!؟?])\s+/).map((x) => x.trim()).filter(Boolean);
+    const chunks = parts.length ? parts : [clean];
     let finished = false;
     const finish = () => {
       if (finished) return;
       finished = true;
-      setSpeakingId(null);
+      if (speakTokenRef.current === token) setSpeakingId(null);
       onDone?.();
     };
-    u.onend = finish;
-    u.onerror = finish;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
+    const speakPart = (i) => {
+      if (speakTokenRef.current !== token) return;
+      if (i >= chunks.length) { finish(); return; }
+      const u = new SpeechSynthesisUtterance(chunks[i]);
+      u.lang = 'ar-EG';
+      u.rate = 0.98;
+      u.pitch = 1.05;
+      const voice = pickArabicVoice();
+      try { if (voice) u.voice = voice; } catch { }
+      u.onend = () => speakPart(i + 1);
+      u.onerror = () => speakPart(i + 1);
+      try { window.speechSynthesis.speak(u); } catch { speakPart(i + 1); }
+    };
+    try { window.speechSynthesis.cancel(); } catch { }
     setSpeakingId(id ?? -1);
+    speakPart(0);
     return true;
   };
 
   const speak = (m, i) => {
     if (speakingId === i) {
+      speakTokenRef.current += 1;
       window.speechSynthesis.cancel();
       setSpeakingId(null);
       return;

@@ -5,6 +5,7 @@ export const seedDB = () => ({
     receiptMsg: '',
     invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0,
     pointsPer100: 1, pointValue: 1,
+    driveClientId: '', driveAuto: false, driveIntervalHours: 24, lastDriveBackup: 0,
   },
   categories: [], products: [], suppliers: [], customers: [], employees: [],
   coupons: [], sales: [], purchases: [], expenses: [], movements: [],
@@ -19,6 +20,7 @@ const SETTING_DEFAULTS = {
   taxRate: 14, taxIncluded: true, currency: 'ج.م',
   receiptMsg: '',
   invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
+  driveClientId: '', driveAuto: false, driveIntervalHours: 24, lastDriveBackup: 0,
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 

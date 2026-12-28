@@ -1,4 +1,7 @@
 import { money, num, todayStr, addDays, daysUntil, productAlerts } from './utils.js';
+import { parseSmartPerson, parseSmartEmployee, smartIcon } from './smart.js';
+
+const cleanPhone = (v) => String(v || '').replace(/[^\d+]/g, '').slice(0, 16);
 
 export const normalizeArabic = (s) =>
   String(s || '')
@@ -23,11 +26,11 @@ const signedProfit = (s) => (s.type === 'return' ? -Math.abs(numOf(s.profit)) : 
 const round2 = (v) => Math.round(v * 100) / 100;
 
 export const DEFAULT_SUGGESTIONS = [
-  'كم مبيعات اليوم؟',
-  'حلل وضع المتجر',
-  'ايه قرب يخلص في المخزون؟',
+  'كم مبيعات النهارده؟',
+  'حلل وضع المحل',
   'مين عليه آجل؟',
-  '📷 صوّر فاتورة مورد',
+  'ضيف عميل محمد علي 01012345678',
+  'سجل مصروف بنزين 300',
 ];
 
 const VALID_VIEWS = ['dashboard', 'pos', 'products', 'inventory', 'purchases', 'sales', 'people', 'employees', 'treasury', 'reports', 'settings'];
@@ -59,18 +62,25 @@ export function parseCloudActions(text) {
           type: 'addProduct', label: 'تنفيذ: إضافة الصنف ✓',
           payload: {
             name: String(p.name).trim(), price: round2(Number(p.price)), cost: round2(Number(p.cost) || 0),
-            stock: Math.max(0, Number(p.stock) || 0), unit: String(p.unit || 'قطعة'), categoryId: '', category: '',
+            wholesale: round2(Number(p.wholesale) || 0), stock: Math.max(0, Number(p.stock) || 0),
+            unit: String(p.unit || 'قطعة'), barcode: String(p.barcode || '').trim(), sku: String(p.sku || '').trim(),
+            brand: String(p.brand || '').trim(), expiry: String(p.expiry || '').slice(0, 10),
+            minStock: Number.isFinite(Number(p.minStock)) && Number(p.minStock) >= 0 ? Math.round(Number(p.minStock)) : 5,
+            icon: String(p.icon || '').trim() || smartIcon(String(p.name)),
+            categoryId: '', category: String(p.category || p.categoryName || '').trim(), supplierName: String(p.supplierName || p.supplier || '').trim(),
           },
         });
       }
     } else if (a.type === 'addExpense') {
       const p = a.payload || {};
       if (Number(p.amount) > 0) {
+        const METHODS_OK = ['من الخزنة', 'بطاقة', 'محفظة إلكترونية', 'تحويل بنكي'];
         actions.push({
-          type: 'addExpense', label: 'تنفيذ: تسجيل المصروف ✓',
+          type: 'addExpense', label: p.kind === 'إيراد' ? 'تنفيذ: تسجيل الإيراد ✓' : 'تنفيذ: تسجيل المصروف ✓',
           payload: {
             title: String(p.title || 'مصروف').trim(), amount: round2(Number(p.amount)),
-            category: String(p.category || 'أخرى'), kind: 'مصروف', method: 'من الخزنة',
+            category: String(p.category || 'أخرى'), kind: p.kind === 'إيراد' ? 'إيراد' : 'مصروف',
+            method: METHODS_OK.includes(String(p.method || '')) ? String(p.method) : 'من الخزنة',
             date: todayStr(), notes: 'سُجّل عبر جنة (المساعد الذكي)',
           },
         });
@@ -83,6 +93,79 @@ export function parseCloudActions(text) {
         actions.push({ type: 'adjustStock', label: 'تنفيذ: ضبط المخزون ✓', payload: { productName: name, mode: 'set', setTo: Number(p.setTo) } });
       } else if (Number.isFinite(Number(p.delta)) && Number(p.delta) !== 0) {
         actions.push({ type: 'adjustStock', label: 'تنفيذ: تعديل المخزون ✓', payload: { productName: name, mode: 'add', delta: Number(p.delta) } });
+      }
+    } else if (a.type === 'addCategory') {
+      const p = a.payload || {};
+      const nm = String(p.name || '').trim();
+      if (nm.length >= 2) {
+        actions.push({ type: 'addCategory', label: 'تنفيذ: إضافة التصنيف ✓', payload: { name: nm, code: String(p.code || '').trim(), icon: String(p.icon || '').trim() || smartIcon(nm) } });
+      }
+    } else if (a.type === 'addCustomer' || a.type === 'addSupplier') {
+      const p = a.payload || {};
+      const nm = String(p.name || '').trim();
+      const isSup = a.type === 'addSupplier';
+      if (nm.length >= 2) {
+        actions.push({
+          type: a.type, label: isSup ? 'تنفيذ: إضافة المورد ✓' : 'تنفيذ: إضافة العميل ✓',
+          payload: {
+            name: nm, phone: cleanPhone(p.phone), address: String(p.address || '').trim(),
+            company: isSup ? String(p.company || '').trim() : '', email: isSup ? String(p.email || '').trim() : '',
+            balance: Math.max(0, round2(Number(p.balance) || 0)),
+            creditLimit: isSup ? 0 : Math.max(0, round2(Number(p.creditLimit) || 0)),
+          },
+        });
+      }
+    } else if (a.type === 'addEmployee') {
+      const p = a.payload || {};
+      const nm = String(p.name || '').trim();
+      const ROLES_OK = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
+      if (nm.length >= 2) {
+        actions.push({
+          type: 'addEmployee', label: 'تنفيذ: إضافة الموظف ✓',
+          payload: {
+            name: nm, phone: cleanPhone(p.phone), salary: Math.max(0, round2(Number(p.salary) || 0)),
+            role: ROLES_OK.includes(String(p.role || '')) ? String(p.role) : 'بائع',
+            shift: ['صباحي', 'مسائي', 'ليلي'].includes(String(p.shift || '')) ? String(p.shift) : 'صباحي',
+          },
+        });
+      }
+    } else if (a.type === 'addIncome') {
+      const p = a.payload || {};
+      if (Number(p.amount) > 0) {
+        actions.push({
+          type: 'addExpense', label: 'تنفيذ: تسجيل الإيراد ✓',
+          payload: {
+            title: String(p.title || 'إيراد').trim(), amount: round2(Number(p.amount)),
+            category: String(p.category || 'أخرى'), kind: 'إيراد', method: 'من الخزنة',
+            date: todayStr(), notes: 'سُجّل عبر جنة (المساعد الذكي)',
+          },
+        });
+      }
+    } else if (a.type === 'updateProduct') {
+      const p = a.payload || {};
+      const nm = String(p.productName || p.name || '').trim();
+      const upd = {};
+      if (Number(p.price) > 0) upd.price = round2(Number(p.price));
+      if (p.cost !== undefined && p.cost !== '' && Number.isFinite(Number(p.cost))) upd.cost = Math.max(0, round2(Number(p.cost)));
+      if (Number(p.wholesale) > 0) upd.wholesale = round2(Number(p.wholesale));
+      if (p.minStock !== undefined && p.minStock !== '' && Number.isFinite(Number(p.minStock))) upd.minStock = Math.max(0, Math.round(Number(p.minStock)));
+      if (nm && Object.keys(upd).length) {
+        actions.push({ type: 'updateProduct', label: 'تنفيذ: تحديث الصنف ✓', payload: { productName: nm, ...(p.productId ? { productId: String(p.productId) } : {}), ...upd } });
+      }
+    } else if (a.type === 'recordPayment') {
+      const p = a.payload || {};
+      const nm = String(p.partyName || p.name || '').trim();
+      if (nm && Number(p.amount) > 0 && (p.partyType === 'customer' || p.partyType === 'supplier')) {
+        actions.push({
+          type: 'recordPayment', label: p.partyType === 'supplier' ? 'تنفيذ: سداد المورد ✓' : 'تنفيذ: تسجيل دفعة العميل ✓',
+          payload: { partyType: p.partyType, partyName: nm, amount: round2(Number(p.amount)) },
+        });
+      }
+    } else if (a.type === 'setAttendance') {
+      const p = a.payload || {};
+      const nm = String(p.employeeName || p.name || '').trim();
+      if (nm && ['حاضر', 'غياب', 'إجازة'].includes(String(p.status || ''))) {
+        actions.push({ type: 'setAttendance', label: 'تنفيذ: تسجيل الحضور ✓', payload: { employeeName: nm, status: String(p.status) } });
       }
     }
   }
@@ -388,13 +471,13 @@ export function answerLocal(db, question, opts = {}) {
     const lines = [];
     if (focus === 'profit') {
       const margin = s.net > 0 ? ((s.profit / s.net) * 100).toFixed(1) : '0';
-      lines.push(`📈 ربح ${per.label} التقديري: ${money(s.profit)} (بعد خصم تكلفة البضاعة).`);
+      lines.push(`📈 الربح التقديري ${per.id === 'today' ? 'النهارده' : per.label}: ${money(s.profit)} (بعد ما خصمنا تكلفة البضاعة).`);
       lines.push(`• صافي المبيعات: ${money(s.net)} بهامش ربح ${margin}% تقريباً.`);
     } else if (focus === 'tax') {
-      lines.push(`🧾 ضريبة القيمة المضافة (${numOf(db?.settings?.taxRate)}% المدمجة في الأسعار) ${per.label}: ${money(s.tax)}.`);
+      lines.push(`🧾 الضريبة المدمجة في الأسعار (${numOf(db?.settings?.taxRate)}%) ${per.id === 'today' ? 'النهارده' : per.label}: ${money(s.tax)}.`);
       lines.push(`• صافي المبيعات شامل الضريبة: ${money(s.net)} — الربح قبل الضريبة مخصوماً منه التكلفة: ${money(s.profit)}.`);
     } else {
-      lines.push(`💰 صافي مبيعات ${per.label}: ${money(s.net)}`);
+      lines.push(`💰 مبيعات ${per.id === 'today' ? 'النهارده' : per.label} الصافية: ${money(s.net)}`);
       lines.push(`• الربح التقديري: ${money(s.profit)} · الضريبة المدمجة: ${money(s.tax)}`);
       lines.push(`• عدد الفواتير: ${num(s.count, 0)}${s.rets.length ? ` · مرتجعات: ${num(s.rets.length, 0)} بقيمة ${money(s.returnsValue)}` : ''} · متوسط الفاتورة: ${money(s.avg)}`);
       if (per.id === 'today') {
@@ -416,10 +499,10 @@ export function answerLocal(db, question, opts = {}) {
     const margin = numOf(p.price) > 0 ? (((numOf(p.price) - numOf(p.cost)) / numOf(p.price)) * 100).toFixed(1) : null;
     const lines = [`📦 «${p.name}»`];
     lines.push(`• سعر البيع: ${money(p.price)}${numOf(p.wholesale) ? ` · الجملة: ${money(p.wholesale)}` : ''} · التكلفة: ${money(p.cost)}${margin ? ` (هامش ${margin}%)` : ''}`);
-    lines.push(`• المخزون الحالي: ${num(numOf(p.stock), 1)} ${p.unit || 'قطعة'} (حد إعادة الطلب: ${num(numOf(p.minStock), 0)})`);
+    lines.push(`• المخزون دلوقتي: ${num(numOf(p.stock), 1)} ${p.unit || 'قطعة'} (حد إعادة الطلب: ${num(numOf(p.minStock), 0)})`);
     if (p.expiry) lines.push(`• الصلاحية: ${p.expiry} (باقي ${daysUntil(p.expiry)} يوم)`);
     if (p.barcode) lines.push(`• الباركود: ${p.barcode}`);
-    if (sold30) lines.push(`• مبيعات آخر 30 يوم: ${num(sold30.qty, 1)} وحدة بقيمة ${money(round2(sold30.revenue))}.`);
+    if (sold30) lines.push(`• اتباع آخر 30 يوم: ${num(sold30.qty, 1)} وحدة بقيمة ${money(round2(sold30.revenue))}.`);
     const alerts = productAlerts(p);
     if (alerts.length) lines.push(`• ⚠️ ${alerts.map((a) => a.label).join(' · ')}`);
     return lines.join('\n');
@@ -431,7 +514,7 @@ export function answerLocal(db, question, opts = {}) {
 
   if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
     return reply([
-      `👋 أهلاً وسهلاً بك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة»، مستشارتك الذكية — خبيرة إدارة سوبر ماركت أخدم متجرك باحترافية وإبداع، وأقدر أساعدك في:`,
+      `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة»، مستشارتك الذكية — خبيرة إدارة سوبر ماركت أخدم متجرك باحترافية وإبداع، وأقدر أساعدك في:`,
       '• 📊 المبيعات والأرباح لأي فترة: «كم مبيعات اليوم؟» «ربح الشهر كام؟»',
       '• 📦 حالة صنف: «سعر اللبن كام؟» «المخزون قرب يخلص؟» «صلاحية الجبن؟»',
       '• 👥 الآجل والموردون: «مين عليه فلوس؟» «علينا كام للموردين؟»',
@@ -498,6 +581,85 @@ export function answerLocal(db, question, opts = {}) {
       }
     }
     return reply('📦 حدّد الصنف والكمية بوضوح، مثال: «زوّد مخزون اللبن بـ 10» أو «مخزون السكر بقى 5».', 'adjustStock.help');
+  }
+
+
+  // ─── صلاحيات التنفيذ الكاملة بالكلام (مقترحات بموافقة المستخدم بزر «تنفيذ» — لا تنفيذ صامت أبداً) ───
+  if (/(ضيف|اضف|سجل).{0,18}(عميل|زبون)/.test(q) || /^عميل جديد/.test(q)) {
+    const p = parseSmartPerson(raw);
+    if (p.name && p.name.length >= 2) {
+      const dup = arr(db, 'customers').find((c) => (p.phone && String(c.phone || '').replace(/\D/g, '') === String(p.phone).replace(/\D/g, '')) || normalizeArabic(c.name) === normalizeArabic(p.name));
+      if (dup) return reply(`ℹ️ العميل «${dup.name}» موجود بالفعل عندك${dup.phone ? ` برقم ${dup.phone}` : ''} — لو عايز تعدّل بياناته افتح شاشة العملاء والموردين.`, 'addCustomer.exists');
+      return reply(`📝 هضيف عميل جديد: «${p.name}»${p.phone ? ` — موبايل ${p.phone}` : ''}${p.balance ? ` — رصيد آجل ${money(p.balance)}` : ''}${p.creditLimit ? ` — حد ائتمان ${money(p.creditLimit)}` : ''}.\nاضغط «تنفيذ» للإضافة، أو عدّل الصيغة وقولي من تاني.`, 'addCustomer.draft', { actions: [{ type: 'addCustomer', label: 'تنفيذ: إضافة العميل ✓', payload: { name: p.name, phone: p.phone || '', address: p.address || '', company: '', email: '', balance: p.balance || 0, creditLimit: p.creditLimit || 0 } }] });
+    }
+    return reply('📝 قولي اسم العميل على الأقل، مثال: «ضيف عميل محمد علي 01012345678».', 'addCustomer.help');
+  }
+
+  if (/(ضيف|اضف|سجل).{0,18}(مورد|شركه)/.test(q)) {
+    const p = parseSmartPerson(raw);
+    if (p.name && p.name.length >= 2) {
+      const dup = arr(db, 'suppliers').find((x) => (p.phone && String(x.phone || '').replace(/\D/g, '') === String(p.phone).replace(/\D/g, '')) || normalizeArabic(x.name) === normalizeArabic(p.name));
+      if (dup) return reply(`ℹ️ المورد «${dup.name}» موجود بالفعل عندك — لو عايز تعدّل بياناته افتح شاشة العملاء والموردين.`, 'addSupplier.exists');
+      return reply(`📝 هضيف مورد جديد: «${p.name}»${p.phone ? ` — موبايل ${p.phone}` : ''}${p.balance ? ` — مستحق له حالياً ${money(p.balance)}` : ''}.\nاضغط «تنفيذ» للإضافة، أو عدّل الصيغة وقولي من تاني.`, 'addSupplier.draft', { actions: [{ type: 'addSupplier', label: 'تنفيذ: إضافة المورد ✓', payload: { name: p.name, phone: p.phone || '', address: p.address || '', company: '', email: p.email || '', balance: p.balance || 0, creditLimit: 0 } }] });
+    }
+    return reply('📝 قولي اسم المورد على الأقل، مثال: «ضيف مورد شركة النيل 01012345678».', 'addSupplier.help');
+  }
+
+  if (/(ضيف|اضف|سجل).{0,18}(موظف|عامل|كاشير جديد|كاشيره)/.test(q)) {
+    const p = parseSmartEmployee(raw);
+    if (p.name && p.name.length >= 2) {
+      const dup = arr(db, 'employees').find((e) => (p.phone && String(e.phone || '').replace(/\D/g, '') === String(p.phone).replace(/\D/g, '')) || normalizeArabic(e.name) === normalizeArabic(p.name));
+      if (dup) return reply(`ℹ️ «${dup.name}» موجود بالفعل في الموظفين — لو عايز تعدّل بياناته افتح شاشة الموظفين.`, 'addEmployee.exists');
+      return reply(`📝 هضيف موظف جديد: «${p.name}»${p.role ? ` — ${p.role}` : ''}${p.salary ? ` — راتب ${money(p.salary)}` : ''}${p.shift ? ` — وردية ${p.shift}` : ''}${p.phone ? ` — موبايل ${p.phone}` : ''}.\nاضغط «تنفيذ» للإضافة، أو عدّل الصيغة وقولي من تاني.`, 'addEmployee.draft', { actions: [{ type: 'addEmployee', label: 'تنفيذ: إضافة الموظف ✓', payload: { name: p.name, phone: p.phone || '', salary: p.salary || 0, role: p.role || 'بائع', shift: p.shift || 'صباحي' } }] });
+    }
+    return reply('📝 قولي اسم الموظف على الأقل، مثال: «ضيف موظف كريم سامي كاشير راتب 6000 صباحي».', 'addEmployee.help');
+  }
+
+  if (/(ضيف|اضف|اعمل|انشئ|أسس).{0,18}(تصنيف|قسم)/.test(q)) {
+    const codeM = raw.match(/\d{4,}/);
+    const nm = raw.replace(/ضيف|اضف|اعمل|انشئ|أنشئ|تصنيف|قسم|جديد|اضافه|إضافة/g, ' ').replace(/\d{4,}/g, ' ').replace(/[،:؛\-–—|]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (nm.length >= 2) {
+      const dup = arr(db, 'categories').find((c) => normalizeArabic(c.name) === normalizeArabic(nm));
+      if (dup) return reply(`ℹ️ التصنيف «${dup.name}» موجود بالفعل عندك.`, 'addCategory.exists');
+      return reply(`📝 هضيف تصنيف جديد: «${nm}»${codeM ? ` — كود ${codeM[0]}` : ''} بأيقونة ${smartIcon(nm)}.\nاضغط «تنفيذ» للإضافة، أو عدّل الصيغة وقولي من تاني.`, 'addCategory.draft', { actions: [{ type: 'addCategory', label: 'تنفيذ: إضافة التصنيف ✓', payload: { name: nm, code: codeM ? codeM[0] : '', icon: smartIcon(nm) } }] });
+    }
+    return reply('📝 قولي اسم التصنيف، مثال: «ضيف تصنيف مشروبات غازية».', 'addCategory.help');
+  }
+
+  {
+    const priceField = /تكلفه|تكلفة/.test(q) ? 'cost' : (/جمله|جملة/.test(q) ? 'wholesale' : (/سعر/.test(q) ? 'price' : null));
+    if (priceField && /(خلي|اجعل|غير|عدل|بقي|بقينا|يكون|اصبح|يبقي|يبقى)/.test(q)) {
+      const cand = findEntities(products, raw, 'name', 0.5)[0];
+      const nums = numbersIn(q);
+      if (cand && nums.length) {
+        const fieldLabel = priceField === 'price' ? 'سعر البيع' : priceField === 'cost' ? 'سعر الشراء' : 'سعر الجملة';
+        return reply(`📝 هخلي ${fieldLabel} «${cand.e.name}» يبقى ${money(nums[0])} (حالياً: ${money(priceField === 'price' ? cand.e.price : priceField === 'cost' ? cand.e.cost : cand.e.wholesale)}).\nاضغط «تنفيذ» للتأكيد.`, 'updateProduct.draft', { actions: [{ type: 'updateProduct', label: 'تنفيذ: تحديث الصنف ✓', payload: { productId: cand.e.id, productName: cand.e.name, [priceField]: nums[0] } }] });
+      }
+      return reply('📝 حدّد الصنف والسعر الجديد بوضوح، مثال: «خلي سعر اللبن 35».', 'updateProduct.help');
+    }
+  }
+
+  if (/(سجل(ي)?|سدد(نا|ت)?|استلم(ت|نا)|قبض(ت|نا)|خد(ت|نا)|دفع(نا|ت)).{0,35}(دفعه|فلوس|مبلغ|سداد|تحصيل|لشركه|لمورد|من العميل|للعميل|لـ)/.test(q) || /سددنا|سددت/.test(q)) {
+    const supHit = findEntities(arr(db, 'suppliers'), raw, 'name', 0.5)[0];
+    const custHit = findEntities(arr(db, 'customers'), raw, 'name', 0.5)[0];
+    const amt = numbersIn(q)[0];
+    let partyType = null; let party = null;
+    if (supHit && (/مورد|شركه|سدد/.test(q) || !custHit)) { partyType = 'supplier'; party = supHit.e; }
+    else if (custHit) { partyType = 'customer'; party = custHit.e; }
+    if (party && amt > 0) {
+      const isSup = partyType === 'supplier';
+      return reply(`📝 هسجّل ${isSup ? 'سداد' : 'دفعة'} ${isSup ? 'للمورد' : 'من العميل'} «${party.name}» بمبلغ ${money(amt)}${isSup ? ' من الخزنة' : ' في الخزنة'} (المستحق الحالي: ${money(party.balance || 0)}).\nاضغط «تنفيذ» للتسجيل.`, 'recordPayment.draft', { actions: [{ type: 'recordPayment', label: isSup ? 'تنفيذ: سداد المورد ✓' : 'تنفيذ: تسجيل دفعة العميل ✓', payload: { partyType, partyName: party.name, amount: amt } }] });
+    }
+    return reply('📝 قولي اسم العميل أو المورد والمبلغ بوضوح، مثال: «سجل دفعة من محمد علي 500» أو «سددنا لشركة النيل 1000».', 'recordPayment.help');
+  }
+
+  if (/(سجل|علم|علّم).{0,20}(حضور|غياب|اجازه|اجازة|حاضر|غايب)/.test(q)) {
+    const empHit = findEntities(arr(db, 'employees'), raw, 'name', 0.4)[0];
+    const status = /غايب|غياب/.test(q) ? 'غياب' : (/اجازه|اجازة/.test(q) ? 'إجازة' : 'حاضر');
+    if (empHit) {
+      return reply(`📝 هسجّل «${empHit.e.name}» ${status} النهارده.\nاضغط «تنفيذ» للتأكيد.`, 'setAttendance.draft', { actions: [{ type: 'setAttendance', label: 'تنفيذ: تسجيل الحضور ✓', payload: { employeeName: empHit.e.name, status } }] });
+    }
+    return reply('📝 قولي اسم الموظف والحالة بوضوح، مثال: «سجل حضور كريم سامي» أو «سجل غياب فلان».', 'setAttendance.help');
   }
 
   const productHit = findEntities(products, raw, 'name', 0.5)[0];
@@ -583,8 +745,8 @@ export function answerLocal(db, question, opts = {}) {
   if (/مين عليه|عليهم ايه|مديون|ديون العملاء|اجل العملاء|آجل العملاء|المديونين/.test(q) || (/اجل|آجل/.test(q) && /مين|عليهم|عملاء|ديون/.test(q))) {
     const debtors = arr(db, 'customers').filter((c) => numOf(c.balance) > 0).sort((a, b) => numOf(b.balance) - numOf(a.balance));
     const total = debtors.reduce((a, c) => a + numOf(c.balance), 0);
-    if (!debtors.length) return reply('✅ لا يوجد آجل مستحق على أي عميل حالياً.', 'debtors');
-    const lines = [`👥 إجمالي الآجل على العملاء: ${money(round2(total))} (${num(debtors.length, 0)} عميل):`];
+    if (!debtors.length) return reply('✅ مفيش آجل مستحق على أي عميل دلوقتي — الدنيا روقان.', 'debtors');
+    const lines = [`👥 إجمالي الآجل اللي على العملاء: ${money(round2(total))} (${num(debtors.length, 0)} عميل):`];
     debtors.slice(0, 8).forEach((c) => {
       const near = numOf(c.creditLimit) > 0 && numOf(c.balance) >= numOf(c.creditLimit) * 0.8;
       lines.push(`• ${c.name}: ${money(c.balance)}${near ? ' — ⚠️ قرب حد الائتمان' : ''}`);
@@ -608,7 +770,7 @@ export function answerLocal(db, question, opts = {}) {
     const expToday = arr(db, 'expenses').filter((e) => e.date === today && e.method === 'من الخزنة').reduce((a, e) => a + (e.kind === 'إيراد' ? -numOf(e.amount) : numOf(e.amount)), 0);
     const collected = arr(db, 'cashPayments').filter((p) => p.partyType === 'customer' && dayOf(p) === today).reduce((a, p) => a + numOf(p.amount), 0);
     return reply([
-      `💰 رصيد الخزنة الحالي (نقدي): ${money(bal)}`,
+      `💰 معاك في الخزنة نقداً دلوقتي: ${money(bal)}`,
       `• دخل اليوم نقداً: مبيعات ${money(round2(cashToday))} + تحصيل آجل ${money(round2(collected))}`,
       `• خرج اليوم من الخزنة: ${money(round2(expToday))} مصروفات وإيرادات`,
     ].join('\n'), 'treasury', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة ←' }] });
@@ -673,7 +835,7 @@ export function answerLocal(db, question, opts = {}) {
     const payTotal = round2(arr(db, 'suppliers').reduce((a, s) => a + Math.max(0, numOf(s.balance)), 0));
     const lines = [`👩‍💼 تحليل «جنة» الاستشاري — ${db?.settings?.storeName || 'جنة ماركت'} (من بيانات جهازك، بدون إنترنت):`];
     const deltaPct = sY.net > 0 ? ((sT.net - sY.net) / sY.net) * 100 : 0;
-    lines.push(`• مبيعات اليوم ${money(sT.net)} بربح ${money(sT.profit)} (${num(sT.count, 0)} فاتورة)${sY.count ? ` — ${deltaPct >= 0 ? '⬆️ أعلى من أمس بـ' : '⬇️ أقل من أمس بـ'} ${num(Math.abs(deltaPct), 0)}%` : ''}.`);
+    lines.push(`• مبيعات النهارده ${money(sT.net)} بربح ${money(sT.profit)} (${num(sT.count, 0)} فاتورة)${sY.count ? ` — ${deltaPct >= 0 ? '⬆️ أعلى من أمس بـ' : '⬇️ أقل من أمس بـ'} ${num(Math.abs(deltaPct), 0)}%` : ''}.`);
     lines.push(`• هذا الشهر: ${money(sM.net)} بربح ${money(sM.profit)} · الخزنة الآن: ${money(safeBalanceLocal(db))}.`);
     if (urgent.length) lines.push(`• 🚨 ${num(urgent.length, 0)} صنف يحتاج طلب عاجل (أولهم: ${urgent.slice(0, 3).map((r) => r.p.name).join('، ')}).`);
     if (expSoon.length) lines.push(`• ⏰ ${num(expSoon.length, 0)} صنف منتهي الصلاحية يحتاج معالجة فورية.`);
@@ -689,7 +851,7 @@ export function answerLocal(db, question, opts = {}) {
   if (productHit) return reply(productCard(productHit.e), 'product.card');
 
   return reply([
-    '🤔 سؤال يستحق تحليلاً أعمق من بياناتي المحلية الفورية — وأنا جاهزة له بالنموذج السحابي.',
+    '🤔 السؤال ده محتاج تحليل أعمق من بياناتي المحلية — وأنا جاهزة له بالنموذج السحابي.',
     'أنا أقدر أجاوب فوراً عن: المبيعات والأرباح لأي فترة، سعر ومخزون أي صنف، قرب النفاد والصلاحية، الآجل والموردين، الخزنة والمصروفات، المشتريات والحضور، وكمان أنفّذ إضافات وتعديلات بالكلام.',
     'فعّل نموذجاً سحابياً من الإعدادات (خطوة مجانية واحدة) عشان أجاوب على الأسئلة العامة والحسابات المركبة بأسلوب أذكى، أو جرّب صياغة تانية لسؤالك.',
   ].join('\n'), 'unknown', { confident: false, needsCloud: true });
