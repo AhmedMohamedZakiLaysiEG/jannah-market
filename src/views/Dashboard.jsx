@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { money, num, todayStr, addDays, fmtDate, productAlerts } from '../lib/utils.js';
 import { Stat, Empty } from '../components/ui.jsx';
+import { smartInsights } from '../lib/smart.js';
 
 export default function Dashboard({ db, go }) {
   const today = todayStr();
@@ -42,6 +43,7 @@ export default function Dashboard({ db, go }) {
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);
+  const insights = useMemo(() => smartInsights(db), [db]);
 
   return (
     <div>
@@ -134,6 +136,18 @@ export default function Dashboard({ db, go }) {
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="spread"><h3 style={{ margin: 0 }}>👩‍💼 رؤى «جنة» الذكية الفورية</h3>
+          <button className="btn ghost sm" onClick={() => go('assistant')}>اسألي جنة عن متجرك ←</button></div>
+        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {insights.map((ins, i) => (
+            <div key={i} className="spread" style={{ background: '#f0fdf4', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
+              <span style={{ fontSize: 14, lineHeight: 1.7 }}>{ins.icon} {ins.text}</span>
+            </div>
+          ))}
         </div>
       </div>
 

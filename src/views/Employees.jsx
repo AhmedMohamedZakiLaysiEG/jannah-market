@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { money, num, uid, todayStr, fmtDate } from '../lib/utils.js';
-import { Modal, Empty, Field, ConfirmButton, Stat } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
+import { parseSmartEmployee } from '../lib/smart.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -126,6 +127,15 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
       {form && (
         <Modal title={form.id ? 'تعديل موظف' : '➕ موظف جديد'} onClose={() => setForm(null)}>
+          <SmartEntry
+            hint="مثال: كريم سامي كاشير راتب 6000 صباحي 01123456789"
+            placeholder="اكتب بيانات الموظف في جملة واحدة..."
+            onApply={(txt) => {
+              const p = parseSmartEmployee(txt);
+              setForm((f) => ({ ...f, ...(p.name ? { name: p.name } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.salary != null ? { salary: p.salary } : {}), ...(p.role ? { role: p.role } : {}), ...(p.shift ? { shift: p.shift } : {}) }));
+              notify((p.name || p.phone) ? 'تمت تعبئة بيانات الموظف ✨ راجع ثم احفظ' : 'لم أتعرف على الاسم أو الرقم — جرّب: الاسم وظيفته راتب 5000', (p.name || p.phone) ? 'ok' : 'err');
+            }}
+          />
           <div className="form-grid">
             <Field label="الاسم *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="الدور / الوظيفة"><select className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>

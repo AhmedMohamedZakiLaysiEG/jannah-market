@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, todayStr } from '../lib/utils.js';
-import { Modal, Empty, Field, ConfirmButton, Stat } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
+import { parseSmartExpense } from '../lib/smart.js';
 
 const CATS = ['مرافق (كهرباء/مياه)', 'إيجار', 'أجور ورواتب', 'صيانة', 'توصيل وبنزين', 'تشغيل وخامات', 'ضرائب ورسوم', 'هالك وخسائر', 'أخرى'];
 const METHODS = ['من الخزنة', 'بطاقة', 'محفظة إلكترونية', 'تحويل بنكي'];
@@ -145,6 +146,15 @@ export default function Finance({ db, mutate, notify }) {
 
       {form && (
         <Modal title={form.id ? 'تعديل بند مالي' : form.kind === 'إيراد' ? '➕ إيراد جديد' : '➕ مصروف جديد'} onClose={() => setForm(null)}>
+          <SmartEntry
+            hint="مثال: دفعت 250 إيجار محل كاش — أو: مصروف بنزين 300 فيزا — أو: قبضت 500 إيراد خردة تحويل"
+            placeholder="اكتب المصروف/الإيراد في جملة واحدة..."
+            onApply={(txt) => {
+              const p = parseSmartExpense(txt);
+              setForm((f) => ({ ...f, ...(p.title ? { title: p.title } : {}), ...(p.amount != null ? { amount: p.amount } : {}), ...(p.category ? { category: p.category } : {}), ...(p.method ? { method: p.method } : {}), ...(p.kind ? { kind: p.kind } : {}) }));
+              notify((p.title || p.amount != null) ? 'تمت تعبئة البند المالي ✨ راجع ثم احفظ' : 'لم أتعرف على المبلغ أو العنوان — جرّب: دفعت 250 ...', (p.title || p.amount != null) ? 'ok' : 'err');
+            }}
+          />
           <div className="form-grid">
             <Field label="النوع"><select className="select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option>مصروف</option><option>إيراد</option></select></Field>
             <Field label="عنوان البند *"><input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="عنوان البند" /></Field>

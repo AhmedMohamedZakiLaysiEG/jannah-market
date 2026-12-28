@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 
 export function Modal({ title, sub, onClose, children, wide }) {
@@ -203,6 +204,104 @@ export function LabelsSheet({ db, items }) {
             <div className="bp">{money(p.price)}</div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── مسح باركود/QR بالكاميرا (عام — يستخدمه إضافة الأصناف والتصنيفات والأشخاص) ───
+export function CameraScanModal({ title = '📷 مسح باركود / QR بالكاميرا', sub = 'وجّه الكاميرا نحو الباركود أو الـQR — سيتم التعرف عليه تلقائياً', onClose, onCode, closeOnFound = true }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const lastCodeRef = useRef({ raw: '', at: 0 });
+  const [err, setErr] = useState('');
+  const [detected, setDetected] = useState('');
+  const [qrOnly, setQrOnly] = useState(false);
+  useEffect(() => {
+    let alive = true; let raf;
+    const handleCode = (raw) => {
+      const code = String(raw || '').trim();
+      if (!code) return;
+      const now = Date.now();
+      if (code === lastCodeRef.current.raw && now - lastCodeRef.current.at < 3000) return;
+      lastCodeRef.current = { raw: code, at: now };
+      setDetected(`تم مسح: ${code.slice(0, 120)}`);
+      try { navigator.vibrate && navigator.vibrate(60); } catch { }
+      onCode(code);
+      if (closeOnFound) onClose();
+    };
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        if (!alive) return;
+        let detector = null;
+        if ('BarcodeDetector' in window) {
+          try {
+            const wanted = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'codabar', 'itf'];
+            let formats = wanted;
+            if (window.BarcodeDetector.getSupportedFormats) {
+              const supported = await window.BarcodeDetector.getSupportedFormats();
+              formats = wanted.filter((f) => supported.includes(f));
+            }
+            if (formats.length) detector = new window.BarcodeDetector({ formats });
+          } catch { detector = null; }
+        }
+        if (!detector) setQrOnly(true);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        let lastTry = 0;
+        const loop = async () => {
+          if (!alive || !videoRef.current) return;
+          const now = performance.now();
+          if (now - lastTry > 150) {
+            lastTry = now;
+            try {
+              if (detector) {
+                const codes = await detector.detect(videoRef.current);
+                if (codes?.length) handleCode(codes[0].rawValue);
+              } else if (videoRef.current.readyState >= 2 && videoRef.current.videoWidth) {
+                canvas.width = videoRef.current.videoWidth;
+                canvas.height = videoRef.current.videoHeight;
+                ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+                if (res?.data) handleCode(res.data);
+              }
+            } catch { }
+          }
+          if (alive) raf = requestAnimationFrame(loop);
+        };
+        loop();
+      } catch { if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح إذن الكاميرا في إعدادات المتصفح/التطبيق.'); }
+    })();
+    return () => { alive = false; cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
+  }, []);
+  return (
+    <Modal title={title} sub={sub} onClose={onClose}>
+      {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
+      {qrOnly && !err && <div className="alertbox warn" style={{ marginTop: 10 }}>ℹ️ هذا المتصفح/التطبيق لا يدعم مسح الباركود الخطي بالكاميرا — المسح هنا لـQR فقط. للباركود الخطي استخدم قارئ USB/بلوتوث أو اكتب الكود يدوياً.</div>}
+      {detected && <div className="alertbox ok" style={{ marginTop: 10, wordBreak: 'break-all' }}>{detected}</div>}
+      <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
+    </Modal>
+  );
+}
+
+// ─── صندوق الإدخال الذكي: اكتب جملة حرة أو امسح باركود/QR فيمتلئ النموذج تلقائياً ───
+export function SmartEntry({ placeholder, hint, onApply, onScan, scanLabel = '📷 امسح باركود / QR', applyLabel = '✨ تعبئة ذكية' }) {
+  const [text, setText] = useState('');
+  const apply = () => { if (text.trim()) onApply(text); };
+  return (
+    <div style={{ background: 'linear-gradient(135deg,#ecfdf3,#f0f9ff)', border: '1.5px dashed #0b6b3a66', borderRadius: 14, padding: 12, marginBottom: 14 }}>
+      <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 6 }}>✨ إدخال ذكي — اكتب جملة أو امسح كود وسيتم ملء النموذج تلقائياً</div>
+      {hint && <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>{hint}</div>}
+      <textarea className="input" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) apply(); }} style={{ width: '100%', resize: 'vertical' }} />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn sm" onClick={apply}>{applyLabel}</button>
+        {onScan && <button className="btn gold sm" onClick={onScan}>{scanLabel}</button>}
       </div>
     </div>
   );

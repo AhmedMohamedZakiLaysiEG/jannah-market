@@ -91,10 +91,17 @@ const PROVIDERS = [
     fast: () => process.env.GROQ_FAST_MODEL || 'llama-3.3-70b-versatile',
     visionModel: () => process.env.GROQ_VISION_MODEL || 'llama-3.2-90b-vision-preview',
   },
+  {
+    // مجاني تماماً وبدون مفتاح أو بطاقة — خط أخير قبل الرجوع للمحرك المحلي
+    id: 'pollinations', name: 'Pollinations (مجاني)', vision: false,
+    key: () => 'free',
+    strong: () => process.env.POLLINATIONS_MODEL || 'openai',
+    fast: () => process.env.POLLINATIONS_FAST_MODEL || 'openai-fast',
+  },
 ];
 
-const STRONG_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq'];
-const FAST_ORDER = ['gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia'];
+const STRONG_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq', 'pollinations'];
+const FAST_ORDER = ['gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia', 'pollinations'];
 
 export const providerStatus = () =>
   PROVIDERS.map((p) => ({
@@ -253,10 +260,35 @@ async function callGeminiWithFallback(provider, mode, system, messages, image) {
   throw lastError || new Error('gemini all models failed');
 }
 
+
+async function callPollinations(provider, model, system, messages) {
+  if (!messages.length) throw new Error('pollinations: no messages');
+  const transcript = messages
+    .map((m) => `${m.role === 'assistant' ? 'مساعد' : 'مستخدم'}: ${String(m.content).slice(0, 3000)}`)
+    .join('\n');
+  const prompt = `${system}\n\n${transcript}\n\nرد المساعد (بصيغة المؤنث إن كان الحديث عن جنة):`.slice(0, 6000);
+  const url = `https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=${encodeURIComponent(model || 'openai')}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'text/plain' } });
+    const text = (await res.text()).trim();
+    if (!res.ok) throw new Error(`pollinations HTTP ${res.status}`);
+    if (!text || text.startsWith('{')) throw new Error('pollinations empty/limited');
+    return text.slice(0, 8000);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callProvider(provider, mode, system, messages, image) {
   let model = mode === 'fast' ? provider.fast() : provider.strong();
   if (provider.id === 'gemini') return callGeminiWithFallback(provider, mode, system, messages, image);
   if (provider.id === 'anthropic') return { text: await callAnthropic(provider, model, system, messages, image), model };
+  if (provider.id === 'pollinations') {
+    if (image) throw new Error('pollinations text-only');
+    return { text: await callPollinations(provider, model, system, messages), model };
+  }
   if (image && provider.visionModel) model = provider.visionModel();
   return { text: await callOpenAICompatible(provider, model, system, messages, image), model };
 }

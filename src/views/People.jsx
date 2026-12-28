@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
-import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
+import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 
 export default function People({ db, mutate, notify }) {
   const [tab, setTab] = useState('customers');
@@ -10,6 +11,7 @@ export default function People({ db, mutate, notify }) {
   const [statement, setStatement] = useState(null); 
   const [payFor, setPayFor] = useState(null);
   const [payAmt, setPayAmt] = useState('');
+  const [scanKind, setScanKind] = useState(null);
 
   const f = (list) => list.filter((x) => !q || x.name.includes(q) || (x.phone || '').includes(q));
 
@@ -38,6 +40,18 @@ export default function People({ db, mutate, notify }) {
       notify(`تم سداد المورد من الخزنة ✅${cappedNote}`);
     }
     setPayFor(null); setPayAmt('');
+  };
+
+
+  const handlePersonScan = (raw) => {
+    const res = parseScanPayload(raw, db);
+    const f = res.fields || {};
+    const name = f.name || f.title || '';
+    const phone = f.phone || '';
+    if (!name && !phone) { notify('الكود الممسوح لا يحتوي اسماً أو رقم موبايل — امسح QR جهة اتصال', 'err'); return; }
+    if (scanKind === 'customer') setCustForm((cf) => ({ ...cf, name: name || cf.name, phone: phone || cf.phone }));
+    else if (scanKind === 'supplier') setSupForm((sf) => ({ ...sf, name: name || sf.name, phone: phone || sf.phone, company: f.company || sf.company }));
+    notify('تمت تعبئة البيانات من المسح ✨ راجع ثم احفظ');
   };
 
   const saveCustomer = () => {
@@ -161,6 +175,17 @@ export default function People({ db, mutate, notify }) {
 
       {custForm && (
         <Modal title={custForm.id ? 'تعديل عميل' : '➕ عميل جديد'} onClose={() => setCustForm(null)}>
+          <SmartEntry
+            hint="مثال: محمد علي 01012345678 — عنوان مدينة نصر — رصيد 500 — حد الائتمان 2000"
+            placeholder="اكتب اسم العميل ورقمه في جملة واحدة..."
+            scanLabel="📷 امسح QR العميل"
+            onScan={() => setScanKind('customer')}
+            onApply={(txt) => {
+              const p = parseSmartPerson(txt);
+              setCustForm((cf) => ({ ...cf, ...(p.name ? { name: p.name } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.address ? { address: p.address } : {}), ...(p.balance != null ? { balance: p.balance } : {}), ...(p.creditLimit != null ? { creditLimit: p.creditLimit } : {}) }));
+              notify((p.name || p.phone) ? 'تمت تعبئة بيانات العميل ✨ راجع ثم احفظ' : 'لم أتعرف على الاسم أو الرقم — جرّب: الاسم 01012345678', (p.name || p.phone) ? 'ok' : 'err');
+            }}
+          />
           <div className="form-grid">
             <Field label="الاسم *"><input className="input" value={custForm.name} onChange={(e) => setCustForm({ ...custForm, name: e.target.value })} /></Field>
             <Field label="الموبايل"><input className="input" value={custForm.phone} onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })} /></Field>
@@ -177,6 +202,17 @@ export default function People({ db, mutate, notify }) {
 
       {supForm && (
         <Modal title={supForm.id ? 'تعديل مورد' : '➕ مورد جديد'} onClose={() => setSupForm(null)}>
+          <SmartEntry
+            hint="مثال: شركة النيل 01012345678 — أو امسح QR المورد (vCard)"
+            placeholder="اكتب اسم المورد ورقمه في جملة واحدة..."
+            scanLabel="📷 امسح QR المورد"
+            onScan={() => setScanKind('supplier')}
+            onApply={(txt) => {
+              const p = parseSmartPerson(txt);
+              setSupForm((sf) => ({ ...sf, ...(p.name ? { name: p.name } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.address ? { address: p.address } : {}), ...(p.email ? { email: p.email } : {}), ...(p.balance != null ? { balance: p.balance } : {}) }));
+              notify((p.name || p.phone) ? 'تمت تعبئة بيانات المورد ✨ راجع ثم احفظ' : 'لم أتعرف على الاسم أو الرقم — جرّب: الاسم 01012345678', (p.name || p.phone) ? 'ok' : 'err');
+            }}
+          />
           <div className="form-grid">
             <Field label="الاسم التجاري *"><input className="input" value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} /></Field>
             <Field label="الشركة"><input className="input" value={supForm.company} onChange={(e) => setSupForm({ ...supForm, company: e.target.value })} /></Field>
@@ -190,6 +226,9 @@ export default function People({ db, mutate, notify }) {
         </Modal>
       )}
 
+{scanKind && (
+        <CameraScanModal title="📷 مسح QR جهة الاتصال" sub="وجّه الكاميرا نحو QR العميل/المورد — سيتم ملء الاسم والموبايل تلقائياً" onClose={() => setScanKind(null)} onCode={handlePersonScan} />
+      )}
       {payFor && (
         <Modal title={payFor.kind === 'customer' ? `💰 دفعة من ${payFor.party.name}` : `💸 سداد ${payFor.party.name}`} sub={payFor.kind === 'customer' ? `الرصيد المستحق عليه: ${money(payFor.party.balance)} — ستُضاف للخزنة` : `المستحق له: ${money(payFor.party.balance)} — ستُخصم من الخزنة`} onClose={() => setPayFor(null)}>
           <Field label="المبلغ (ج.م)"><input className="input" type="number" value={payAmt} onChange={(e) => setPayAmt(e.target.value)} autoFocus /></Field>

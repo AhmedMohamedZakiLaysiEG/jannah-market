@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil } from '../lib/utils.js';
-import { Modal, Empty, ConfirmButton, Field, Barcode } from '../components/ui.jsx';
+import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry } from '../components/ui.jsx';
+import { parseSmartProduct, parseScanPayload, smartIcon } from '../lib/smart.js';
 
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
 const ICONS = ['📦', '🥛', '🧀', '🍚', '🫒', '🥤', '🍫', '🧹', '🧴', '🥦', '🍅', '🥩', '🍗', '🥖', '🥚', '🍯', '☕', '🍵', '🧼', '🥔'];
@@ -15,6 +16,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const [form, setForm] = useState(null);
   const [labelOpen, setLabelOpen] = useState(false);
   const [catForm, setCatForm] = useState(null);
+  const [scanMode, setScanMode] = useState(null);
   const fileRef = useRef(null);
 
   const filtered = useMemo(() => db.products.filter((p) => {
@@ -62,6 +64,48 @@ export default function Products({ db, mutate, notify, printDoc }) {
     setForm(null);
   };
 
+
+  const applyProductPatch = (base, patch) => {
+    const next = { ...(base || {}) };
+    for (const [k, v] of Object.entries(patch || {})) {
+      if (v === undefined || v === null || v === '' || k.startsWith('_')) continue;
+      if (k === 'categoryName' || k === 'supplierName' || k === 'suggestedCategory') continue;
+      next[k] = v;
+    }
+    if (patch && patch.categoryId) next.categoryId = patch.categoryId;
+    if (patch && patch.supplierId) next.supplierId = patch.supplierId;
+    return next;
+  };
+
+  const handleScan = (raw) => {
+    const res = parseScanPayload(raw, db);
+    if (scanMode === 'newProduct' || scanMode === 'formProduct') {
+      if (res.kind === 'invoice') { notify('هذا QR فاتورة إلكترونية وليس كود صنف', 'err'); return; }
+      if (res.fields.existingId) {
+        const p = db.products.find((x) => x.id === res.fields.existingId);
+        notify(`الصنف مسجل أصلاً: ${p.name} — فتحته للتعديل`);
+        setForm({ ...p });
+        return;
+      }
+      if (res.kind === 'person') { notify('هذا QR لجهة اتصال — بياناته تُضاف من «الأشخاص»', 'err'); return; }
+      const base = scanMode === 'newProduct' ? emptyForm(db.categories) : form;
+      setForm(applyProductPatch(base, res.fields));
+      notify((res.fields.barcode || res.fields.name) ? 'تمت تعبئة بيانات الصنف من المسح — راجع الأسعار ثم احفظ ✅' : 'تم المسح — أكمل اسم الصنف وسعر البيع');
+      return;
+    }
+    if (scanMode === 'newCategory' || scanMode === 'formCategory') {
+      const base = scanMode === 'newCategory' ? { name: '', icon: '📦', color: '#0b6b3a', code: '' } : (catForm || { name: '', icon: '📦', color: '#0b6b3a', code: '' });
+      const next = { ...base };
+      const codeVal = res.fields.code || res.fields.barcode || (/^\d{4,}$/.test(String(raw).trim()) ? String(raw).trim() : '');
+      if (codeVal) next.code = String(codeVal);
+      if (res.fields.name) next.name = res.fields.name;
+      if (res.fields.categoryName) next.name = res.fields.categoryName;
+      if (next.name) next.icon = smartIcon(next.name);
+      setCatForm(next);
+      notify(next.name ? 'تمت تعبئة التصنيف من المسح — راجع ثم احفظ ✅' : 'تم مسح كود التصنيف — اكتب اسم التصنيف ثم احفظ');
+    }
+  };
+
   const onImport = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     file.text().then((text) => {
@@ -104,7 +148,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>تصنيفات الأقسام</h3>
-            <button className="btn sm" onClick={() => setCatForm({ name: '', icon: '📦', color: '#0b6b3a' })}>➕ تصنيف جديد</button>
+            <button className="btn sm" onClick={() => setCatForm({ name: '', icon: '📦', color: '#0b6b3a', code: '' })}>➕ تصنيف جديد</button>
+            <button className="btn gold sm" onClick={() => setScanMode('newCategory')}>📷 مسح لإضافة تصنيف</button>
           </div>
           <div className="grid g3">
             {db.categories.map((c) => (
@@ -112,6 +157,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
                 <div className="spread">
                   <b><span style={{ fontSize: 22 }}>{c.icon}</span> {c.name}</b>
                   <span className="badge" style={{ background: c.color + '22', color: c.color }}>{db.products.filter((p) => p.categoryId === c.id).length} صنف</span>
+                  {c.code ? <span className="badge">🔖 {c.code}</span> : ''}
                 </div>
                 <div className="row" style={{ marginTop: 10 }}>
                   <button className="btn ghost sm" onClick={() => setCatForm({ ...c })}>تعديل</button>
@@ -135,6 +181,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
           </div>
           <div className="row" style={{ marginBottom: 12 }}>
             <button className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
+            <button className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
             <button className="btn ghost" onClick={() => fileRef.current?.click()}>📥 استيراد CSV</button>
             <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onImport} />
             <button className="btn ghost" onClick={exportProducts}>📤 تصدير CSV</button>
@@ -182,6 +229,16 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
       {form && (
         <Modal title={form.id ? 'تعديل صنف' : '➕ إضافة صنف جديد'} sub="سعر الشراء ضروري لحساب الأرباح بدقة" onClose={() => setForm(null)} wide>
+          <SmartEntry
+            hint="مثال: زيت عافية 750 مللي — باركود 6223001234567 — شراء 95 بيع 110 جملة 105 — كمية 24 — حد 5 — صلاحية 2027-01-15 — تصنيف زيوت — المورد شركة النيل"
+            placeholder="اكتب بيانات الصنف في جملة واحدة أو امسح الباركود..."
+            onScan={() => setScanMode('formProduct')}
+            onApply={(txt) => {
+              const patch = parseSmartProduct(txt, db);
+              setForm(applyProductPatch(form, patch));
+              notify(patch._filled && patch._filled.length ? `تمت تعبئة: ${patch._filled.join('، ')} ✨ راجع البيانات ثم احفظ` : 'لم أتعرف على بيانات كافية — جرّب صيغة أوضح مثل: الاسم شراء 10 بيع 12 كمية 5', patch._filled && patch._filled.length ? 'ok' : 'err');
+            }}
+          />
           <div className="form-grid">
             <Field label="اسم الصنف *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسم الصنف" /></Field>
             <Field label="الماركة"><input className="input" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
@@ -212,7 +269,20 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
       {catForm && (
         <Modal title={catForm.id ? 'تعديل تصنيف' : 'تصنيف جديد'} onClose={() => setCatForm(null)}>
+          <SmartEntry
+            hint="مثال: ألبان وأجبان — أو امسح باركود/QR التصنيف وسيتم ملء الكود والاسم تلقائياً"
+            placeholder="اسم التصنيف أو كوده..."
+            scanLabel="📷 امسح كود التصنيف"
+            onScan={() => setScanMode('formCategory')}
+            onApply={(txt) => {
+              const codeM = txt.match(/\d{4,}/);
+              const nm = txt.replace(/\d{4,}/g, '').replace(/[،:؛\-–—|]/g, ' ').replace(/تصنيف|قسم|جديد|أضف|اضف/g, ' ').replace(/\s+/g, ' ').trim();
+              setCatForm((cf) => ({ ...cf, name: nm || cf.name, code: codeM ? codeM[0] : (cf.code || ''), icon: smartIcon(nm || txt) }));
+              notify('تمت تعبئة التصنيف ✨ راجع ثم احفظ');
+            }}
+          />
           <div className="form-grid">
+            <Field label="كود التصنيف (من الباركود/QR)"><input className="input" value={catForm.code || ''} onChange={(e) => setCatForm({ ...catForm, code: e.target.value })} placeholder="يُملأ تلقائياً عند المسح" /></Field>
             <Field label="اسم التصنيف *"><input className="input" value={catForm.name} onChange={(e) => setCatForm({ ...catForm, name: e.target.value })} /></Field>
             <Field label="الأيقونة"><div className="chips">{ICONS.map((ic) => <button key={ic} className={catForm.icon === ic ? 'on' : ''} onClick={() => setCatForm({ ...catForm, icon: ic })}>{ic}</button>)}</div></Field>
           </div>
@@ -226,6 +296,14 @@ export default function Products({ db, mutate, notify, printDoc }) {
       )}
 
       {labelOpen && <LabelsModal db={db} onClose={() => setLabelOpen(false)} printDoc={printDoc} filtered={filtered} />}
+      {scanMode && (
+        <CameraScanModal
+          title={scanMode.includes('ategory') ? '📷 مسح كود التصنيف (باركود / QR)' : '📷 مسح باركود / QR لإضافة صنف'}
+          sub={scanMode.includes('ategory') ? 'وجّه الكاميرا نحو كود التصنيف — سيتم ملء الكود والاسم تلقائياً' : 'وجّه الكاميرا نحو باركود أو QR الصنف — لو مسجل أصلاً سيُفتح للتعديل فوراً'}
+          onClose={() => setScanMode(null)}
+          onCode={handleScan}
+        />
+      )}
     </div>
   );
 }
