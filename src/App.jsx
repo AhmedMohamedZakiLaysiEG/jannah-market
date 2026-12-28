@@ -14,6 +14,7 @@ import Finance from './views/Finance.jsx';
 import Reports from './views/Reports.jsx';
 import Settings from './views/Settings.jsx';
 import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
+import Assistant from './components/Assistant.jsx';
 
 const cloneDB = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
 
@@ -63,6 +64,7 @@ class ErrorBoundary extends Component {
 
 const NAV = [
   { id: 'dashboard', icon: '🏠', label: 'لوحة التحكم' },
+  { id: 'assistant', icon: '🤖', label: 'المساعد الذكي' },
   { id: 'pos', icon: '🛒', label: 'الكاشير POS' },
   { id: 'products', icon: '📦', label: 'الأصناف والتصنيفات' },
   { id: 'inventory', icon: '🏭', label: 'المخزون والصـلاحية' },
@@ -95,6 +97,7 @@ export default function App() {
   const [view, setView] = useState('dashboard');
   const [toasts, setToasts] = useState([]);
   const [print, setPrint] = useState(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const toastId = useRef(0);
   const storageWarned = useRef(false);
   const printTimer = useRef(null);
@@ -306,7 +309,7 @@ export default function App() {
   const pendingPO = db.purchases.filter((p) => p.status === 'قيد الانتظار').length;
   const badges = { inventory: lowCount, purchases: pendingPO };
 
-  const common = { db, mutate, notify, printDoc, go };
+  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true) };
 
   return (
     <div className="app-shell">
@@ -320,7 +323,7 @@ export default function App() {
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}>
+            <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
               <span className="ic">{n.icon}</span>
               <span>{n.label}</span>
               {badges[n.id] > 0 && <span className="badge">{badges[n.id]}</span>}
@@ -365,6 +368,8 @@ export default function App() {
           {view === 'settings' && <Settings {...common} replaceDB={replaceDB} sync={{ info: syncInfo, status: syncStatus, pendingCode, onCreate: createSync, onPair: pairSync, onResume: resumeSync, onDisable: disableSync, onSyncNow: () => syncNow() }} />}
         </ErrorBoundary>
       </main>
+
+      <Assistant db={db} mutate={mutate} notify={notify} go={go} open={assistantOpen} onOpenChange={setAssistantOpen} />
 
       <div className="toast-wrap">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>{t.msg}</div>)}

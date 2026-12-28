@@ -5,18 +5,19 @@ import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 
-export default function Settings({ db, mutate, notify, replaceDB, sync }) {
+export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant }) {
   const [form, setForm] = useState({ ...db.settings });
   const [couponForm, setCouponForm] = useState(null);
   const importRef = useRef(null);
   const [pairCode, setPairCode] = useState(sync?.pendingCode || '');
   const [syncBusy, setSyncBusy] = useState(false);
   const [apiHealth, setApiHealth] = useState('checking');
+  const [assistantProviders, setAssistantProviders] = useState(null);
 
   useEffect(() => {
     let alive = true;
     fetchSyncHealth()
-      .then(() => { if (alive) setApiHealth('online'); })
+      .then((h) => { if (alive) { setApiHealth('online'); setAssistantProviders(Array.isArray(h?.assistant?.providers) ? h.assistant.providers : []); } })
       .catch(() => { if (alive) setApiHealth('offline'); });
     return () => { alive = false; };
   }, []);
@@ -181,6 +182,29 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
+            <h3>🤖 المساعد الذكي متعدد النماذج</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
+              مساعد محادثة عربي يقرأ بيانات متجرك ويجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
+              وينفّذ إجراءات بالكلام أو الصوت (إضافة صنف، تسجيل مصروف، تعديل مخزون، تنقّل بين الشاشات).
+              يعمل بالمحلي فوراً وبدون إنترنت، وعند تفعيل نموذج سحابي يجيب أيضاً على الأسئلة العامة والتحليلات المركبة.
+            </p>
+            <div className="alertbox ok">
+              {assistantProviders === null
+                ? 'جارٍ التحقق من حالة النماذج السحابية…'
+                : assistantProviders.some((p) => p.configured)
+                  ? <>النماذج السحابية المتاحة الآن: <b>{assistantProviders.filter((p) => p.configured).map((p) => `${p.name} (${p.strongModel})`).join(' · ')}</b> — يختار التطبيق الأقوى منها تلقائياً مع رجوع فوري للمحلي عند أي عطل.</>
+                  : <>يعمل حالياً بالمحلي الفوري 📱 — أضف مفتاح نموذج سحابي (الخطوات بالأسفل) لتفعيل قدرات أعمق.</>}
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9 }}>
+              لتفعيل نموذج قوي مجاني: افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a> وأنشئ مفتاح API مجاني،
+              ثم في Vercel بمشروع <b dir="ltr">jannah-market-api</b> ← Settings ← Environment Variables أضف المتغير <b dir="ltr">GEMINI_API_KEY</b> ونفّذ Redeploy.
+              يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة، ويُفضّل الأقوى المتاح دائماً.
+              في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
+            </p>
+            <button className="btn sm gold" onClick={() => openAssistant?.()}>🤖 جرّب المساعد الآن</button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
             <div className="row">
@@ -199,7 +223,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.2.3</b></li>
+              <li>إصدار جنة ماركت: <b>1.2.4</b></li>
             </ul>
           </div>
         </div>

@@ -1,0 +1,627 @@
+import { money, num, todayStr, addDays, daysUntil, productAlerts } from './utils.js';
+
+export const normalizeArabic = (s) =>
+  String(s || '')
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+    .replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+    .toLowerCase()
+    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const arr = (db, k) => (Array.isArray(db?.[k]) ? db[k] : []);
+const dayOf = (s) => String(s?.date || '').slice(0, 10);
+const numOf = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const signedTotal = (s) => (s.type === 'return' ? -Math.abs(numOf(s.total)) : numOf(s.total));
+const signedProfit = (s) => (s.type === 'return' ? -Math.abs(numOf(s.profit)) : numOf(s.profit));
+const round2 = (v) => Math.round(v * 100) / 100;
+
+export const DEFAULT_SUGGESTIONS = [
+  'كم مبيعات اليوم؟',
+  'حلل وضع المتجر',
+  'ايه قرب يخلص في المخزون؟',
+  'مين عليه آجل؟',
+  'الأكثر مبيعاً هذا الشهر',
+];
+
+const tokensOf = (text) => normalizeArabic(text).split(' ').filter((t) => t.length > 1);
+
+const stripAl = (t) => (t.startsWith('ال') && t.length > 3 ? t.slice(2) : t);
+
+function scoreName(qNorm, qTokens, name) {
+  const nt = tokensOf(name).map(stripAl);
+  if (!nt.length) return { hits: 0, coverage: 0, score: 0, nameLen: 0 };
+  const qStripped = qTokens.map(stripAl);
+  let hits = 0;
+  for (const t of nt) {
+    if (qStripped.includes(t) || (t.length >= 3 && qNorm.includes(t))) hits++;
+  }
+  const coverage = hits / nt.length;
+  let score = coverage;
+  if (hits === nt.length) score += 0.2;
+  else if (hits >= 1 && coverage >= 0.3) score = Math.max(score, 0.55);
+  return { hits, coverage, score, nameLen: nt.length };
+}
+
+function findEntities(list, question, key = 'name', min = 0.5) {
+  const qNorm = normalizeArabic(question);
+  const qStrippedNorm = qNorm.split(' ').map(stripAl).join(' ');
+  const qTokens = qNorm.split(' ').filter((t) => t.length > 1);
+  return (list || [])
+    .map((e) => ({ e, ...scoreName(qStrippedNorm, qTokens, e?.[key]) }))
+    .filter((x) => x.score >= min)
+    .sort((a, b) => (b.coverage - a.coverage) || (b.hits - a.hits) || (a.nameLen - b.nameLen));
+}
+
+function periodOf(q) {
+  const today = todayStr();
+  const yesterday = addDays(today, -1);
+  const m = /(\d+)\s*يوم/.exec(q);
+  if (/امبارح|امس/.test(q)) return { id: 'yesterday', label: 'أمس', test: (d) => d === yesterday };
+  if (/الاسبوع|اسبوع|7 ايام|سبعه ايام/.test(q)) {
+    const from = addDays(today, -6);
+    return { id: 'week', label: 'آخر 7 أيام', test: (d) => d >= from && d <= today };
+  }
+  if (/الشهر|شهر/.test(q)) {
+    const prefix = today.slice(0, 7);
+    return { id: 'month', label: 'هذا الشهر', test: (d) => d.startsWith(prefix) };
+  }
+  if (/السنه|سنه|العام/.test(q)) {
+    const prefix = today.slice(0, 4);
+    return { id: 'year', label: 'هذه السنة', test: (d) => d.startsWith(prefix) };
+  }
+  if (m) {
+    const n = Math.min(365, Math.max(1, parseInt(m[1], 10) || 7));
+    const from = addDays(today, -(n - 1));
+    return { id: 'lastN', label: `آخر ${n} يوم`, test: (d) => d >= from && d <= today };
+  }
+  return { id: 'today', label: 'اليوم', test: (d) => d === today };
+}
+
+const hasPeriodWord = (q) => /اليوم|امبارح|امس|الاسبوع|اسبوع|الشهر|شهر|السنه|سنه|\d+\s*يوم/.test(q);
+
+function summarizeSales(db, test) {
+  const list = arr(db, 'sales').filter((s) => test(dayOf(s)));
+  const sold = list.filter((s) => s.type !== 'return');
+  const rets = list.filter((s) => s.type === 'return');
+  const net = round2(list.reduce((a, s) => a + signedTotal(s), 0));
+  const profit = round2(list.reduce((a, s) => a + signedProfit(s), 0));
+  const tax = round2(list.reduce((a, s) => a + (s.type === 'return' ? -Math.abs(numOf(s.tax)) : numOf(s.tax)), 0));
+  const count = sold.length;
+  const byPayment = {};
+  list.forEach((s) => { byPayment[s.payment || 'نقدي'] = (byPayment[s.payment || 'نقدي'] || 0) + signedTotal(s); });
+  return { list, sold, rets, net, profit, tax, count, returnsValue: Math.abs(round2(rets.reduce((a, s) => a + signedTotal(s), 0))), avg: count ? round2(net / count) : 0, byPayment };
+}
+
+function productSalesAgg(db, test) {
+  const map = new Map();
+  for (const s of arr(db, 'sales')) {
+    if (!test(dayOf(s))) continue;
+    const sign = s.type === 'return' ? -1 : 1;
+    for (const it of s.items || []) {
+      const cur = map.get(it.productId) || { productId: it.productId, name: it.name || 'صنف', qty: 0, revenue: 0, profit: 0 };
+      const qty = numOf(it.qty);
+      cur.qty += sign * qty;
+      cur.revenue += sign * qty * numOf(it.price);
+      cur.profit += sign * qty * (numOf(it.price) - numOf(it.cost));
+      map.set(it.productId, cur);
+    }
+  }
+  return [...map.values()];
+}
+
+function lastSaleDays(db) {
+  const map = new Map();
+  for (const s of arr(db, 'sales')) {
+    if (s.type === 'return') continue;
+    const d = dayOf(s);
+    for (const it of s.items || []) {
+      const cur = map.get(it.productId);
+      if (!cur || d > cur) map.set(it.productId, d);
+    }
+  }
+  return map;
+}
+
+function reorderPlan(db) {
+  const today = todayStr();
+  const from30 = addDays(today, -29);
+  const sold30 = new Map();
+  for (const s of arr(db, 'sales')) {
+    if (s.type === 'return') continue;
+    const d = dayOf(s);
+    if (d < from30 || d > today) continue;
+    for (const it of s.items || []) sold30.set(it.productId, (sold30.get(it.productId) || 0) + numOf(it.qty));
+  }
+  const plan = [];
+  for (const p of arr(db, 'products')) {
+    if (p.active === false) continue;
+    const stock = numOf(p.stock);
+    const avgDay = (sold30.get(p.id) || 0) / 30;
+    const daysLeft = avgDay > 0.02 ? stock / avgDay : Infinity;
+    const alerts = productAlerts(p);
+    const urgent = alerts.length > 0 || daysLeft <= 10;
+    if (!urgent) continue;
+    const byVelocity = Math.ceil(avgDay * 14) - Math.floor(stock);
+    const byMin = Math.ceil(numOf(p.minStock) || 5) - Math.floor(stock);
+    const suggest = Math.max(1, byVelocity, byMin);
+    plan.push({ p, stock, avgDay, daysLeft, alerts, suggest });
+  }
+  plan.sort((a, b) => a.daysLeft - b.daysLeft);
+  return plan;
+}
+
+export function safeBalanceLocal(db) {
+  let bal = numOf(db?.settings?.openingBalance);
+  for (const s of arr(db, 'sales')) if (s.payment === 'نقدي') bal += s.type === 'return' ? -Math.abs(numOf(s.total)) : numOf(s.total);
+  for (const p of arr(db, 'cashPayments')) bal += p.partyType === 'customer' ? numOf(p.amount) : -numOf(p.amount);
+  for (const e of arr(db, 'expenses')) {
+    if (e.method !== 'من الخزنة') continue;
+    bal += e.kind === 'إيراد' ? numOf(e.amount) : -numOf(e.amount);
+  }
+  return round2(bal);
+}
+
+export function buildContext(db) {
+  const today = todayStr();
+  const pToday = periodOf('');
+  const pWeek = periodOf('الاسبوع');
+  const pMonth = periodOf('الشهر');
+  const sToday = summarizeSales(db, pToday.test);
+  const sMonth = summarizeSales(db, pMonth.test);
+  const catName = (p) => arr(db, 'categories').find((c) => c.id === p.categoryId)?.name || p.category || 'بدون تصنيف';
+  const top30 = productSalesAgg(db, (d) => d >= addDays(today, -29) && d <= today)
+    .sort((a, b) => b.revenue - a.revenue).slice(0, 10)
+    .map((t) => ({ name: t.name, qty: round2(t.qty), revenue: round2(t.revenue) }));
+  const expiring = arr(db, 'products')
+    .filter((p) => p.active !== false && p.expiry)
+    .map((p) => ({ name: p.name, expiry: p.expiry, daysLeft: daysUntil(p.expiry), stock: numOf(p.stock) }))
+    .filter((x) => x.daysLeft <= 30)
+    .sort((a, b) => a.daysLeft - b.daysLeft).slice(0, 15);
+  const debtors = arr(db, 'customers')
+    .filter((c) => numOf(c.balance) > 0)
+    .sort((a, b) => numOf(b.balance) - numOf(a.balance)).slice(0, 15)
+    .map((c) => ({ name: c.name, balance: numOf(c.balance), creditLimit: numOf(c.creditLimit), points: numOf(c.points) }));
+  const suppliers = arr(db, 'suppliers')
+    .filter((s) => numOf(s.balance) > 0)
+    .sort((a, b) => numOf(b.balance) - numOf(a.balance)).slice(0, 15)
+    .map((s) => ({ name: s.name, balance: numOf(s.balance) }));
+  const last = lastSaleDays(db);
+  const dead = arr(db, 'products')
+    .filter((p) => p.active !== false && numOf(p.stock) > 0)
+    .map((p) => ({ name: p.name, stock: numOf(p.stock), lastSale: last.get(p.id) || '', valueCost: round2(numOf(p.stock) * numOf(p.cost)) }))
+    .filter((x) => !x.lastSale || x.lastSale < addDays(today, -30));
+  const monthPrefix = today.slice(0, 7);
+  const byCat = new Map();
+  productSalesAgg(db, (d) => d.startsWith(monthPrefix)).forEach((t) => {
+    const p = arr(db, 'products').find((x) => x.id === t.productId);
+    const name = p ? catName(p) : 'بدون تصنيف';
+    byCat.set(name, (byCat.get(name) || 0) + t.revenue);
+  });
+  const attToday = db?.attendance?.[today] || {};
+  return {
+    store: { name: db?.settings?.storeName || 'جنة ماركت', taxRate: numOf(db?.settings?.taxRate), currency: db?.settings?.currency || 'ج.م' },
+    generatedAt: new Date().toISOString(),
+    today: { net: sToday.net, profit: sToday.profit, tax: sToday.tax, invoices: sToday.count, returns: sToday.rets.length, returnsValue: sToday.returnsValue, avgTicket: sToday.avg, byPayment: sToday.byPayment },
+    weekNet: summarizeSales(db, pWeek.test).net,
+    month: { net: sMonth.net, profit: sMonth.profit, invoices: sMonth.count },
+    topProducts30d: top30,
+    lowStock: reorderPlan(db).slice(0, 20).map((r) => ({ name: r.p.name, stock: r.stock, minStock: numOf(r.p.minStock), daysLeft: Number.isFinite(r.daysLeft) ? Math.round(r.daysLeft) : null, suggestedOrderQty: r.suggest })),
+    expiringSoon: expiring,
+    debtors,
+    totalReceivables: round2(debtors.reduce((a, c) => a + c.balance, 0)),
+    suppliersPayable: suppliers,
+    totalPayables: round2(suppliers.reduce((a, s) => a + s.balance, 0)),
+    treasuryBalance: safeBalanceLocal(db),
+    expensesMonth: round2(arr(db, 'expenses').filter((e) => String(e.date || '').startsWith(monthPrefix) && e.kind !== 'إيراد').reduce((a, e) => a + numOf(e.amount), 0)),
+    categoriesRevenueMonth: [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, revenue]) => ({ name, revenue: round2(revenue) })),
+    pendingPurchases: arr(db, 'purchases').filter((p) => p.status === 'قيد الانتظار').length,
+    deadStock: { count: dead.length, valueAtCost: round2(dead.reduce((a, x) => a + x.valueCost, 0)), examples: dead.slice(0, 5).map((x) => x.name) },
+    attendanceToday: {
+      present: arr(db, 'employees').filter((e) => attToday[e.id] === 'حاضر').map((e) => e.name),
+      marked: Object.keys(attToday).length,
+    },
+    productsCount: arr(db, 'products').filter((p) => p.active !== false).length,
+    stockValueAtCost: round2(arr(db, 'products').reduce((a, p) => a + numOf(p.stock) * numOf(p.cost), 0)),
+  };
+}
+
+const VIEW_WORDS = [
+  ['pos', /كاشير|نقطه البيع|شاشه البيع/],
+  ['products', /اصناف|منتجات|السلع|التصنيفات|كتالوج/],
+  ['inventory', /مخزون|صلاحيه|جرد|التسويات/],
+  ['purchases', /مشتريات|شراء البضاعه|اوامر الشراء/],
+  ['sales', /المبيعات|الفواتير|سجل البيع|مرتجعات/],
+  ['people', /العملاء|الموردين|الاجل|اشخاص/],
+  ['employees', /الموظفين|العمال|الورديات|الحضور/],
+  ['treasury', /الخزنه|المصروفات|الشؤون الماليه|الماليه/],
+  ['reports', /التقارير|الارباح|الاحصائيات|التحليلات/],
+  ['settings', /الاعدادات|النسخ الاحتياطي|المزامنه/],
+  ['dashboard', /لوحه التحكم|الرئيسيه|الصفحه الرئيسيه/],
+];
+
+function numbersIn(q) {
+  return (q.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((n) => Number.isFinite(n));
+}
+
+function parseAddProduct(db, raw, q) {
+  const nameMatch = raw.match(/(?:اسمه|اسمها|اسم|المنتج|الصنف|منتج|صنف)\s+(.+?)(?=\s+(?:سعر|بسعر|بيتباع|يتباع|تكلف|شراء|شراه|كميت|كميه|مخزون|عندنا|معانا|بـ)|\s*\d|$)/i);
+  const name = nameMatch
+    ? nameMatch[1]
+        .replace(/[،,:]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/^(اسمه|اسمها|اسمه|المنتج|الصنف|منتج|صنف)\s+/, '')
+        .replace(/\s+(سعره|سعرها|سعر|تكلفته|تكلفتها|تكلفه)$/, '')
+        .trim()
+    : '';
+  const nums = numbersIn(q);
+  const grab = (re) => { const m = re.exec(q); return m ? Number(m[1]) : null; };
+  let price = grab(/(?:سعره|سعرها|سعر|بيتباع|يتباع|بسعر)\s*(\d+(?:\.\d+)?)/);
+  let cost = grab(/(?:تكلفته|تكلفتها|تكلفه|شراه|شراؤه|شراء|جملته|الجمله)\s*(\d+(?:\.\d+)?)/);
+  let stock = grab(/(?:كميته|كميتها|كميه|مخزون|عندنا|معانا|رصيده)\s*(?:منه|منها)?\s*(\d+(?:\.\d+)?)/);
+  if (price == null && nums.length) price = nums[0];
+  if (cost == null && nums.length > 1) cost = nums[1];
+  if (stock == null && nums.length > 2) stock = nums[2];
+  const unitMatch = /(كيلو|لتر|قطعه|قطعة|علبه|علبة|كرتونه|كرتونة|كيس|زجاجه|زجاجة)/.exec(q);
+  let categoryId = '';
+  let category = '';
+  for (const c of arr(db, 'categories')) {
+    if (c?.name && normalizeArabic(q).includes(normalizeArabic(c.name))) { categoryId = c.id; category = c.name; break; }
+  }
+  return {
+    name, price: price != null ? round2(price) : 0, cost: cost != null ? round2(cost) : 0,
+    stock: stock != null ? Math.max(0, stock) : 0,
+    unit: unitMatch ? unitMatch[1].replace('قطعة', 'قطعه').replace('علبة', 'علبه').replace('كرتونة', 'كرتونه').replace('زجاجة', 'زجاجه') : 'قطعة',
+    categoryId, category,
+  };
+}
+
+const EXPENSE_CATS = [
+  ['إيجار', /ايجار/],
+  ['مرافق (كهرباء/مياه)', /كهربا|مياه|ميه|غاز|نت|انترنت/],
+  ['أجور ورواتب', /مرتب|راتب|اجور|أجور|رواتب/],
+  ['صيانة', /صيانه|تصليح/],
+  ['توصيل وبنزين', /بنزين|نقل|توصيل|مواصلات|ديزل/],
+  ['ضرائب ورسوم', /ضرايب|ضرائب|رسوم|ترخيص/],
+  ['هالك وخسائر', /هالك|خساره|خسارة|كسر|تلف/],
+  ['تشغيل وخامات', /خامات|تشغيل|مستلزمات|ادوات/],
+];
+
+function parseAddExpense(raw, q) {
+  const nums = numbersIn(q);
+  const specific = /(?:مبلغ|قدره|ب)\s*(\d+(?:\.\d+)?)/.exec(q);
+  let amount = specific ? Number(specific[1]) : (nums.length ? nums[0] : 0);
+  if (/^\d+$/.test(String(amount)) && nums.length > 1 && amount < 10) amount = nums.find((n) => n >= 10) || amount;
+  let category = 'أخرى';
+  for (const [name, re] of EXPENSE_CATS) if (re.test(q)) { category = name; break; }
+  let title = '';
+  const m1 = raw.match(/على\s+(.+?)(?=\s*ب?\s*\d|\s+بـ?\s*\d|$)/);
+  const m2 = raw.match(/(?:مصروف|المصروف)\s+(.+?)(?=\s*ب?\s*\d|\s+\d|$)/);
+  const cand = (m1 && m1[1]) || (m2 && m2[1]) || '';
+  title = cand.replace(/[،,:]/g, ' ').replace(/\d+([.,]\d+)?/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!title || title.length < 2) title = category === 'أخرى' ? 'مصروف مسجل عبر المساعد' : `مصروف ${category}`;
+  return { title, amount: round2(amount || 0), category };
+}
+
+export function answerLocal(db, question, opts = {}) {
+  const raw = String(question || '').trim();
+  const q = normalizeArabic(raw);
+  const today = todayStr();
+  const reply = (text, intent, extra = {}) => ({
+    text, intent,
+    confident: extra.confident !== false,
+    needsCloud: Boolean(extra.needsCloud),
+    actions: extra.actions || [],
+    suggestions: extra.suggestions || DEFAULT_SUGGESTIONS,
+  });
+  const period = periodOf(q);
+  const products = arr(db, 'products').filter((p) => p.active !== false);
+
+  const salesAnswer = (per, focus) => {
+    const s = summarizeSales(db, per.test);
+    const lines = [];
+    if (focus === 'profit') {
+      const margin = s.net > 0 ? ((s.profit / s.net) * 100).toFixed(1) : '0';
+      lines.push(`📈 ربح ${per.label} التقديري: ${money(s.profit)} (بعد خصم تكلفة البضاعة).`);
+      lines.push(`• صافي المبيعات: ${money(s.net)} بهامش ربح ${margin}% تقريباً.`);
+    } else if (focus === 'tax') {
+      lines.push(`🧾 ضريبة القيمة المضافة (${numOf(db?.settings?.taxRate)}% المدمجة في الأسعار) ${per.label}: ${money(s.tax)}.`);
+      lines.push(`• صافي المبيعات شامل الضريبة: ${money(s.net)} — الربح قبل الضريبة مخصوماً منه التكلفة: ${money(s.profit)}.`);
+    } else {
+      lines.push(`💰 صافي مبيعات ${per.label}: ${money(s.net)}`);
+      lines.push(`• الربح التقديري: ${money(s.profit)} · الضريبة المدمجة: ${money(s.tax)}`);
+      lines.push(`• عدد الفواتير: ${num(s.count, 0)}${s.rets.length ? ` · مرتجعات: ${num(s.rets.length, 0)} بقيمة ${money(s.returnsValue)}` : ''} · متوسط الفاتورة: ${money(s.avg)}`);
+      if (per.id === 'today') {
+        const y = summarizeSales(db, (d) => d === addDays(today, -1));
+        if (y.count > 0 || y.net > 0) {
+          const diff = s.net - y.net;
+          const pct = y.net ? Math.abs((diff / y.net) * 100).toFixed(0) : null;
+          lines.push(`• مقارنة بأمس (${money(y.net)}): ${diff >= 0 ? 'أعلى' : 'أقل'} بـ ${money(Math.abs(diff))}${pct ? ` (${pct}%)` : ''}.`);
+        }
+      }
+      const top = productSalesAgg(db, per.test).sort((a, b) => b.revenue - a.revenue)[0];
+      if (top) lines.push(`• الأعلى مبيعاً: «${top.name}» بقيمة ${money(round2(top.revenue))}.`);
+    }
+    return reply(lines.join('\n'), 'sales');
+  };
+
+  const productCard = (p) => {
+    const sold30 = productSalesAgg(db, (d) => d >= addDays(today, -29) && d <= today).find((t) => t.productId === p.id);
+    const margin = numOf(p.price) > 0 ? (((numOf(p.price) - numOf(p.cost)) / numOf(p.price)) * 100).toFixed(1) : null;
+    const lines = [`📦 «${p.name}»`];
+    lines.push(`• سعر البيع: ${money(p.price)}${numOf(p.wholesale) ? ` · الجملة: ${money(p.wholesale)}` : ''} · التكلفة: ${money(p.cost)}${margin ? ` (هامش ${margin}%)` : ''}`);
+    lines.push(`• المخزون الحالي: ${num(numOf(p.stock), 1)} ${p.unit || 'قطعة'} (حد إعادة الطلب: ${num(numOf(p.minStock), 0)})`);
+    if (p.expiry) lines.push(`• الصلاحية: ${p.expiry} (باقي ${daysUntil(p.expiry)} يوم)`);
+    if (p.barcode) lines.push(`• الباركود: ${p.barcode}`);
+    if (sold30) lines.push(`• مبيعات آخر 30 يوم: ${num(sold30.qty, 1)} وحدة بقيمة ${money(round2(sold30.revenue))}.`);
+    const alerts = productAlerts(p);
+    if (alerts.length) lines.push(`• ⚠️ ${alerts.map((a) => a.label).join(' · ')}`);
+    return lines.join('\n');
+  };
+
+  if (opts.lastIntent === 'sales' && q.length <= 40 && /^(اليوم|امبارح|امس|الاسبوع|اسبوع|الشهر|شهر|السنه|سنه|اخر|هذا)/.test(q)) {
+    return salesAnswer(period, null);
+  }
+
+  if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
+    return reply([
+      `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا مساعدك الذكي، وأقدر أساعدك في:`,
+      '• 📊 المبيعات والأرباح لأي فترة: «كم مبيعات اليوم؟» «ربح الشهر كام؟»',
+      '• 📦 حالة صنف: «سعر اللبن كام؟» «المخزون قرب يخلص؟» «صلاحية الجبن؟»',
+      '• 👥 الآجل والموردون: «مين عليه فلوس؟» «علينا كام للموردين؟»',
+      '• 💰 الخزنة والمصروفات: «معايا كام في الخزنة؟» «مصروفات الشهر»',
+      '• 🧭 التنقل والإجراءات: «افتح شاشة المخزون» «ضيف صنف اسمه كذا سعره 25» «زود مخزون كذا بـ 10»',
+      '• 🧠 تحليل شامل: «حلل وضع المتجر»',
+      'اكتب أو املِ صوتاً 🎤 — ولو النموذج السحابي مفعّل هجاوبك بأسلوب أذكى على الأسئلة العامة كمان.',
+    ].join('\n'), 'help');
+  }
+
+  if (/(روح|افتح|وجهني|خدني|اعرض|وريني|انتقل|هات).{0,30}/.test(q) && /(شاشه|صفحه|قسم|ال|ل)?\s*(كاشير|مخزون|عملاء|موردين|اصناف|منتجات|مبيعات|مشتريات|خزنه|تقارير|موظفين|اعدادات|لوحه)/.test(q)) {
+    for (const [view, re] of VIEW_WORDS) {
+      if (re.test(q)) {
+        return reply(`🧭 تمام، بنقلك لشاشة ${view === 'pos' ? 'الكاشير' : 'المطلوبة'}…`, 'navigate', { actions: [{ type: 'navigate', view, label: 'فتح الشاشة ←' }] });
+      }
+    }
+  }
+
+  if (/(ضيف|اضف|سجل|دخل).{0,20}(منتج|صنف)/.test(q) || /(منتج|صنف) جديد/.test(q)) {
+    const parsed = parseAddProduct(db, raw, q);
+    const existing = products.find((p) => normalizeArabic(p.name) === normalizeArabic(parsed.name));
+    if (existing) {
+      return reply(`ℹ️ الصنف «${existing.name}» موجود بالفعل بسعر ${money(existing.price)} ومخزون ${num(numOf(existing.stock), 1)}. لو عايز تعدّل السعر أو المخزون قولي بصيغة أوضح أو عدّله من شاشة الأصناف.`, 'addProduct.exists');
+    }
+    if (parsed.name.length >= 2 && parsed.price > 0) {
+      return reply([
+        `📝 هضيف صنف جديد بالبيانات دي:`,
+        `• الاسم: ${parsed.name} · السعر: ${money(parsed.price)} · التكلفة: ${money(parsed.cost)} · الكمية: ${num(parsed.stock, 0)}`,
+        'راجِع البيانات واضغط «تنفيذ» للإضافة، أو عدّل الصيغة وقولي من تاني.',
+      ].join('\n'), 'addProduct.draft', { actions: [{ type: 'addProduct', label: 'تنفيذ: إضافة الصنف ✓', payload: parsed }] });
+    }
+    return reply('📝 محتاج اسم الصنف وسعره على الأقل. مثال: «ضيف منتج اسمه لبن بخيره سعره 32 تكلفته 28 كميته 20».', 'addProduct.help');
+  }
+
+  if (/(صرفت|سجل مصروف|سجلت مصروف|دفعنا|ادفع مصروف)/.test(q)) {
+    const parsed = parseAddExpense(raw, q);
+    if (parsed.amount > 0) {
+      return reply(`📝 هسجّل مصروف: «${parsed.title}» بمبلغ ${money(parsed.amount)} (تصنيف: ${parsed.category} — من الخزنة). اضغط «تنفيذ» للتسجيل.`, 'addExpense.draft', { actions: [{ type: 'addExpense', label: 'تنفيذ: تسجيل المصروف ✓', payload: { ...parsed, kind: 'مصروف', method: 'من الخزنة', date: today, notes: 'سُجّل عبر المساعد الذكي' } }] });
+    }
+    return reply('📝 اكتب المبلغ كمان، مثال: «صرفت 500 على صيانة الثلاجة».', 'addExpense.help');
+  }
+
+  if (/(زود|زوّد|نقص|قلل|عدّل مخزون|عدل مخزون|مخزون).{0,10}/.test(q) && /(زود|نقص|قلل|بقي|بقا|اصبح)/.test(q)) {
+    const cand = findEntities(products, raw, 'name', 0.5)[0];
+    const setMatch = /(?:بقي|بقا|اصبح|يصبح|يكون)\s*(\d+(?:\.\d+)?)/.exec(q);
+    const nums = numbersIn(q);
+    if (cand) {
+      if (setMatch) {
+        return reply(`📝 هضبط مخزون «${cand.e.name}» من ${num(numOf(cand.e.stock), 1)} إلى ${num(Number(setMatch[1]), 1)}. اضغط «تنفيذ» للتأكيد.`, 'adjustStock.draft', { actions: [{ type: 'adjustStock', label: 'تنفيذ: ضبط المخزون ✓', payload: { productId: cand.e.id, productName: cand.e.name, mode: 'set', setTo: Number(setMatch[1]) } }] });
+      }
+      if (nums.length) {
+        const delta = /نقص|قلل/.test(q) ? -nums[0] : nums[0];
+        return reply(`📝 ه${delta >= 0 ? 'زوّد' : 'نقّص'} مخزون «${cand.e.name}» بـ ${num(Math.abs(delta), 1)} (الحالي: ${num(numOf(cand.e.stock), 1)}). اضغط «تنفيذ» للتأكيد.`, 'adjustStock.draft', { actions: [{ type: 'adjustStock', label: 'تنفيذ: تعديل المخزون ✓', payload: { productId: cand.e.id, productName: cand.e.name, mode: 'add', delta } }] });
+      }
+    }
+    return reply('📦 حدّد الصنف والكمية بوضوح، مثال: «زوّد مخزون اللبن بـ 10» أو «مخزون السكر بقى 5».', 'adjustStock.help');
+  }
+
+  const productHit = findEntities(products, raw, 'name', 0.5)[0];
+  if (productHit && /(سعر|اسعار|بكام|مخزون|كميه|رصيد|موجود|عندك|فيه|متوفر|صلاحيته|صلاحيه|تكلفه|تكلفته|بكام|بكام)/.test(q)) {
+    const second = findEntities(products, raw, 'name', 0.5)[1];
+    let text = productCard(productHit.e);
+    if (second && second.e.id !== productHit.e.id && second.score >= productHit.score - 0.05 && second.score >= 0.9) {
+      text += `\n• 🤔 يمكن تقصد كمان: «${second.e.name}» — قولي الاسم كاملاً لو هو المطلوب.`;
+    }
+    return reply(text, 'product.lookup');
+  }
+
+  const cashierHit = findEntities(arr(db, 'employees'), raw, 'name', 0.6)[0];
+  if (cashierHit && /(كاشير|وردي|ورديه|اشتغل|شغله|مبيعاته|بيع قد ايه|عمل ايه)/.test(q)) {
+    const mine = arr(db, 'sales').filter((s) => s.cashierId === cashierHit.e.id && dayOf(s) === today);
+    const total = mine.reduce((a, s) => a + signedTotal(s), 0);
+    const prof = mine.reduce((a, s) => a + signedProfit(s), 0);
+    return reply([
+      `🧾 وردية «${cashierHit.e.name}» اليوم:`,
+      `• مبيعاته: ${money(round2(total))} من ${num(mine.filter((s) => s.type !== 'return').length, 0)} فاتورة (${num(mine.filter((s) => s.type === 'return').length, 0)} مرتجع) — ربح تقديري ${money(round2(prof))}.`,
+    ].join('\n'), 'cashier.shift');
+  }
+
+  const customerHit = findEntities(arr(db, 'customers'), raw, 'name', 0.6)[0];
+  if (customerHit && /(عليه|رصيده|مديون|تسديد|هيدفع|عليه كام)/.test(q)) {
+    const c = customerHit.e;
+    const lines = [`👤 «${c.name}»: عليه آجل ${money(c.balance)}.`];
+    if (numOf(c.creditLimit) > 0) lines.push(`• حد الائتمان: ${money(c.creditLimit)}`);
+    if (numOf(c.points) > 0) lines.push(`• نقاط الولاء: ${num(c.points, 0)} نقطة`);
+    return reply(lines.join('\n'), 'customer.lookup', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء والموردين ←' }] });
+  }
+
+  const supplierHit = findEntities(arr(db, 'suppliers'), raw, 'name', 0.6)[0];
+  if (supplierHit && /(مورد|مستحق|علينا|عليه|رصيده|للمورد)/.test(q)) {
+    return reply(`🚚 «${supplierHit.e.name}»: مستحق له في حساب الموردين ${money(supplierHit.e.balance)}.`, 'supplier.lookup', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء والموردين ←' }] });
+  }
+
+  if (/مبيعات|بيعنا|بعت كام|بيع كام|دخل/.test(q)) {
+    const focus = /ربح|ارباح|مكسب/.test(q) ? 'profit' : (/ضريب/.test(q) ? 'tax' : null);
+    return salesAnswer(period, focus);
+  }
+
+  if (/ربح|ارباح|مكسب|هامش/.test(q)) return salesAnswer(period, 'profit');
+  if (/ضريب/.test(q)) return salesAnswer(period, 'tax');
+
+  if (/(اكثر|اكتر|احسن|افضل) مبيع/.test(q) || /الاكثر مبيعا|اكثر المنتجات|احسن منتج|ترتيب/.test(q)) {
+    const per = hasPeriodWord(q) ? period : periodOf('الشهر');
+    const top = productSalesAgg(db, per.test).sort((a, b) => b.revenue - a.revenue).slice(0, 7);
+    if (!top.length) return reply(`🏆 لا توجد مبيعات مسجلة ${per.label} بعد.`, 'topProducts');
+    const lines = [`🏆 الأكثر مبيعاً ${per.label}:`];
+    top.forEach((t, i) => lines.push(`${i + 1}) ${t.name} — ${num(t.qty, 1)} وحدة — ${money(round2(t.revenue))}`));
+    return reply(lines.join('\n'), 'topProducts');
+  }
+
+  if (/قرب يخلص|هيخلص|مخزون منخفض|نافد|ناقص في المخزون|اعاده طلب|إعادة طلب|محتاج اطلب|اطلب ايه|نازله/.test(q) || (/مخزون/.test(q) && /منخفض|قرب|نفد|خلص/.test(q))) {
+    const plan = reorderPlan(db);
+    if (!plan.length) return reply('✅ المخزون بأمان — لا توجد أصناف نافدة أو قريبة على النفاد حالياً.', 'lowStock', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }] });
+    const lines = [`📦 أصناف قربت تخلص أو نافدة (${num(plan.length, 0)}):`];
+    plan.slice(0, 12).forEach((r) => {
+      const when = Number.isFinite(r.daysLeft)
+        ? (r.daysLeft <= 0 ? 'نافد فعلياً' : `يكفي ~${num(r.daysLeft, 0)} يوم بالمعدل الحالي`)
+        : r.alerts.map((a) => a.label).join('، ');
+      lines.push(`• ${r.p.name}: متبقي ${num(r.stock, 1)} — ${when} — اقترح طلب ${num(r.suggest, 0)} ${r.p.unit || 'قطعة'}`);
+    });
+    lines.push('💡 المقترح محسوب من معدل مبيعات آخر 30 يوم + حد إعادة الطلب.');
+    return reply(lines.join('\n'), 'lowStock.reorder', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }, { type: 'navigate', view: 'purchases', label: 'تسجيل طلبية شراء ←' }] });
+  }
+
+  if (/صلاحيه|صلاحية|منتهي|هينتهي|قرب ينتهي|انتهاء/.test(q)) {
+    const list = products
+      .filter((p) => p.expiry)
+      .map((p) => ({ p, d: daysUntil(p.expiry) }))
+      .filter((x) => x.d <= 30)
+      .sort((a, b) => a.d - b.d);
+    if (!list.length) return reply('✅ لا توجد أصناف منتهية أو قريبة من انتهاء الصلاحية (خلال 30 يوماً).', 'expiry', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }] });
+    const lines = ['⏰ تنبيهات الصلاحية (خلال 30 يوماً أو منتهية):'];
+    list.slice(0, 12).forEach(({ p, d }) => {
+      lines.push(`• ${p.name}: ينتهي ${p.expiry} (${d < 0 ? `منتهي من ${num(-d, 0)} يوم` : d === 0 ? 'اليوم!' : `بعد ${num(d, 0)} يوم`}) — مخزون ${num(numOf(p.stock), 1)}`);
+    });
+    return reply(lines.join('\n'), 'expiry', { actions: [{ type: 'navigate', view: 'inventory', label: 'معالجة الصلاحية ←' }] });
+  }
+
+  if (/مين عليه|عليهم ايه|مديون|ديون العملاء|اجل العملاء|آجل العملاء|المديونين/.test(q) || (/اجل|آجل/.test(q) && /مين|عليهم|عملاء|ديون/.test(q))) {
+    const debtors = arr(db, 'customers').filter((c) => numOf(c.balance) > 0).sort((a, b) => numOf(b.balance) - numOf(a.balance));
+    const total = debtors.reduce((a, c) => a + numOf(c.balance), 0);
+    if (!debtors.length) return reply('✅ لا يوجد آجل مستحق على أي عميل حالياً.', 'debtors');
+    const lines = [`👥 إجمالي الآجل على العملاء: ${money(round2(total))} (${num(debtors.length, 0)} عميل):`];
+    debtors.slice(0, 8).forEach((c) => {
+      const near = numOf(c.creditLimit) > 0 && numOf(c.balance) >= numOf(c.creditLimit) * 0.8;
+      lines.push(`• ${c.name}: ${money(c.balance)}${near ? ' — ⚠️ قرب حد الائتمان' : ''}`);
+    });
+    if (debtors.length > 8) lines.push(`• و${num(debtors.length - 8, 0)} عميل آخر…`);
+    return reply(lines.join('\n'), 'debtors', { actions: [{ type: 'navigate', view: 'people', label: 'فتح حسابات العملاء ←' }] });
+  }
+
+  if (/مستحق|علينا|للموردين|حساب الموردين|مديون/.test(q) && /مورد/.test(q)) {
+    const list = arr(db, 'suppliers').filter((s) => numOf(s.balance) > 0).sort((a, b) => numOf(b.balance) - numOf(a.balance));
+    const total = list.reduce((a, s) => a + numOf(s.balance), 0);
+    if (!list.length) return reply('✅ لا يوجد أي مستحق للموردين حالياً — كل الحسابات خالصة.', 'payables');
+    const lines = [`🚚 إجمالي المستحق للموردين: ${money(round2(total))}:`];
+    list.slice(0, 8).forEach((s) => lines.push(`• ${s.name}: ${money(s.balance)}`));
+    return reply(lines.join('\n'), 'payables', { actions: [{ type: 'navigate', view: 'people', label: 'فتح حسابات الموردين ←' }] });
+  }
+
+  if (/خزنه|خزنة|سيوله|كاش معايا|معايا كام|رصيد الخزنه|النقديه/.test(q)) {
+    const bal = safeBalanceLocal(db);
+    const cashToday = arr(db, 'sales').filter((s) => dayOf(s) === today && s.payment === 'نقدي').reduce((a, s) => a + signedTotal(s), 0);
+    const expToday = arr(db, 'expenses').filter((e) => e.date === today && e.method === 'من الخزنة').reduce((a, e) => a + (e.kind === 'إيراد' ? -numOf(e.amount) : numOf(e.amount)), 0);
+    const collected = arr(db, 'cashPayments').filter((p) => p.partyType === 'customer' && dayOf(p) === today).reduce((a, p) => a + numOf(p.amount), 0);
+    return reply([
+      `💰 رصيد الخزنة الحالي (نقدي): ${money(bal)}`,
+      `• دخل اليوم نقداً: مبيعات ${money(round2(cashToday))} + تحصيل آجل ${money(round2(collected))}`,
+      `• خرج اليوم من الخزنة: ${money(round2(expToday))} مصروفات وإيرادات`,
+    ].join('\n'), 'treasury', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة ←' }] });
+  }
+
+  if (/مصروفات|مصاريف|صرفنا/.test(q)) {
+    const list = arr(db, 'expenses').filter((e) => period.test(String(e.date || '').slice(0, 10)) && e.kind !== 'إيراد');
+    const total = list.reduce((a, e) => a + numOf(e.amount), 0);
+    const byCat = new Map();
+    list.forEach((e) => byCat.set(e.category || 'أخرى', (byCat.get(e.category || 'أخرى') || 0) + numOf(e.amount)));
+    const lines = [`🧾 مصروفات ${period.label}: ${money(round2(total))} (${num(list.length, 0)} بند):`];
+    [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([c, v]) => lines.push(`• ${c}: ${money(round2(v))}`));
+    return reply(lines.join('\n'), 'expenses', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح المصروفات ←' }] });
+  }
+
+  if (/مشتريات|اشترينا|اوامر شراء|طلبات شراء|استلام/.test(q)) {
+    const pending = arr(db, 'purchases').filter((p) => p.status === 'قيد الانتظار');
+    const thisMonth = arr(db, 'purchases').filter((p) => periodOf('الشهر').test(dayOf(p)));
+    const lines = [
+      `🚚 المشتريات: ${num(pending.length, 0)} أمر قيد الانتظار.`,
+      `• استلمنا هذا الشهر ${num(thisMonth.length, 0)} أمر بقيمة ${money(round2(thisMonth.reduce((a, p) => a + numOf(p.total), 0)))}.`,
+    ];
+    const last = [...arr(db, 'purchases')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+    if (last) lines.push(`• آخر أمر: ${last.poNo || ''} بتاريخ ${String(last.date || '').slice(0, 10)} بقيمة ${money(last.total)} (${last.status || ''}).`);
+    return reply(lines.join('\n'), 'purchases', { actions: [{ type: 'navigate', view: 'purchases', label: 'فتح المشتريات ←' }] });
+  }
+
+  if (/مرتجع|مرتجعات|رجعنا/.test(q)) {
+    const s = summarizeSales(db, period.test);
+    return reply(`↩️ مرتجعات ${period.label}: ${num(s.rets.length, 0)} عملية بقيمة ${money(s.returnsValue)} (مخصومة أصلاً من صافي المبيعات).`, 'returns', { actions: [{ type: 'navigate', view: 'sales', label: 'فتح المبيعات ←' }] });
+  }
+
+  if (/حضور|حاضرين|غياب|غايب/.test(q)) {
+    const att = db?.attendance?.[today] || {};
+    const marked = arr(db, 'employees').filter((e) => att[e.id]).map((e) => `${e.name}: ${att[e.id]}`);
+    const unmarked = arr(db, 'employees').filter((e) => !att[e.id]).map((e) => e.name);
+    const lines = [`👔 حضور اليوم (${today}):`];
+    if (marked.length) marked.forEach((m) => lines.push(`• ${m}`));
+    else lines.push('• لم يتم تسجيل حضور بعد اليوم.');
+    if (unmarked.length) lines.push(`• لم يُسجَّل لهم حضور: ${unmarked.join('، ')}`);
+    return reply(lines.join('\n'), 'attendance', { actions: [{ type: 'navigate', view: 'employees', label: 'فتح الموظفين ←' }] });
+  }
+
+  if (/الساعه كام|الساعة كام|التاريخ|انهارده كام|اليوم ايه|يوم ايه/.test(q)) {
+    const now = new Date();
+    const dateText = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now);
+    const timeText = new Intl.DateTimeFormat('ar-EG', { hour: 'numeric', minute: '2-digit' }).format(now);
+    return reply(`🕰️ النهاردة ${dateText} — والساعة الآن ${timeText}.`, 'clock');
+  }
+
+  if (/حلل|تحليل|تقييم|ملخص|الوضع|نصيحه|نصايح|تقرير اليوم|ايه الاخبار|وضع المتجر/.test(q)) {
+    const sT = summarizeSales(db, periodOf('').test);
+    const sY = summarizeSales(db, (d) => d === addDays(today, -1));
+    const sM = summarizeSales(db, periodOf('الشهر').test);
+    const plan = reorderPlan(db);
+    const urgent = plan.filter((r) => !Number.isFinite(r.daysLeft) || r.daysLeft <= 7);
+    const expSoon = products.filter((p) => p.expiry && daysUntil(p.expiry) < 0);
+    const last = lastSaleDays(db);
+    const dead = products.filter((p) => numOf(p.stock) > 0 && (!last.get(p.id) || last.get(p.id) < addDays(today, -30)));
+    const deadValue = round2(dead.reduce((a, p) => a + numOf(p.stock) * numOf(p.cost), 0));
+    const debtTotal = round2(arr(db, 'customers').reduce((a, c) => a + Math.max(0, numOf(c.balance)), 0));
+    const payTotal = round2(arr(db, 'suppliers').reduce((a, s) => a + Math.max(0, numOf(s.balance)), 0));
+    const lines = [`🧠 تحليل سريع — ${db?.settings?.storeName || 'جنة ماركت'} (داخل التطبيق، بدون إنترنت):`];
+    const deltaPct = sY.net > 0 ? ((sT.net - sY.net) / sY.net) * 100 : 0;
+    lines.push(`• مبيعات اليوم ${money(sT.net)} بربح ${money(sT.profit)} (${num(sT.count, 0)} فاتورة)${sY.count ? ` — ${deltaPct >= 0 ? '⬆️ أعلى من أمس بـ' : '⬇️ أقل من أمس بـ'} ${num(Math.abs(deltaPct), 0)}%` : ''}.`);
+    lines.push(`• هذا الشهر: ${money(sM.net)} بربح ${money(sM.profit)} · الخزنة الآن: ${money(safeBalanceLocal(db))}.`);
+    if (urgent.length) lines.push(`• 🚨 ${num(urgent.length, 0)} صنف يحتاج طلب عاجل (أولهم: ${urgent.slice(0, 3).map((r) => r.p.name).join('، ')}).`);
+    if (expSoon.length) lines.push(`• ⏰ ${num(expSoon.length, 0)} صنف منتهي الصلاحية يحتاج معالجة فورية.`);
+    if (debtTotal > 0) lines.push(`• 👥 آجل مستحق على العملاء: ${money(debtTotal)} — تابع التحصيل أولاً بأول.`);
+    if (payTotal > 0) lines.push(`• 🚚 مستحق للموردين: ${money(payTotal)}.`);
+    if (dead.length) lines.push(`• 📦 بضاعة راكدة (بدون بيع +30 يوم): ${num(dead.length, 0)} صنف بقيمة تكلفة ${money(deadValue)} — فكّر في عرض أو خصم لتصريفها.`);
+    const top = productSalesAgg(db, periodOf('الشهر').test).sort((a, b) => b.profit - a.profit)[0];
+    if (top) lines.push(`• 🏆 الأعلى ربحاً هذا الشهر: «${top.name}» (+${money(round2(top.profit))}).`);
+    lines.push('💡 لو عايز تفاصيل أي بند قولي مثل: «مين عليه آجل؟» أو «اطلب ايه؟».');
+    return reply(lines.join('\n'), 'insights', { suggestions: ['اطلب ايه؟', 'مين عليه آجل؟', 'صلاحية ايه قربت؟', 'كم ربح الشهر؟'] });
+  }
+
+  if (productHit) return reply(productCard(productHit.e), 'product.card');
+
+  return reply([
+    '🤔 دي محتاجة تحليل أعمق من البيانات المحلية.',
+    'أنا أقدر أجاوب فوراً عن: المبيعات والأرباح لأي فترة، سعر ومخزون أي صنف، قرب النفاد والصلاحية، الآجل والموردين، الخزنة والمصروفات، المشتريات والحضور، وكمان أنفّذ إضافات وتعديلات بالكلام.',
+    'فعّل نموذجاً سحابياً من الإعدادات (خطوة مجانية واحدة) عشان أجاوب على الأسئلة العامة والحسابات المركبة بأسلوب أذكى، أو جرّب صياغة تانية لسؤالك.',
+  ].join('\n'), 'unknown', { confident: false, needsCloud: true });
+}
