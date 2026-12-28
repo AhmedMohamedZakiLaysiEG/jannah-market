@@ -686,3 +686,11 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 
 /* ضبط قوس الأفق: محصور داخل شريط الأفق ولا يتسرب فوق البطاقة */
 .lc-horizon svg{overflow:hidden}
+
+/* الشارة العلوية: الساعة الحالية مكان اسم الصلاة القادمة */
+.lc-nowclock{font-weight:900}
+.lc-chip-ic{font-size:13px;line-height:1}
+@media (max-width:860px){
+  .mobile-brand .lc-nowperiod{display:none}
+  .mobile-brand .lc-chip-ic{display:none}
+}

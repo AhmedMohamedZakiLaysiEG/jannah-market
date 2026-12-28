@@ -193,9 +193,10 @@ export default function LiveClock({ compact = false }) {
     return (
       <div className="live-clock-chip" role="timer" aria-label={fullLabel}>
         <span className="lc-dot" aria-hidden="true" />
-        <span aria-hidden="true">🕌</span>
-        <span className="lc-nextname">{next.name}</span>
-        <span className="lc-time" dir="ltr">{cd.text}</span>
+        <span className="lc-time lc-nowclock" dir="ltr">{c.hour}:{c.minute}:{c.second}</span>
+        <span className="lc-period lc-nowperiod">{c.periodShort}</span>
+        <span aria-hidden="true" className="lc-chip-ic">🕌</span>
+        <span className="lc-time lc-cdtime" dir="ltr">{cd.text}</span>
         <span className="lc-period lc-nextat-chip">{next.timeShort} {next.periodShort}</span>
       </div>
     );
