@@ -359,12 +359,12 @@ export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, 
       canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-      return { base64: dataUrl.split(',')[1] || '', mimeType: 'image/jpeg' };
+      return { data: dataUrl.split(',')[1] || '', mimeType: 'image/jpeg' };
     };
     const recognizeOnce = async () => {
       if (!alive || stoppedRef.current || inflightRef.current) return;
       const frame = captureFrame();
-      if (!frame?.base64) return;
+      if (!frame?.data) return;
       inflightRef.current = true;
       setBusy(true);
       setStatus('🤖 بتعرف على المنتج من شكله…');
@@ -384,7 +384,7 @@ export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, 
         });
         const json = await res.json().catch(() => null);
         if (!alive || stoppedRef.current) return;
-        if (!res.ok || !json?.text) throw new Error('no_vision');
+        if (!res.ok || !json?.text) { const errObj = new Error(json?.error || 'no_vision'); errObj.code = json?.error || ''; throw errObj; }
         const { parseCloudActions } = await import('../lib/assistant.js');
         const parsed = parseCloudActions(json.text);
         const text = String(parsed.cleanText || json.text || '');
@@ -395,9 +395,11 @@ export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, 
         stoppedRef.current = true;
         onResult({ text, actions: parsed.actions, provider: json.provider, model: json.model });
         onClose();
-      } catch {
+      } catch (e) {
         if (!alive || stoppedRef.current) return;
-        setErr('تعذّر التعرف البصري — يلزمه نموذج بصري سحابي مجاني مفعّل (Gemini) واتصال بالإنترنت. تأكد ثم حاول مجدداً أو استخدم «من صورة».');
+        setErr(e?.code === 'invalid_image'
+          ? '📷 الصورة الملتقطة غير صالحة للتعرف البصري — قرّب الكاميرا للمنتج أكثر أو استخدم زر «من صورة».'
+          : 'تعذّر التعرف البصري — يلزمه نموذج بصري سحابي مجاني مفعّل (Gemini) واتصال بالإنترنت. تأكد ثم حاول مجدداً أو استخدم «من صورة».');
         stoppedRef.current = true;
       } finally {
         clearTimeout(timer);

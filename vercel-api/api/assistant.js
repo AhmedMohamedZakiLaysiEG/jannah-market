@@ -339,7 +339,8 @@ const sanitizeMessages = (raw) => {
 const sanitizeImage = (raw) => {
   if (!raw) return null;
   const mimeType = String(raw.mimeType || '');
-  const data = typeof raw.data === 'string' ? raw.data : '';
+  // قبول المفتاحين data أو base64 نهائياً — أي صيغة عميل مستقبلاً لا تكسر التعرف البصري أبداً
+  const data = typeof raw.data === 'string' ? raw.data : (typeof raw.base64 === 'string' ? raw.base64 : '');
   const okMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType);
   if (!okMime || !data || data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return 'invalid';
   return { data, mimeType };
