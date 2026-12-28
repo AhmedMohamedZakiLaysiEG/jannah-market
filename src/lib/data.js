@@ -5,7 +5,7 @@ export const seedDB = () => ({
     receiptMsg: '',
     invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0,
     pointsPer100: 1, pointValue: 1,
-    driveClientId: '', driveAuto: false, driveIntervalHours: 24, lastDriveBackup: 0,
+    driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
   },
   categories: [], products: [], suppliers: [], customers: [], employees: [],
   coupons: [], sales: [], purchases: [], expenses: [], movements: [],
@@ -20,7 +20,7 @@ const SETTING_DEFAULTS = {
   taxRate: 14, taxIncluded: true, currency: 'ج.م',
   receiptMsg: '',
   invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
-  driveClientId: '', driveAuto: false, driveIntervalHours: 24, lastDriveBackup: 0,
+  driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -40,6 +40,7 @@ export const normalizeDB = (raw) => {
   if (settings.taxId === '123-456-789') settings.taxId = '';
   if (legacySeed && Number(settings.openingBalance) === 5000) settings.openingBalance = 0;
   if (settings.receiptMsg === 'شكراً لتسوقكم في جنة ماركت 🌿 نراكم قريباً!') settings.receiptMsg = '';
+  settings.driveAuto = true; // النسخ الاحتياطي التلقائي مفعّل دائماً بلا إيقاف
   const db = { settings, attendance: {} };
   for (const k of ARRAY_KEYS) db[k] = Array.isArray(src[k]) ? src[k] : [];
   if (src.attendance && typeof src.attendance === 'object' && !Array.isArray(src.attendance)) db.attendance = src.attendance;

@@ -149,7 +149,8 @@ export default function App() {
     const onVis = () => { if (document.visibilityState === 'hidden') snapNow(); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('beforeunload', snapNow);
-    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('beforeunload', snapNow); };
+    window.addEventListener('pagehide', snapNow);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('beforeunload', snapNow); window.removeEventListener('pagehide', snapNow); };
   }, []);
   useEffect(() => {
     const settings = db.settings || {};
@@ -168,6 +169,25 @@ export default function App() {
     })();
     return () => { alive = false; };
   }, [db.settings?.driveAuto, db.settings?.driveClientId, db.settings?.driveIntervalHours, db.settings?.lastDriveBackup]);
+
+  // لقطة تلقائية كل ٥ دقائق عند أي تغيير (تُمنع التكرارات) + فحص نسخ درايف الدوري
+  useEffect(() => {
+    const tick = () => {
+      try { createSnapshot(dbRef.current, 'تلقائي دوري — كل ٥ دقائق'); } catch { }
+      const st = dbRef.current.settings || {};
+      if (st.driveAuto && st.driveClientId) {
+        void maybeAutoDriveBackup(dbRef.current, st).then((uploaded) => {
+          if (uploaded) {
+            mutate((d) => { d.settings.lastDriveBackup = Date.now(); });
+            notify('☁️ تم رفع النسخة الاحتياطية التلقائية إلى جوجل درايف بنجاح');
+          }
+        }).catch(() => { });
+      }
+    };
+    const iv = setInterval(tick, 5 * 60000);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const notify = (msg, kind = 'ok') => {
     const id = ++toastId.current;
@@ -236,6 +256,9 @@ export default function App() {
         }
       }
       if (dirty || !remote) {
+        if (remote && remote.rev > (st.rev || 0)) {
+          try { createSnapshot(remote.db, 'نسخة السحابة الواردة — محفوظة قبل الرفع المحلي فوقها'); } catch { }
+        }
         const snapshot = cloneDB(dbRef.current);
         const node = await pushRemote(st.storeId, snapshot, st.deviceId, remote ? remote.rev : (st.rev || 0));
         const serSnap = JSON.stringify(snapshot);
@@ -295,6 +318,7 @@ export default function App() {
       const deviceId = syncInfoRef.current.deviceId || genDeviceId();
       updateSyncInfo({ storeId, deviceId, enabled: true });
       if (mode === 'push') {
+        try { createSnapshot(remote.db, 'نسخة السحابة قبل رفع هذا الجهاز فوقها'); } catch { }
         const snapshot = cloneDB(dbRef.current);
         const node = await pushRemote(storeId, snapshot, deviceId, remote.rev);
         const ser = JSON.stringify(snapshot);
@@ -336,7 +360,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('online', onOnline);
     };
-  }, []);
+  }, [syncInfo.enabled, syncInfo.storeId]);
 
   const printDoc = (kind, payload) => {
     setPrint({ kind, payload, nonce: Date.now() });

@@ -8,3 +8,5 @@ android/local.properties
 *.apk
 .env
 .env.*
+.vercel
+.env*

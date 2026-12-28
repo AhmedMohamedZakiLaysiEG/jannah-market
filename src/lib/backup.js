@@ -3,7 +3,7 @@
 // كاملة من قاعدة البيانات على الجهاز. يمكن استعادتها من «الإعدادات ← النسخ الاحتياطي».
 
 export const SNAPSHOT_KEY = 'jannah-market-snapshots-v1';
-const MAX_SNAPSHOTS = 6;
+const MAX_SNAPSHOTS = 10;
 
 const simpleHash = (str) => {
   let h = 5381;

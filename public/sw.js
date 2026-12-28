@@ -1,4 +1,4 @@
-const CACHE = 'jannah-market-v22';
+const CACHE = 'jannah-market-v23';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'])).then(() => self.skipWaiting()));
 });
@@ -11,6 +11,8 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  const u = new URL(e.request.url);
+  if (u.pathname.endsWith('.apk') || u.pathname.includes('/api/')) return;
   e.respondWith(
     fetch(e.request).then((res) => {
       if (res.ok && e.request.url.startsWith('http')) {
