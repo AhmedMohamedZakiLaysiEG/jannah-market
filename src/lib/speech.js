@@ -135,3 +135,99 @@ export function pitchForChunk(chunk) {
   if (s.includes('!')) return 1.08;
   return 1.02;
 }
+
+// ─── صوت «جنة» البشري العصبي (Edge TTS — ar-EG-SalmaNeural) ───
+// الصوت الأساسي: سلمى المصرية عبر بروكسي /api/tts المجاني (صوت بشري سلس سريع)،
+// وعند أي فشل (لا إنترنت/خادم) يرجع المستهلك تلقائياً لصوت الجهاز من نفس النقطة.
+
+const TTS_API_URL = 'https://jannah-market-api.vercel.app/api/tts';
+
+// تحويل سرعة الواجهة (1.0 / 1.08 / 1.18) لنسبة prosody مئوية
+export function rateToProsody(rate) {
+  const r = Number(rate) || 1.08;
+  if (r >= 1.15) return 20;
+  if (r >= 1.04) return 12;
+  return 2;
+}
+
+export function pitchToProsody(pitch) {
+  const p = Number(pitch) || 1.02;
+  return Math.max(-10, Math.min(30, Math.round((p - 1) * 100) + 3));
+}
+
+const neuralCache = new Map();
+let neuralAbort = null;
+let neuralAudio = null;
+let neuralSettle = null;
+
+export function stopNeuralSpeech() {
+  try { neuralAbort?.abort(); } catch { }
+  neuralAbort = null;
+  try { neuralSettle?.reject(new DOMException('aborted', 'AbortError')); } catch { }
+  neuralSettle = null;
+  try { neuralAudio?.pause(); } catch { }
+}
+
+async function fetchChunkBlob(text, ratePct, pitchPct, signal) {
+  const key = `${ratePct}|${pitchPct}|${text}`;
+  if (neuralCache.has(key)) return neuralCache.get(key);
+  const res = await fetch(TTS_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`tts http ${res.status}`);
+  const blob = await res.blob();
+  if (!blob || blob.size < 400) throw new Error('tts empty audio');
+  neuralCache.set(key, blob);
+  if (neuralCache.size > 30) neuralCache.delete(neuralCache.keys().next().value);
+  return blob;
+}
+
+// نطق الدفعات بالصوت البشري بتسلسل، مع جلب الدفعة التالية أثناء تشغيل الحالية
+// حتى لا تتوقف بين الجمل. onChunkDone(i) بعد اكتمال كل دفعة فعلاً.
+// عند أي فشل يُرمى خطأ — على المستهلك إكمال الباقي بصوت الجهاز من حيث توقف.
+export async function speakChunksNeural(chunks, { rate = 1.08, onChunkDone } = {}) {
+  if (!chunks?.length) return;
+  stopNeuralSpeech();
+  const ctrl = new AbortController();
+  neuralAbort = ctrl;
+  const audio = new Audio();
+  audio.preload = 'auto';
+  neuralAudio = audio;
+  const ratePct = rateToProsody(rate);
+  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), ctrl.signal);
+  let pending = getBlob(0);
+  for (let i = 0; i < chunks.length; i++) {
+    const blob = await pending;
+    if (i + 1 < chunks.length) {
+      pending = getBlob(i + 1);
+      pending.catch(() => { }); // تجنّب unhandled rejection قبل await التالي
+    }
+    if (ctrl.signal.aborted) throw new DOMException('aborted', 'AbortError');
+    const url = URL.createObjectURL(blob);
+    try {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const settle = (fn, v) => {
+          if (settled) return;
+          settled = true;
+          if (neuralSettle?.reject === settleReject) neuralSettle = null;
+          fn(v);
+        };
+        const settleResolve = () => settle(resolve);
+        const settleReject = (e) => settle(reject, e || new Error('audio playback failed'));
+        neuralSettle = { resolve: settleResolve, reject: settleReject };
+        audio.onended = settleResolve;
+        audio.onerror = () => settleReject(new Error('audio playback failed'));
+        audio.src = url;
+        const pr = audio.play();
+        if (pr && pr.catch) pr.catch((e) => settleReject(e));
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    onChunkDone?.(i);
+  }
+}

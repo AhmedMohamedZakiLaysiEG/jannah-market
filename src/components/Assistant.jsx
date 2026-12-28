@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
-import { polishForSpeech, chunkForSpeech, pitchForChunk } from '../lib/speech.js';
+import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
 import { createChatSnapshot } from '../lib/backup.js';
@@ -311,7 +311,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
       }
       if (assistantMsg.source && assistantMsg.source.startsWith('☁️')) lastIntentRef.current = 'cloud';
       append(assistantMsg);
-      if (voiceLoopRef.current && 'speechSynthesis' in window) {
+      if (voiceLoopRef.current) {
         speakText(assistantMsg.content, { onDone: () => maybeStartListening() });
       }
     } finally {
@@ -577,6 +577,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     setVoiceLoop(false);
     try { recognitionRef.current?.stop(); } catch { }
     try { window.speechSynthesis?.cancel(); } catch { }
+    stopNeuralSpeech();
     setListening(false);
     setSpeakingId(null);
   };
@@ -591,9 +592,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     voiceLoopRef.current = true;
     setVoiceLoop(true);
     notify('🎧 المحادثة الصوتية المباشرة شغالة — اتكلم، وجنة هترد بصوتها وتكمل معاك. للإيقاف اضغط ⏹');
-    if ('speechSynthesis' in window) {
-      speakText('أهلاً وسهلاً بيك. أنا جنة، مستشارتك الذكية في جنة ماركت. اتفضّل اتكلم، أنا جاهزة أسمعك وهنمشي خطوة بخطوة سوا.', { onDone: () => maybeStartListening() });
-    } else {
+    if (!speakText('أهلاً وسهلاً بيك. أنا جنة، مستشارتك الذكية في جنة ماركت. اتفضّل اتكلم، أنا جاهزة أسمعك وهنمشي خطوة بخطوة سوا.', { onDone: () => maybeStartListening() })) {
       startListening();
     }
   };
@@ -616,11 +615,11 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
   };
 
   const speakText = (content, { onDone, id } = {}) => {
-    if (!('speechSynthesis' in window)) { onDone?.(); return false; }
     const clean = polishForSpeech(content);
     if (!clean) { onDone?.(); return false; }
     const token = ++speakTokenRef.current;
-    // نطق طبيعي على دفعات بجمل كاملة مع وقفات خفيفة بينها — أشبه بالكلام البشري
+    // نطق على دفعات بجمل كاملة: الأساسي صوت «سلمى» البشري عبر البروكسي،
+    // وعند أي تعذّر (لا إنترنت مثلاً) يُكمل صوت الجهاز من نفس نقطة التوقف
     const chunks = chunkForSpeech(clean);
     let finished = false;
     const finish = () => {
@@ -629,34 +628,45 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
       if (speakTokenRef.current === token) setSpeakingId(null);
       onDone?.();
     };
-    const speakPart = (i) => {
-      if (speakTokenRef.current !== token) return;
-      if (i >= chunks.length) { finish(); return; }
-      const u = new SpeechSynthesisUtterance(chunks[i]);
-      u.lang = 'ar-EG';
-      u.rate = speechRateRef.current;
-      u.pitch = pitchForChunk(chunks[i]);
-      const voice = pickArabicVoice();
-      try { if (voice) u.voice = voice; } catch { }
-      u.onend = () => speakPart(i + 1);
-      u.onerror = () => speakPart(i + 1);
-      try { window.speechSynthesis.speak(u); } catch { speakPart(i + 1); }
+    const speakDeviceFrom = (start) => {
+      const speakPart = (i) => {
+        if (speakTokenRef.current !== token) return;
+        if (i >= chunks.length) { finish(); return; }
+        if (!('speechSynthesis' in window)) { finish(); return; }
+        const u = new SpeechSynthesisUtterance(chunks[i]);
+        u.lang = 'ar-EG';
+        u.rate = speechRateRef.current;
+        u.pitch = pitchForChunk(chunks[i]);
+        const voice = pickArabicVoice();
+        try { if (voice) u.voice = voice; } catch { }
+        u.onend = () => speakPart(i + 1);
+        u.onerror = () => speakPart(i + 1);
+        try { window.speechSynthesis.speak(u); } catch { speakPart(i + 1); }
+      };
+      speakPart(start);
     };
-    try { window.speechSynthesis.cancel(); } catch { }
+    try { window.speechSynthesis?.cancel(); } catch { }
+    stopNeuralSpeech();
     setSpeakingId(id ?? -1);
-    speakPart(0);
+    let completed = 0;
+    speakChunksNeural(chunks, {
+      rate: speechRateRef.current,
+      onChunkDone: (i) => { completed = i + 1; },
+    }).then(() => {
+      if (speakTokenRef.current === token) finish();
+    }).catch(() => {
+      if (speakTokenRef.current !== token) return;
+      speakDeviceFrom(completed);
+    });
     return true;
   };
 
   const speak = (m, i) => {
     if (speakingId === i) {
       speakTokenRef.current += 1;
-      window.speechSynthesis.cancel();
+      stopNeuralSpeech();
+      try { window.speechSynthesis?.cancel(); } catch { }
       setSpeakingId(null);
-      return;
-    }
-    if (!('speechSynthesis' in window)) {
-      notify('النطق الصوتي غير متاح في هذا المتصفح', 'err');
       return;
     }
     speakText(m.content, { id: i });
@@ -754,11 +764,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                   {m.role === 'assistant' && (
                     <div className="amsg-meta">
                       <span>{m.source || '📱 محلي فوري'}</span>
-                      {'speechSynthesis' in window && (
-                        <button type="button" className="asst-speak" onClick={() => speak(m, i)} title="استماع للرد">
-                          {speakingId === i ? '⏹ إيقاف' : '🔊 استمع'}
-                        </button>
-                      )}
+                      <button type="button" className="asst-speak" onClick={() => speak(m, i)} title="استماع للرد">
+                        {speakingId === i ? '⏹ إيقاف' : '🔊 استمع'}
+                      </button>
                     </div>
                   )}
                   {m.role === 'assistant' && Array.isArray(m.actions) && m.actions.length > 0 && (

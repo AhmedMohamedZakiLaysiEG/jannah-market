@@ -4,5 +4,8 @@
   "type": "module",
   "engines": {
     "node": "26.x"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
   }
 }
