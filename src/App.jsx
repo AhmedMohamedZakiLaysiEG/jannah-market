@@ -1,5 +1,5 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { seedDB, normalizeDB, EXISTING_KEY } from './lib/data.js';
+import { seedDB, normalizeDB, purgeDemoData, EXISTING_KEY } from './lib/data.js';
 import { productAlerts } from './lib/utils.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -23,6 +23,8 @@ const loadDB = () => {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         const db = normalizeDB(parsed);
+        // One-time removal of the pre-1.0.2 demo dataset (user-added data is kept).
+        if (!db.settings.demoPurged) { purgeDemoData(db); db.settings.demoPurged = true; }
         // One-time migrations from pre-1.0.1 storage keys (attendance & held bills
         // used to live outside the main DB and were missing from backups).
         try {
@@ -130,6 +132,7 @@ export default function App() {
 
   const replaceDB = (newDb) => {
     const normalized = normalizeDB(cloneDB(newDb));
+    if (!normalized.settings.demoPurged) { purgeDemoData(normalized); normalized.settings.demoPurged = true; }
     dbRef.current = normalized;
     setDb(normalized);
   };

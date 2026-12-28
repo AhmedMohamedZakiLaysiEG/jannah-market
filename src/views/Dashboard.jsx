@@ -48,6 +48,17 @@ export default function Dashboard({ db, go }) {
 
   return (
     <div>
+      {db.products.length === 0 && (
+        <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
+          <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
+          <p style={{ color: '#6b5a00', lineHeight: 1.9, marginTop: 0 }}>لا توجد أي بيانات تجريبية. ابدأ بإضافة الكاشير وأصنافك الحقيقية، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
+          <div className="row">
+            <button className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
+            <button className="btn gold" onClick={() => go('products')}>📦 إضافة أول صنف</button>
+            <button className="btn ghost" onClick={() => go('purchases')}>🚚 تسجيل أول استلام بضاعة</button>
+          </div>
+        </div>
+      )}
       <div className="grid g4" style={{ marginBottom: 16 }}>
         <Stat label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
         <Stat label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />

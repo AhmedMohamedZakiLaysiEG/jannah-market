@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { money, num, uid, todayStr } from '../lib/utils.js';
+import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
+import jsQR from 'jsqr';
 import { Modal, Receipt, Empty } from '../components/ui.jsx';
 
 const isWeightUnit = (u) => u === 'كجم' || u === 'لتر';
@@ -94,9 +95,13 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       scanBuffer.current.last = now;
       if (e.key === 'Enter' && scanBuffer.current.text.length >= 3) {
         const code = scanBuffer.current.text; scanBuffer.current.text = '';
-        const p = db.products.find((x) => x.barcode === code);
+        const p = resolveProductByCode(code, db.products);
         if (p) { if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
-        else notify(`الباركود ${code} غير مسجل — أضفه بـ«صنف سريع»`, 'err');
+        else {
+          const tlv = decodeEgyptianInvoiceQR(code);
+          if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م · الضريبة ${tlv.vat} ج.م`);
+          else notify(`الكود ${code.slice(0, 40)} غير مسجل — أضفه بـ«صنف سريع»`, 'err');
+        }
         return;
       }
       if (e.key.length === 1) scanBuffer.current.text += e.key;
@@ -240,12 +245,13 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                     // Read the DOM value directly: with a fast hardware scanner
                     // React state may lag the last keystrokes.
                     const code = e.currentTarget.value.trim();
-                    const p = db.products.find((x) => x.barcode === code) || filtered.find((x) => x.barcode === code) || filtered[0];
+                    const p = resolveProductByCode(code, db.products) || filtered[0];
                     if (p && addToCart(p)) setQuery('');
+                    else if (code) { const tlv = decodeEgyptianInvoiceQR(code); if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`); }
                   }}
-                  placeholder="ابحث بالاسم أو امسح الباركود (SCANNER)..." />
+                  placeholder="ابحث بالاسم أو امسح باركود / QR (SCANNER)..." />
               </div>
-              <button className="btn ghost" onClick={() => setScanCam(true)}>📷 كاميرا</button>
+              <button className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
               <button className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
             </div>
             <div className="chips" style={{ marginBottom: 10 }}>
@@ -475,39 +481,87 @@ function QuickProduct({ onClose, db, mutate, notify, onDone }) {
 function CameraScan({ db, onClose, onFound, notify }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+  const lastCodeRef = useRef({ raw: '', at: 0 });
   const [err, setErr] = useState('');
+  const [detected, setDetected] = useState('');
+  const [qrOnly, setQrOnly] = useState(false);
   useEffect(() => {
     let alive = true; let raf;
+    const handleCode = (raw) => {
+      const code = String(raw || '').trim();
+      if (!code) return;
+      const now = Date.now();
+      if (code === lastCodeRef.current.raw && now - lastCodeRef.current.at < 3000) return;
+      lastCodeRef.current = { raw: code, at: now };
+      const p = resolveProductByCode(code, db.products);
+      if (p) { onFound(p); onClose(); return; }
+      const tlv = decodeEgyptianInvoiceQR(code);
+      if (tlv) {
+        setDetected(`📄 QR فاتورة إلكترونية — البائع: ${tlv.seller || '—'} · الرقم الضريبي: ${tlv.taxId || '—'} · التاريخ: ${tlv.date || '—'} · الإجمالي: ${tlv.total} ج.م · الضريبة: ${tlv.vat} ج.م`);
+        notify('تم مسح QR فاتورة إلكترونية (ليس كود صنف)');
+      } else {
+        setDetected(`الكود الممسوح: ${code.slice(0, 120)}`);
+        notify('الكود غير مسجل كصنف — أضفه بـ«صنف سريع» ثم أعد مسحه');
+      }
+    };
     (async () => {
       try {
-        if (!('BarcodeDetector' in window)) { setErr('متصفحك لا يدعم مسح الباركود بالكاميرا — استخدم قارئ USB أو ابحث بالاسم.'); return; }
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; } // unmounted while waiting for permission — don't leak the camera
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
         streamRef.current = stream;
         if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
         if (!alive) return;
-        const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e'] });
+        // Native BarcodeDetector (1D + QR) where available; otherwise fall
+        // back to bundled jsQR which decodes QR codes from video frames —
+        // essential inside the Android WebView (Capacitor APK).
+        let detector = null;
+        if ('BarcodeDetector' in window) {
+          try {
+            const wanted = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'codabar', 'itf'];
+            let formats = wanted;
+            if (window.BarcodeDetector.getSupportedFormats) {
+              const supported = await window.BarcodeDetector.getSupportedFormats();
+              formats = wanted.filter((f) => supported.includes(f));
+            }
+            if (formats.length) detector = new window.BarcodeDetector({ formats });
+          } catch { detector = null; }
+        }
+        if (!detector) setQrOnly(true);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        let lastTry = 0;
         const loop = async () => {
           if (!alive || !videoRef.current) return;
-          try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes?.length) {
-              const p = db.products.find((x) => x.barcode === codes[0].rawValue);
-              if (p) { onFound(p); onClose(); return; }
-              notify(`باركود ${codes[0].rawValue} غير مسجل — أضفه بـ«صنف سريع»`, 'err'); onClose(); return;
-            }
-          } catch { /* keep scanning */ }
-          raf = requestAnimationFrame(loop);
+          const now = performance.now();
+          if (now - lastTry > 150) {
+            lastTry = now;
+            try {
+              if (detector) {
+                const codes = await detector.detect(videoRef.current);
+                if (codes?.length) handleCode(codes[0].rawValue);
+              } else if (videoRef.current.readyState >= 2 && videoRef.current.videoWidth) {
+                canvas.width = videoRef.current.videoWidth;
+                canvas.height = videoRef.current.videoHeight;
+                ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+                const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+                if (res?.data) handleCode(res.data);
+              }
+            } catch { /* keep scanning */ }
+          }
+          if (alive) raf = requestAnimationFrame(loop);
         };
         loop();
-      } catch { if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح الإذن.'); }
+      } catch { if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح إذن الكاميرا في إعدادات المتصفح/التطبيق.'); }
     })();
     return () => { alive = false; cancelAnimationFrame(raf); streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <Modal title="📷 مسح الباركود بالكاميرا" sub="وجّه الكاميرا نحو باركود الصنف" onClose={onClose}>
+    <Modal title="📷 مسح باركود / QR بالكاميرا" sub="وجّه الكاميرا نحو باركود أو QR الصنف — سيُضاف للسلة تلقائياً عند التعرف عليه" onClose={onClose}>
       {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
+      {qrOnly && !err && <div className="alertbox warn" style={{ marginTop: 10 }}>ℹ️ هذا المتصفح/التطبيق لا يدعم مسح الباركود الخطي بالكاميرا — المسح هنا لـQR فقط. للباركود الخطي استخدم قارئ USB/بلوتوث أو البحث.</div>}
+      {detected && <div className="alertbox warn" style={{ marginTop: 10, wordBreak: 'break-all' }}>{detected}</div>}
       <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
     </Modal>
   );

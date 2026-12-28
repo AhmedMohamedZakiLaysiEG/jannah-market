@@ -242,3 +242,67 @@ export const barcodeRuns = (code) => {
 
 // Backwards-compatible helper (previously pseudo-bars).
 export const barcodeBars = (code) => barcodeRuns(code);
+
+/* ---------------- Scanned-code resolution (barcode + QR) ----------------
+   Hardware scanners and QR payloads can carry many shapes: a plain GTIN,
+   an SKU, a URL with the code in query/path, or a small JSON. Resolve all
+   of them to a product so whichever way a code was printed/read, POS finds it. */
+export const resolveProductByCode = (code, products) => {
+  const raw = String(code ?? '').trim();
+  if (!raw) return null;
+  const list = products || [];
+  const byBarcode = (c) => (c == null || c === '' ? null : list.find((p) => p.barcode && String(p.barcode) === String(c)));
+  const bySku = (c) => (c == null || c === '' ? null : list.find((p) => (p.sku || '').toLowerCase() === String(c).toLowerCase()));
+  let p = byBarcode(raw) || bySku(raw);
+  if (p) return p;
+  if (raw.startsWith('{')) {
+    try {
+      const j = JSON.parse(raw);
+      p = byBarcode(j.barcode || j.code) || bySku(j.sku || j.code);
+      if (p) return p;
+    } catch { /* not JSON */ }
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const u = new URL(raw);
+      for (const k of ['barcode', 'code', 'sku', 'product', 'item', 'id']) {
+        const v = u.searchParams.get(k);
+        if (v) { p = byBarcode(v) || bySku(v); if (p) return p; }
+      }
+      const seg = u.pathname.split('/').filter(Boolean).pop();
+      if (seg) { p = byBarcode(decodeURIComponent(seg)) || bySku(decodeURIComponent(seg)); if (p) return p; }
+    } catch { /* not a parseable URL */ }
+  }
+  const latin = raw.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  for (const m of latin.matchAll(/\d{8,14}/g)) {
+    p = byBarcode(m[0]);
+    if (p) return p;
+  }
+  for (const tok of raw.split(/\s+/)) {
+    p = byBarcode(tok) || bySku(tok);
+    if (p) return p;
+  }
+  return null;
+};
+
+/* Egyptian ETA e-invoice/e-receipt QR payloads are Base64 TLV:
+   tag1 seller name, tag2 tax ID, tag3 date-time, tag4 invoice total, tag5 VAT total. */
+export const decodeEgyptianInvoiceQR = (code) => {
+  try {
+    const clean = String(code ?? '').trim().replace(/[^A-Za-z0-9+/=]/g, '');
+    if (clean.length < 8) return null;
+    const bin = atob(clean);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const fields = {};
+    let i = 0;
+    while (i + 1 < bytes.length) {
+      const tag = bytes[i], len = bytes[i + 1];
+      if (tag < 1 || tag > 5 || i + 2 + len > bytes.length) break;
+      fields[tag] = new TextDecoder().decode(bytes.slice(i + 2, i + 2 + len));
+      i += 2 + len;
+    }
+    if (!fields[1] && !fields[4]) return null;
+    if (fields[4] && Number.isNaN(Number(fields[4]))) return null;
+    return { seller: fields[1] || '', taxId: fields[2] || '', date: fields[3] || '', total: fields[4] || '', vat: fields[5] || '' };
+  } catch { return null; }
+};

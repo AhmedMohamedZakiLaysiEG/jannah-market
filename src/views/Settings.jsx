@@ -54,10 +54,7 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
     e.target.value = '';
   };
 
-  const emptyDB = () => ({
-    settings: { storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '', taxRate: 14, taxIncluded: true, currency: 'ج.م', receiptMsg: 'شكراً لتسوقكم معنا 🌿', invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1 },
-    categories: [], products: [], suppliers: [], customers: [], employees: [], coupons: [], sales: [], purchases: [], expenses: [], movements: [], cashPayments: [], attendance: {}, heldBills: [],
-  });
+  const emptyDB = () => seedDB();
 
   const saveCoupon = () => {
     if (!couponForm.code.trim()) return notify('اكتب كود الخصم', 'err');
@@ -112,7 +109,6 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
               <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup} />
             </div>
             <div className="row" style={{ marginTop: 14 }}>
-              <ConfirmButton label="🔄 إعادة البيانات التجريبية" className="btn gold sm" title="استبدال كل البيانات بالبيانات التجريبية؟" text="سيتم حذف كل الأصناف والفواتير الحالية واستبدالها بالبيانات الافتراضية." onConfirm={() => { const fresh = seedDB(); replaceDB(fresh); setForm({ ...fresh.settings }); notify('تمت إعادة البيانات التجريبية'); }} />
               <ConfirmButton label="🗑️ مسح كل البيانات والبدء من الصفر" className="btn danger sm" title="مسح كل شيء نهائياً؟" text="ستصبح كل القوائم فارغة (أصناف وفواتير وعملاء). لا يمكن التراجع — نزّل نسخة احتياطية أولاً إن أردت." onConfirm={() => { const empty = emptyDB(); replaceDB(empty); setForm({ ...empty.settings }); notify('تم مسح البيانات — ابدأ بإضافة موظف كاشير وأصنافك من الشاشات المختصة'); }} />
             </div>
           </div>
@@ -123,7 +119,7 @@ export default function Settings({ db, mutate, notify, replaceDB }) {
               <li><b>تثبيت فوري:</b> من متصفح الموبايل اختر «إضافة إلى الشاشة الرئيسية» — يعمل كتطبيق كامل بدون متجر تطبيقات (PWA).</li>
               <li><b>ملف APK:</b> المشروع مجهّز بـ Capacitor — ابنِ الـ APK من مجلد <code dir="ltr">android/</code> (انظر README).</li>
               <li><b>الكاميرا:</b> امسح باركود الأصناف من زر 📷 في الكاشير على الموبايل.</li>
-              <li>إصدار جنة ماركت: <b>1.0.1</b> · يعمل بدون إنترنت بعد أول تحميل.</li>
+              <li>إصدار جنة ماركت: <b>1.0.2</b> · يعمل بدون إنترنت بعد أول تحميل.</li>
             </ul>
           </div>
         </div>
