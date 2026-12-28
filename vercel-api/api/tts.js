@@ -369,14 +369,12 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   // الترتيب مقصود: نماذج 2.5 (حصص يومية أكبر بكثير من 3.8) أولاً بأسمائها الصحيحة على v1beta،
   // ثم Pro الأذكى، ثم عائلة 3.8 بأشكالها الموثقة، وأخيراً بدائل يائسة. كل موديل له حصة مستقلة.
   const attempts = [
-    { name: 'lite25', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 10000, shape: 'prebuilt', styledPart: false, lang: false }) },
     { name: 'flash25', run: GC('gemini-2.5-flash-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
-    { name: 'pro25', run: GC('gemini-2.5-pro-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
     { name: 'gc38lite', run: GC('gemini-3.8-flash-lite-tts', { ms: 10000, shape: 'voice', styledPart: true }) },
     { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
     { name: 'interactions', run: (key) => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
     { name: 'flash25lang', run: GC('gemini-2.5-flash-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: true }) },
-    { name: 'lite25lang', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: true }) },
+    { name: 'pro25', run: GC('gemini-2.5-pro-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
     { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
     { name: 'gc31voice', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'voice', styledPart: false, lang: false }) },
     { name: 'pro25voice', run: GC('gemini-2.5-pro-preview-tts', { ms: 8000, shape: 'voice', styledPart: true, lang: false }) },
@@ -411,7 +409,7 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   if (top429 && Date.now() - started < 30000) {
     console.error('tts gemini: top buckets 429 — breathing 10s then retrying top attempts');
     await sleep(10000);
-    const res2 = await runList(attempts.slice(0, 5), summary);
+    const res2 = await runList(attempts.slice(0, 4), summary);
     if (res2 && !res2.error) return res2;
     res = res2;
   }
