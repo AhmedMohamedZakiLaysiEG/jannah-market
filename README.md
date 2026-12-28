@@ -131,3 +131,12 @@ android/             # مشروع أندرويد (Capacitor) — يُولّد ب
 - تقارير أرباح الأصناف تتوافق الآن مع إجماليات الفواتير (توزيع الخصم والضريبة)، وملخص الشهر يشمل المرتجعات.
 - حماية النسخ الاحتياطية القديمة/الناقصة من إسقاط التطبيق، وتنبيه عند امتلاء مساحة التخزين.
 - ملحوظة ترقية الـAPK: نسخ الـAPK التجريبية (debug) موقعة بمفتاح مؤقت لكل بناء، فعند تثبيت نسخة أجدد ألغِ تثبيت القديمة أولاً ثم ثبّت الجديدة.
+
+
+---
+
+## روابط النشر الرسمية
+
+- **الويب (Firebase Hosting):** https://ganaamarket.web.app — موقع استضافة `ganaamarket` داخل مشروع Firebase `ahmed-planner-705c5` (أُنشئ كـ Hosting Site لأن حصة إنشاء مشاريع جديدة في حساب جوجل ممتلئة مؤقتاً). النشر اليدوي: `firebase deploy --only hosting` من جذر المشروع (إعدادات `firebase.json` و`.firebaserc` في المستودع).
+- **الويب (GitHub Pages):** https://ahmedmohamedzakilaysieg.github.io/jannah-market/ — يُنشر تلقائياً مع كل Push على `main` عبر Workflow `deploy-web.yml`.
+- **تطبيق أندرويد (APK):** يُبنى تلقائياً عبر GitHub Actions (Workflow `build-apk.yml`) مع كل Push.
