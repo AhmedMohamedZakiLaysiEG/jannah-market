@@ -928,3 +928,38 @@ html[data-theme="dark"] .bottombar{background:rgba(16,29,21,.94);border-color:#2
 }
 /* 2.7.0 لمسة ليلية أخيرة: قيمة إيراد الأكثر مبيعاً واضحة في الوضع الليلي */
 html[data-theme="dark"] .leader b{color:#9fe8bb}
+
+/* ═══════════ 2.9.0 — إصلاحات موبايل/APK + شريط بيع عائم + كتالوج ═══════════ */
+/* بطاقات الإحصاءات بعمودين على الشاشات الصغيرة (بدل عمود طويل) */
+@media (max-width:640px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* حقول الكاشير/العميل مكدسة على الشاشات الضيقة بدل خانات مخنوقة */
+@media (max-width:560px){.cart .form-grid{grid-template-columns:1fr !important}}
+/* ارتفاع ديناميكي حقيقي للجوال والـAPK (شريط العنوان لا يكسر التخطيط) */
+.pos-products{max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px)}
+/* على الموبايل/APK: الخلفية الحية ثابتة (توفير بطارية وسلاسة تمرير) + التنبيهات لا تفيض */
+@media (max-width:860px){
+  body::before{animation:none}
+  .toast{max-width:calc(100vw - 24px)}
+}
+/* قائمة الكتالوج: دخول متدرج خفيف */
+.catalog-list>*{animation:riseIn .35s ease backwards}
+.catalog-list>*:nth-child(2){animation-delay:.03s}
+.catalog-list>*:nth-child(3){animation-delay:.06s}
+.catalog-list>*:nth-child(4){animation-delay:.09s}
+.catalog-list>*:nth-child(5){animation-delay:.12s}
+.catalog-list>*:nth-child(6){animation-delay:.15s}
+.catalog-list>*:nth-child(n+7){animation-delay:.18s}
+/* شريط إتمام البيع العائم (يظهر على الموبايل والتابلت والأجهزة اللمسية فقط) */
+.pos-sticky-bar{display:none}
+@media (max-width:1080px){
+  .pos-sticky-bar{position:fixed;inset-inline:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:45;display:flex;gap:10px;align-items:center;background:rgba(255,253,248,.95);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);border:1px solid var(--line);border-radius:18px;padding:10px 12px;box-shadow:0 14px 34px rgba(6,63,34,.28);animation:riseIn .3s ease backwards}
+  .pos-layout:has(.pos-sticky-bar){padding-bottom:88px}
+}
+@media (max-width:860px){.pos-sticky-bar{bottom:calc(96px + env(safe-area-inset-bottom))}}
+html[data-theme="dark"] .pos-sticky-bar{background:rgba(16,29,21,.95);border-color:#223528}
+.psb-amt{display:flex;flex-direction:column;line-height:1.35;flex:0 0 auto}
+.psb-amt span{font-size:11px;color:var(--muted);font-weight:700}
+.psb-amt b{font-size:19px;color:var(--green-dark);font-variant-numeric:tabular-nums}
+html[data-theme="dark"] .psb-amt b{color:#9fe8bb}
+.psb-btn{flex:1;justify-content:center;font-size:16px;min-height:50px;border-radius:14px}
+@media print{.pos-sticky-bar{display:none !important}}

@@ -443,6 +443,13 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
         </div>
       </div>
 
+      {cart.length > 0 && (
+        <div className="pos-sticky-bar" role="region" aria-label="إتمام البيع السريع">
+          <div className="psb-amt"><span>الإجمالي · {cart.length} صنف</span><b>{money(total)}</b></div>
+          <button type="button" className="btn gold psb-btn" onClick={checkout}>✅ إتمام البيع</button>
+        </div>
+      )}
+
       {lastSale && (
         <Modal title={`تمت الفاتورة ${lastSale.invoiceNo} ✅`} sub={`${lastSale.payment} · ${money(lastSale.total)}${lastSale.change > 0 ? ` · الباقي للعميل ${money(lastSale.change)}` : ''}`} onClose={() => setLastSale(null)}>
           <Receipt db={db} sale={lastSale} />

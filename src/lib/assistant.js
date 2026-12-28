@@ -29,6 +29,8 @@ const round2 = (v) => Math.round(v * 100) / 100;
 export const DEFAULT_SUGGESTIONS = [
   'كم مبيعات النهارده؟',
   'حلل وضع المحل',
+  'اعمل لي طلبية مقترحة',
+  'راجع هوامش الأصناف',
   'مين عليه آجل؟',
   'ضيف عميل محمد علي 01012345678',
   'سجل مصروف بنزين 300',
@@ -518,11 +520,21 @@ export function answerLocal(db, question, opts = {}) {
     const a = analyzeStore(db);
     const top = (a.topActions || []).filter((p) => p.level !== 'ok').slice(0, 3)
       .map((p) => `• ${p.title}`).join('\n');
+    const losersAll = products.filter((x) => numOf(x.cost) > 0 && numOf(x.price) > 0 && numOf(x.price) <= numOf(x.cost));
+    const topDebtorA = arr(db, 'customers').filter((c) => numOf(c.balance) > 0).sort((x, y) => numOf(y.balance) - numOf(x.balance))[0];
+    const extraLines = [];
+    if (losersAll.length) extraLines.push(`🔴 تنبيه هوامش: ${num(losersAll.length, 0)} صنف بيتباع بالتكلفة أو بخسارة (أولهم «${losersAll[0].name}») — قولي «راجع هوامش الأصناف» وأنا أظبطلك المقترحات.`);
+    if (topDebtorA) extraLines.push(`👤 أكبر مديون: «${topDebtorA.name}» عليه ${money(topDebtorA.balance)} — تحصيله يحرّك السيولة.`);
+    const sugA = ['اطلب ايه؟', 'مين عليه آجل؟'];
+    if (losersAll.length) sugA.push('راجع هوامش الأصناف');
+    if (topDebtorA) sugA.push('ايه البضاعة الراكدة؟');
+    sugA.push('صلاحية ايه قربت؟', 'كم ربح الشهر؟');
     return reply([
       analysisSpokenText(a),
       top ? `\nأهم النقاط:\n${top}` : '',
+      ...extraLines,
       'ولو حابب نفتح لوحة التحليل الكاملة بكل الأقسام، دوس الزر تحت 👇',
-    ].filter(Boolean).join('\n'), 'analysis', { actions: [{ type: 'navigate', view: 'dashboard', label: 'فتح تحليل المتجر ←' }] });
+    ].filter(Boolean).join('\n'), 'analysis', { actions: [{ type: 'navigate', view: 'dashboard', label: 'فتح تحليل المتجر ←' }], suggestions: sugA.slice(0, 6) });
   }
 
   if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
@@ -533,6 +545,8 @@ export function answerLocal(db, question, opts = {}) {
       '• 👥 الآجل والموردون: «مين عليه فلوس؟» «علينا كام للموردين؟»',
       '• 💰 الخزنة والمصروفات: «معايا كام في الخزنة؟» «مصروفات الشهر»',
       '• 🧭 التنقل والإجراءات: «افتح شاشة المخزون» «ضيف صنف اسمه كذا سعره 25» «زود مخزون كذا بـ 10»',
+      '• 🧾 مراجعة الهوامش والخساير: «راجع هوامش الأصناف»',
+      '• 📦 البضاعة الراكدة والطلبية المقترحة: «ايه البضاعة الراكدة؟» «اعمل لي طلبية»',
       '• 🧠 تحليل شامل: «حلل وضع المتجر»',
       '📷 وصوّر فاتورة مورد أو صنف بزر الكاميرا في المحادثة وهستخرج بياناته (مع نموذج سحابي مفعّل).',
       'اكتب أو املِ صوتاً 🎤 — وقولي «حللي وضع المحل» وهعملك تحليل كامل للمبيعات والمخزون والآجل والسيولة مع خطة تطوير عملية. ولو النموذج السحابي مفعّل هجاوبك بأسلوب أذكى على الأسئلة العامة كمان.',
@@ -715,6 +729,27 @@ export function answerLocal(db, question, opts = {}) {
     return salesAnswer(period, focus);
   }
 
+  if (/(هوامش الاصناف|هوامش الأصناف|هوامش الربح|اصناف خاسره|أصناف خاسرة|اصناف خاسرة|راجع الاسعار|راجع الأسعار|تحت التكلفه|تحت التكلفة|اسعار غلط|أسعار غلط)/.test(q)) {
+    const priced = products.filter((p) => numOf(p.cost) > 0 && numOf(p.price) > 0);
+    const marginOf = (p) => ((numOf(p.price) - numOf(p.cost)) / numOf(p.price)) * 100;
+    const losers = priced.filter((p) => numOf(p.price) <= numOf(p.cost)).sort((a, b) => (numOf(b.stock) * numOf(b.cost)) - (numOf(a.stock) * numOf(a.cost)));
+    const thin = priced.filter((p) => marginOf(p) > 0 && marginOf(p) < 12).sort((a, b) => marginOf(a) - marginOf(b));
+    const badW = priced.filter((p) => numOf(p.wholesale) > numOf(p.price));
+    if (!losers.length && !thin.length && !badW.length) return reply('✅ هوامش الربح سليمة — مفيش صنف بيتباع بخسارة ولا بهامش ضعيف أقل من 12%، وأسعار الجملة كلها أقل من القطاعي. زي الفل!', 'margin.audit', { actions: [{ type: 'navigate', view: 'products', label: 'فتح الأصناف ←' }] });
+    const lines = ['🧾 مراجعة هوامش الربح للأصناف:'];
+    if (losers.length) {
+      lines.push(`• 🔴 ${num(losers.length, 0)} صنف بيتباع بالتكلفة أو بخسارة:`);
+      losers.slice(0, 6).forEach((p) => lines.push(`   - ${p.name}: بيع ${money(p.price)} · تكلفة ${money(p.cost)} — سعر مقترح للبيع ${money(Math.ceil(numOf(p.cost) * 1.3))}`));
+    }
+    if (thin.length) {
+      lines.push(`• 🟠 ${num(thin.length, 0)} صنف هامشه أقل من 12% (الأضعف):`);
+      thin.slice(0, 5).forEach((p) => lines.push(`   - ${p.name}: هامش ${num(marginOf(p), 1)}% (بيع ${money(p.price)} · تكلفة ${money(p.cost)})`));
+    }
+    if (badW.length) lines.push(`• ⚠️ ${num(badW.length, 0)} صنف سعر جملته أعلى من بيع القطاعي: ${badW.slice(0, 3).map((p) => p.name).join('، ')}.`);
+    lines.push('💡 عدّل الأسعار من شاشة الأصناف — المقترحات محسوبة بهامش ~30% فوق التكلفة عشان مصاريفك ورجيعك يطلعوا منها.');
+    return reply(lines.join('\n'), 'margin.audit', { actions: [{ type: 'navigate', view: 'products', label: 'مراجعة الأسعار ←' }] });
+  }
+
   if (/ربح|ارباح|مكسب|هامش/.test(q)) return salesAnswer(period, 'profit');
   if (/ضريب/.test(q)) return salesAnswer(period, 'tax');
 
@@ -725,6 +760,21 @@ export function answerLocal(db, question, opts = {}) {
     const lines = [`🏆 الأكثر مبيعاً ${per.label}:`];
     top.forEach((t, i) => lines.push(`${i + 1}) ${t.name} — ${num(t.qty, 1)} وحدة — ${money(round2(t.revenue))}`));
     return reply(lines.join('\n'), 'topProducts');
+  }
+
+  if (/(طلبيه|طلبية|اعمل لي طلب|اعملي طلب|جهز لي طلب|اطلب لي|قائمه مشتريات|قائمة مشتريات|مشتريات مقترحه|مشتريات مقترحة)/.test(q)) {
+    const plan = reorderPlan(db).slice().sort((a, b) => (b.suggest * numOf(b.p.cost)) - (a.suggest * numOf(a.p.cost)));
+    if (!plan.length) return reply('✅ مخزونك متوازن حالياً — مفيش حاجة مستعجلة للطلب. وقت ما تحتاجي اطلبي تاني وهحسبهالك من سرعة البيع على طول.', 'order.proposal', { actions: [{ type: 'navigate', view: 'purchases', label: 'فتح المشتريات ←' }] });
+    let totalCost = 0;
+    const lines = [`🧾 طلبية مقترحة جاهزة للتسجيل (${num(plan.length, 0)} صنف) — محسوب من سرعة بيع آخر ٣٠ يوم وحد إعادة الطلب:`];
+    plan.slice(0, 10).forEach((r) => {
+      const c = numOf(r.p.cost);
+      if (c > 0) totalCost += r.suggest * c;
+      lines.push(`• ${r.p.name}: اطلب ${num(r.suggest, 0)} ${r.p.unit || 'قطعة'}${c > 0 ? ` — ~${money(round2(r.suggest * c))}` : ' — بسعر المورد'}`);
+    });
+    if (plan.length > 10) lines.push(`• و${num(plan.length - 10, 0)} صنف تاني هتلاقيه في شاشة المخزون.`);
+    lines.push(`💰 إجمالي الطلبية التقديري: ${money(round2(totalCost))} بأسعار التكلفة الحالية — أكّد السعر مع المورد وقت التسجيل.`);
+    return reply(lines.join('\n'), 'order.proposal', { actions: [{ type: 'navigate', view: 'purchases', label: 'تسجيل الطلبية ←' }, { type: 'navigate', view: 'inventory', label: 'تفاصيل المخزون ←' }] });
   }
 
   if (/قرب يخلص|هيخلص|مخزون منخفض|نافد|ناقص في المخزون|اعاده طلب|إعادة طلب|محتاج اطلب|اطلب ايه|نازله/.test(q) || (/مخزون/.test(q) && /منخفض|قرب|نفد|خلص/.test(q))) {
@@ -834,6 +884,23 @@ export function answerLocal(db, question, opts = {}) {
     return reply(`🕰️ النهاردة ${dateText} — والساعة الآن ${timeText}.`, 'clock');
   }
 
+  if (/(راكد|ركود|مش بيتباع|مش بتتباع|بطيء الحركه|بطيء الحركة|بضاعه راكده|بضاعة راكدة|مخزون ميت|تصريف المخزون)/.test(q)) {
+    const last = lastSaleDays(db);
+    const dead = products
+      .filter((p) => numOf(p.stock) > 0 && (!last.get(p.id) || last.get(p.id) < addDays(today, -45)))
+      .map((p) => ({ p, lastDay: last.get(p.id) || null, val: round2(numOf(p.stock) * numOf(p.cost)) }))
+      .sort((a, b) => b.val - a.val);
+    if (!dead.length) return reply('✅ مفيش بضاعة راكدة — كل الأصناف اللي مخزونها موجود اتباعت خلال آخر ٤٥ يوم. حركة مخزون ممتازة، كمّلي كده!', 'deadStock', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }] });
+    const totalVal = round2(dead.reduce((a, x) => a + x.val, 0));
+    const lines = [`📦 بضاعة راكدة بدون بيع من ٤٥ يوم (${num(dead.length, 0)} صنف) — قيمة تكلفتها ${money(totalVal)} واقفة في المخزون:`];
+    dead.slice(0, 8).forEach((x) => {
+      const since = x.lastDay ? `آخر بيع من ${num(-daysUntil(x.lastDay), 0)} يوم` : 'لم يُبع من قبل';
+      lines.push(`• ${x.p.name}: مخزون ${num(numOf(x.p.stock), 1)} ${x.p.unit || 'قطعة'} (${since}) — رابط رأس مال ${money(x.val)}`);
+    });
+    lines.push('💡 اقتراحي: نزّل الأوائل في عرض تصريفي أو خصم خفيف، ومتشتريش منها تاني إلا لما تتحرك.');
+    return reply(lines.join('\n'), 'deadStock', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }, { type: 'navigate', view: 'products', label: 'مراجعة الأصناف ←' }] });
+  }
+
   if (/حلل|تحليل|تقييم|ملخص|الوضع|نصيحه|نصايح|تقرير اليوم|ايه الاخبار|وضع المتجر/.test(q)) {
     const sT = summarizeSales(db, periodOf('').test);
     const sY = summarizeSales(db, (d) => d === addDays(today, -1));
@@ -852,13 +919,23 @@ export function answerLocal(db, question, opts = {}) {
     lines.push(`• هذا الشهر: ${money(sM.net)} بربح ${money(sM.profit)} · الخزنة الآن: ${money(safeBalanceLocal(db))}.`);
     if (urgent.length) lines.push(`• 🚨 ${num(urgent.length, 0)} صنف يحتاج طلب عاجل (أولهم: ${urgent.slice(0, 3).map((r) => r.p.name).join('، ')}).`);
     if (expSoon.length) lines.push(`• ⏰ ${num(expSoon.length, 0)} صنف منتهي الصلاحية يحتاج معالجة فورية.`);
+    const soon7 = products.filter((p) => p.expiry && daysUntil(p.expiry) >= 0 && daysUntil(p.expiry) <= 7);
+    if (soon7.length) lines.push(`• ⏳ ${num(soon7.length, 0)} صنف صلاحيته خلال أسبوع (${soon7.slice(0, 3).map((p) => p.name).join('، ')}${soon7.length > 3 ? '…' : ''}) — رتّب عرض أو تصريف سريع قبل ما تتلف.`);
+    const losersN = products.filter((p) => numOf(p.cost) > 0 && numOf(p.price) > 0 && numOf(p.price) <= numOf(p.cost)).length;
+    if (losersN) lines.push(`• 🔴 ${num(losersN, 0)} صنف بيتباع بالتكلفة أو بخسارة — اسأليني «راجع هوامش الأصناف» وأنا أظبطلك الأسعار المقترحة.`);
+    const topDebtor = arr(db, 'customers').filter((c) => numOf(c.balance) > 0).sort((a, b) => numOf(b.balance) - numOf(a.balance))[0];
+    if (topDebtor) lines.push(`• 👤 أكبر مديون: «${topDebtor.name}» عليه ${money(topDebtor.balance)} — تحصيله يحرّك السيولة.`);
+    const dynSuggestions = ['اطلب ايه؟', 'مين عليه آجل؟'];
+    if (losersN) dynSuggestions.push('راجع هوامش الأصناف');
+    if (dead.length) dynSuggestions.push('ايه البضاعة الراكدة؟');
+    dynSuggestions.push('صلاحية ايه قربت؟', 'كم ربح الشهر؟');
     if (debtTotal > 0) lines.push(`• 👥 آجل مستحق على العملاء: ${money(debtTotal)} — تابع التحصيل أولاً بأول.`);
     if (payTotal > 0) lines.push(`• 🚚 مستحق للموردين: ${money(payTotal)}.`);
     if (dead.length) lines.push(`• 📦 بضاعة راكدة (بدون بيع +30 يوم): ${num(dead.length, 0)} صنف بقيمة تكلفة ${money(deadValue)} — فكّر في عرض أو خصم لتصريفها.`);
     const top = productSalesAgg(db, periodOf('الشهر').test).sort((a, b) => b.profit - a.profit)[0];
     if (top) lines.push(`• 🏆 الأعلى ربحاً هذا الشهر: «${top.name}» (+${money(round2(top.profit))}).`);
     lines.push('💡 إن أردت التعمق في أي بند، اسأليني مثل: «مين عليه آجل؟» أو «اطلب ايه؟» — أنا جاهزة.');
-    return reply(lines.join('\n'), 'insights', { suggestions: ['اطلب ايه؟', 'مين عليه آجل؟', 'صلاحية ايه قربت؟', 'كم ربح الشهر؟'] });
+    return reply(lines.join('\n'), 'insights', { suggestions: dynSuggestions.slice(0, 6) });
   }
 
   if (productHit) return reply(productCard(productHit.e), 'product.card');

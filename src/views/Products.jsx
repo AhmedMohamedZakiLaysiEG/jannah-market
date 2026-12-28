@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react';
-import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil } from '../lib/utils.js';
+import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil, todayStr, addDays } from '../lib/utils.js';
 import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry, LiveScanModal, compressImageToBase64 } from '../components/ui.jsx';
 import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { parseSmartProduct, parseScanPayload, smartIcon } from '../lib/smart.js';
+import { searchCatalog, CATALOG_CATEGORIES, normalizeCatalogText } from '../lib/catalog.js';
 
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
 const ICONS = ['📦', '🥛', '🧀', '🍚', '🫒', '🥤', '🍫', '🧹', '🧴', '🥦', '🍅', '🥩', '🍗', '🥖', '🥚', '🍯', '☕', '🍵', '🧼', '🥔'];
@@ -17,6 +18,10 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const [catF, setCatF] = useState('all');
   const [statusF, setStatusF] = useState('all');
   const [form, setForm] = useState(null);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catQ, setCatQ] = useState('');
+  const [catFilter, setCatFilter] = useState('الكل');
+  const [catShown, setCatShown] = useState(60);
   const [labelOpen, setLabelOpen] = useState(false);
   const [catForm, setCatForm] = useState(null);
   const [scanMode, setScanMode] = useState(null);
@@ -35,6 +40,36 @@ export default function Products({ db, mutate, notify, printDoc }) {
     if (statusF === 'inactive' && p.active !== false) return false;
     return true;
   }), [db.products, q, catF, statusF]);
+
+  const ensureCatalogCategory = (catName, icon) => {
+    const found = db.categories.find((c) => c.name === catName);
+    if (found) return found.id;
+    const id = uid('cat');
+    mutate((d) => { if (!(d.categories || []).some((c) => c.name === catName)) d.categories.push({ id, name: catName, icon: icon || '📦', code: '', color: '#0b6b3a' }); });
+    return id;
+  };
+  const catalogPatch = (item) => {
+    const categoryId = item.cat ? ensureCatalogCategory(item.cat, item.icon) : '';
+    const w = Number(item.wholesale) || 0;
+    const r = Number(item.retail) || 0;
+    const suggestedWholesale = w > 0 ? Math.round(w * 1.08 * 100) / 100 : '';
+    const patch = {
+      name: item.name, brand: item.brand || '', unit: item.unit || 'قطعة',
+      cost: w || '', price: r || '', wholesale: suggestedWholesale && suggestedWholesale < r ? suggestedWholesale : '', icon: item.icon || '📦',
+    };
+    if (categoryId) patch.categoryId = categoryId;
+    if (item.shelf) patch.expiry = addDays(todayStr(), item.shelf);
+    return patch;
+  };
+  const applyCatalogItem = (item) => {
+    setCatalogOpen(false);
+    setForm(applyProductPatch(emptyForm(db.categories), catalogPatch(item)));
+    notify('📚 تمت التعبئة من كتالوج المنتجات — راجِع الأسعار والكمية ثم احفظ ✨');
+  };
+  const nameHints = form && !form.id && form.name && form.name.trim().length >= 2
+    ? searchCatalog(form.name, { limit: 5 }).filter((it) => normalizeCatalogText(it.name) !== normalizeCatalogText(form.name))
+    : [];
+  const catalogResults = useMemo(() => searchCatalog(catQ, { category: catFilter, limit: 600 }), [catQ, catFilter]);
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الصنف', 'err');
@@ -295,6 +330,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
           </div>
           <div className="row" style={{ marginBottom: 12 }}>
             <button type="button" className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
+            <button type="button" className="btn gold" onClick={() => { setCatalogOpen(true); setCatQ(''); setCatFilter('الكل'); setCatShown(60); }}>📚 كتالوج المنتجات الجاهز</button>
             <button type="button" className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
             <button type="button" className="btn ghost" disabled={recognizing} onClick={() => setLiveKind('product')}>🎥 مسح حي بالشكل</button>
             <button type="button" className="btn ghost" disabled={recognizing} onClick={() => { imgKindRef.current = 'product'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ منتج من صورة'}</button>
@@ -359,6 +395,16 @@ export default function Products({ db, mutate, notify, printDoc }) {
           />
           <div className="form-grid">
             <Field label="اسم الصنف *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسم الصنف" /></Field>
+            {nameHints.length > 0 && (
+              <div style={{ gridColumn: '1 / -1' }}>
+                <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 6 }}>💡 من كتالوج المنتجات — اضغط للتعبئة التلقائية:</div>
+                <div className="chips">
+                  {nameHints.map((it) => (
+                    <button key={it.name} type="button" onClick={() => { setForm(applyProductPatch(form, catalogPatch(it))); notify('📚 تمت التعبئة من الكتالوج ✨ راجِع البيانات ثم احفظ'); }}>{it.icon} {it.name} — بيع {money(it.retail)}</button>
+                  ))}
+                </div>
+              </div>
+            )}
             <Field label="الماركة"><input className="input" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></Field>
             <Field label="الباركود"><input className="input" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="الباركود" /></Field>
             <Field label="SKU / كود داخلي"><input className="input" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></Field>
@@ -411,6 +457,27 @@ export default function Products({ db, mutate, notify, printDoc }) {
             else mutate((d) => d.categories.push({ ...catForm, id: uid('cat') }));
             notify('تم حفظ التصنيف ✅'); setCatForm(null);
           }}>💾 حفظ التصنيف</button>
+        </Modal>
+      )}
+
+      {catalogOpen && (
+        <Modal title="📚 كتالوج منتجات السوبر ماركت الجاهز" sub="ابحث بالاسم أو الماركة أو التصنيف — الأسعار استرشادية للشراء والبيع، راجِعها قبل الحفظ" onClose={() => setCatalogOpen(false)} wide>
+          <input className="input" autoFocus value={catQ} onChange={(e) => { setCatQ(e.target.value); setCatShown(60); }} placeholder="ابحث: زيت، لبن، شيبسي، كوكاكولا..." style={{ marginBottom: 10 }} />
+          <div className="chips" style={{ marginBottom: 12 }}>
+            <button type="button" className={catFilter === 'الكل' ? 'on' : ''} onClick={() => { setCatFilter('الكل'); setCatShown(60); }}>الكل</button>
+            {CATALOG_CATEGORIES.map((c) => <button key={c.name} type="button" className={catFilter === c.name ? 'on' : ''} onClick={() => { setCatFilter(c.name); setCatShown(60); }}>{c.icon} {c.name}</button>)}
+          </div>
+          <div className="catalog-list" style={{ maxHeight: '52vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {catalogResults.length === 0 && <Empty icon="🔍" text={catQ ? `لا نتائج عن «${catQ}» في الكتالوج — يمكنك إضافة الصنف يدوياً` : 'لا توجد أصناف في هذا التصنيف'} />}
+            {catalogResults.slice(0, catShown).map((it) => (
+              <div key={it.name + it.brand} className="spread" style={{ border: '1px solid var(--line)', borderRadius: 13, padding: '9px 12px', background: '#fff' }}>
+                <span><span style={{ fontSize: 20, marginInlineEnd: 6 }}>{it.icon}</span><b style={{ fontSize: 14 }}>{it.name}</b>{it.brand && <span style={{ color: 'var(--muted)', fontSize: 12 }}> · {it.brand}</span>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{it.cat} · شراء {money(it.wholesale)} · بيع {money(it.retail)}{it.shelf ? ` · صلاحية مقترحة ~${it.shelf} يوم` : ''}</span></span>
+                <button type="button" className="btn gold sm" onClick={() => applyCatalogItem(it)}>استخدام ➕</button>
+              </div>
+            ))}
+          </div>
+          {catalogResults.length > catShown && <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={() => setCatShown((v) => v + 60)}>عرض المزيد — باقي {catalogResults.length - catShown} صنف</button>}
+          <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10 }}>الكتالوج يعمل دون إنترنت تماماً، ويُستخدم لتعبئة البيانات فقط — لا يُحفظ شيء في أصنافك إلا بعد مراجعتك وحفظك من نموذج الصنف.</p>
         </Modal>
       )}
 
