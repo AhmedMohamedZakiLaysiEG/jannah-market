@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
+import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
 
 export default function People({ db, mutate, notify }) {
   const [tab, setTab] = useState('customers');
@@ -13,7 +14,9 @@ export default function People({ db, mutate, notify }) {
   const [payAmt, setPayAmt] = useState('');
   const [scanKind, setScanKind] = useState(null);
 
-  const f = (list) => list.filter((x) => !q || x.name.includes(q) || (x.phone || '').includes(q));
+  const f = (list) => smartFilter(list, q, (x) => `${x.name} ${x.phone || ''}`);
+  const dupCust = custForm ? findDuplicateParty(db.customers, custForm, custForm.id || '') : null;
+  const dupSup = supForm ? findDuplicateParty(db.suppliers, supForm, supForm.id || '') : null;
 
   const payParty = () => {
     const amtRaw = parseFloat(payAmt);
@@ -56,6 +59,8 @@ export default function People({ db, mutate, notify }) {
 
   const saveCustomer = () => {
     if (!custForm.name.trim()) return notify('اكتب اسم العميل', 'err');
+    const dup = findDuplicateParty(db.customers, custForm, custForm.id || '');
+    if (dup) return notify(`يوجد عميل مسجل بنفس الموبايل أو الاسم: «${dup.name}»${dup.phone ? ` (${dup.phone})` : ''} — عدّله من هناك بدل إنشاء مكرر`, 'err');
     const payload = { ...custForm, creditLimit: Math.max(0, parseFloat(custForm.creditLimit) || 0), balance: Math.max(0, parseFloat(custForm.balance) || 0), points: Math.max(0, parseFloat(custForm.points) || 0) };
     if (custForm.id) mutate((d) => { const c = d.customers.find((x) => x.id === custForm.id); if (c) Object.assign(c, payload); });
     else mutate((d) => d.customers.push({ ...payload, id: uid('cus'), lifetime: 0, lastPurchase: '' }));
@@ -64,6 +69,8 @@ export default function People({ db, mutate, notify }) {
 
   const saveSupplier = () => {
     if (!supForm.name.trim()) return notify('اكتب اسم المورد', 'err');
+    const dup = findDuplicateParty(db.suppliers, supForm, supForm.id || '');
+    if (dup) return notify(`يوجد مورد مسجل بنفس الموبايل أو الاسم: «${dup.name}»${dup.phone ? ` (${dup.phone})` : ''} — عدّله من هناك بدل إنشاء مكرر`, 'err');
     const payload = { ...supForm, balance: Math.max(0, parseFloat(supForm.balance) || 0) };
     if (supForm.id) mutate((d) => { const s2 = d.suppliers.find((x) => x.id === supForm.id); if (s2) Object.assign(s2, payload); });
     else mutate((d) => d.suppliers.push({ ...payload, id: uid('sup'), active: true }));
@@ -196,6 +203,7 @@ export default function People({ db, mutate, notify }) {
             <Field label="الحالة"><select className="select" value={custForm.active === false ? '0' : '1'} onChange={(e) => setCustForm({ ...custForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
             <Field label="ملاحظات"><input className="input" value={custForm.notes || ''} onChange={(e) => setCustForm({ ...custForm, notes: e.target.value })} /></Field>
           </div>
+          {dupCust && <div className="alertbox warn">⚠️ «{dupCust.name}» مسجل أصلاً{dupCust.phone ? ` بالموبايل ${dupCust.phone}` : ''} — الحفظ سيُمنع منعاً للتكرار، عدّله من القائمة</div>}
           <button type="button" className="btn block" onClick={saveCustomer}>💾 حفظ العميل</button>
         </Modal>
       )}
@@ -222,6 +230,7 @@ export default function People({ db, mutate, notify }) {
             <Field label="المستحق له حالياً (علينا)"><input className="input" type="number" value={supForm.balance} onChange={(e) => setSupForm({ ...supForm, balance: e.target.value })} /></Field>
             <Field label="الحالة"><select className="select" value={supForm.active === false ? '0' : '1'} onChange={(e) => setSupForm({ ...supForm, active: e.target.value === '1' })}><option value="1">مفعّل</option><option value="0">غير مفعّل</option></select></Field>
           </div>
+          {dupSup && <div className="alertbox warn">⚠️ «{dupSup.name}» مسجل أصلاً{dupSup.phone ? ` بالموبايل ${dupSup.phone}` : ''} — الحفظ سيُمنع منعاً للتكرار، عدّله من القائمة</div>}
           <button type="button" className="btn block" onClick={saveSupplier}>💾 حفظ المورد</button>
         </Modal>
       )}

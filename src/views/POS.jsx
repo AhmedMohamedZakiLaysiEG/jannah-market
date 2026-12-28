@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
 import jsQR from 'jsqr';
 import { Modal, Receipt, Empty } from '../components/ui.jsx';
+import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
 function fireConfetti() {
@@ -78,6 +79,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
   const [showHeld, setShowHeld] = useState(false);
   const [showCust, setShowCust] = useState(false);
   const [showQuickProd, setShowQuickProd] = useState(false);
+  const [quickBarcode, setQuickBarcode] = useState('');
   const [scanCam, setScanCam] = useState(false);
   const searchRef = useRef(null);
   const scanBuffer = useRef({ text: '', last: 0 });
@@ -104,12 +106,11 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
   const activeCashiers = db.employees.filter((e) => e.active && ['كاشير', 'مدير'].includes(e.role));
   const customer = db.customers.find((c) => c.id === customerId);
 
+  const effectiveQuery = useMemo(() => { const pq = parseQtyPrefix(query); return pq ? pq.rest : query; }, [query]);
   const filtered = useMemo(() => {
-    const q = query.trim();
-    return db.products.filter((p) => p.active !== false)
-      .filter((p) => catId === 'all' || p.categoryId === catId)
-      .filter((p) => !q || p.name.includes(q) || (p.barcode || '').includes(q) || (p.sku || '').toLowerCase().includes(q.toLowerCase()));
-  }, [db.products, query, catId]);
+    const pool = db.products.filter((p) => p.active !== false && (catId === 'all' || p.categoryId === catId));
+    return smartFilter(pool, effectiveQuery, (p) => `${p.name} ${p.brand || ''} ${p.barcode || ''} ${p.sku || ''}`);
+  }, [db.products, effectiveQuery, catId]);
 
   const applyCart = (next) => { cartRef.current = next; setCart(next); };
 
@@ -292,12 +293,19 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                 <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return;
-                    const code = e.currentTarget.value.trim();
+                    const rawV = e.currentTarget.value.trim();
+                    const pq = parseQtyPrefix(rawV);
+                    const code = pq ? pq.rest.trim() : rawV;
+                    const qtyN = pq ? pq.qty : 1;
                     const p = resolveProductByCode(code, db.products) || filtered[0];
-                    if (p && addToCart(p)) setQuery('');
-                    else if (code) { const tlv = decodeEgyptianInvoiceQR(code); if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`); }
+                    if (p && addToCart(p, qtyN)) setQuery('');
+                    else if (code) {
+                      const tlv = decodeEgyptianInvoiceQR(code);
+                      if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`);
+                      else if (/^\d{4,}$/.test(code.replace(/[^0-9]/g, '')) && code.replace(/[^0-9]/g, '').length >= 4) { setQuickBarcode(code.replace(/[^0-9]/g, '')); setShowQuickProd(true); }
+                    }
                   }}
-                  placeholder="ابحث بالاسم أو امسح الباركود..." />
+                  placeholder="ابحث بالاسم أو امسح الباركود — أو اكتب 3×لبن لإضافة كمية مباشرة..." />
               </div>
               <button type="button" className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
               <button type="button" className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
@@ -324,7 +332,12 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                 );
               })}
               {filtered.length > posShown && <button type="button" className="btn ghost block" style={{ gridColumn: '1 / -1' }} onClick={() => setPosShown((v) => v + 60)}>عرض المزيد — باقي {filtered.length - posShown} صنف</button>}
-              {filtered.length === 0 && <Empty icon="🔍" text={query ? `لا نتائج عن «${query}» — جرّب «صنف سريع» لإضافة الباركود` : 'لا توجد أصناف في هذا التصنيف'} />}
+              {filtered.length === 0 && (query.trim() ? (
+                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '14px 6px' }}>
+                  <Empty icon="🔍" text={`لا نتائج عن «${query.trim()}»`} />
+                  {/^\d{4,}$/.test(query.trim().replace(/[^0-9]/g, '')) && <button type="button" className="btn gold" style={{ marginTop: 6 }} onClick={() => { setQuickBarcode(query.trim().replace(/[^0-9]/g, '')); setShowQuickProd(true); }}>➕ إضافة الصنف بالباركود {query.trim()} الآن</button>}
+                </div>
+              ) : <Empty icon="🔍" text="لا توجد أصناف في هذا التصنيف" />)}
             </div>
           </div>
         </div>
@@ -477,7 +490,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       )}
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
-      {showQuickProd && <QuickProduct onClose={() => setShowQuickProd(false)} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); addToCart(p); }} />}
+      {showQuickProd && <QuickProduct initialBarcode={quickBarcode} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); addToCart(p); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { scanFeedback(); addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );
@@ -501,8 +514,8 @@ function QuickCustomer({ onClose, mutate, notify, onDone }) {
   );
 }
 
-function QuickProduct({ onClose, db, mutate, notify, onDone }) {
-  const [f, setF] = useState({ name: '', barcode: '', price: '', cost: '', stock: '1', unit: 'قطعة', categoryId: db.categories[0]?.id || '' });
+function QuickProduct({ onClose, db, mutate, notify, onDone, initialBarcode = '' }) {
+  const [f, setF] = useState({ name: '', barcode: initialBarcode || '', price: '', cost: '', stock: '1', unit: 'قطعة', categoryId: db.categories[0]?.id || '' });
   return (
     <Modal title="إضافة صنف سريع من الكاشير" sub="مفيد عند مسح باركود غير مسجل" onClose={onClose}>
       <div className="form-grid">

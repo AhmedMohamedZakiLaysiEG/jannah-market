@@ -3,7 +3,8 @@ import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, d
 import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry, LiveScanModal, compressImageToBase64 } from '../components/ui.jsx';
 import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
-import { parseSmartProduct, parseScanPayload, smartIcon } from '../lib/smart.js';
+import { parseSmartProduct, parseScanPayload, smartIcon, suggestCategoryName } from '../lib/smart.js';
+import { smartFilter, findSimilarProducts, findExactProductByName, parseQuickList, genUniqueBarcode } from '../lib/smartEntry.js';
 import { searchCatalog, CATALOG_CATEGORIES, normalizeCatalogText } from '../lib/catalog.js';
 
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
@@ -27,19 +28,25 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const [scanMode, setScanMode] = useState(null);
   const [recognizing, setRecognizing] = useState(false);
   const [liveKind, setLiveKind] = useState(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickF, setQuickF] = useState({ name: '', cost: '', price: '', qty: '' });
+  const quickNameRef = useRef(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState('');
+  const [bulkRows, setBulkRows] = useState(null);
+  const [csvPreview, setCsvPreview] = useState(null);
   const imgRef = useRef(null);
   const imgKindRef = useRef('product');
   const fileRef = useRef(null);
 
-  const filtered = useMemo(() => db.products.filter((p) => {
+  const filtered = useMemo(() => smartFilter(db.products.filter((p) => {
     if (catF !== 'all' && p.categoryId !== catF) return false;
-    if (q && !(p.name.includes(q) || (p.barcode || '').includes(q) || (p.sku || '').toLowerCase().includes(q.toLowerCase()))) return false;
     if (statusF === 'low' && !(p.stock <= (p.minStock || 5) && p.stock > 0)) return false;
     if (statusF === 'out' && p.stock > 0) return false;
     if (statusF === 'expiry' && !(daysUntil(p.expiry) <= 30)) return false;
     if (statusF === 'inactive' && p.active !== false) return false;
     return true;
-  }), [db.products, q, catF, statusF]);
+  }), q, (p) => `${p.name} ${p.brand || ''} ${p.barcode || ''} ${p.sku || ''}`), [db.products, q, catF, statusF]);
 
   const ensureCatalogCategory = (catName, icon) => {
     const found = db.categories.find((c) => c.name === catName);
@@ -66,6 +73,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
     setForm(applyProductPatch(emptyForm(db.categories), catalogPatch(item)));
     notify('📚 تمت التعبئة من كتالوج المنتجات — راجِع الأسعار والكمية ثم احفظ ✨');
   };
+  const similarProducts = form && !form.id && form.name && form.name.trim().length >= 2 ? findSimilarProducts(db.products, form.name, '', 3) : [];
   const nameHints = form && !form.id && form.name && form.name.trim().length >= 2
     ? searchCatalog(form.name, { limit: 5 }).filter((it) => normalizeCatalogText(it.name) !== normalizeCatalogText(form.name))
     : [];
@@ -253,6 +261,88 @@ export default function Products({ db, mutate, notify, printDoc }) {
     } finally { setRecognizing(false); }
   };
 
+  const inferUnit = (nm) => {
+    const t = String(nm || '');
+    if (/كجم|كيلو/.test(t)) return 'كجم';
+    if (/لتر/.test(t)) return 'لتر';
+    if (/ازازة|زجاجة/.test(t)) return 'زجاجة';
+    if (/كرتونة|كرتونه/.test(t)) return 'علبة';
+    if (/علبة|علبه/.test(t)) return 'علبة';
+    if (/كانز/.test(t)) return 'كانز';
+    if (/كيس/.test(t)) return 'كيس';
+    return 'قطعة';
+  };
+  const inferCategoryId = (nm) => {
+    const sug = suggestCategoryName(nm);
+    if (!sug) return '';
+    const hit = db.categories.find((c) => normalizeCatalogText(c.name) === normalizeCatalogText(sug));
+    return hit ? hit.id : '';
+  };
+  const buildQuickProduct = (row, pool) => {
+    const cost = Math.max(0, row.cost || 0);
+    const price = row.price || 0;
+    const qty = Math.max(0, row.qty || 0);
+    const wsIn = row.wholesale || 0;
+    const wholesale = wsIn > 0 && wsIn < price ? wsIn : (cost > 0 && price > cost ? Math.round(cost * 1.08 * 100) / 100 : 0);
+    return {
+      id: uid('p'), name: row.name, barcode: String(row.barcode || '').trim() || genUniqueBarcode(pool),
+      sku: row.sku || '', categoryId: row.categoryId || inferCategoryId(row.name),
+      brand: row.brand || '', unit: UNITS.includes(row.unit) ? row.unit : inferUnit(row.name),
+      cost, price, wholesale: wholesale < price ? wholesale : 0,
+      stock: qty, minStock: 5, expiry: row.expiry || '', supplierId: '', icon: smartIcon(row.name), active: true,
+    };
+  };
+  const addQuick = () => {
+    const name = quickF.name.trim();
+    if (name.length < 2) return notify('اكتب اسم الصنف (حرفين على الأقل)', 'err');
+    const price = parseFloat(quickF.price);
+    if (!(price > 0)) return notify('اكتب سعر بيع صحيح أكبر من صفر', 'err');
+    const cost = parseFloat(quickF.cost) || 0;
+    const qty = parseFloat(quickF.qty) || 0;
+    if (cost < 0 || qty < 0) return notify('سعر الشراء والكمية لا يمكن أن يكونا سالبين', 'err');
+    const exact = findExactProductByName(db.products, name);
+    if (exact) { setForm({ ...exact }); return notify(`الصنف «${exact.name}» موجود أصلاً — فتحته لك للتعديل بدل التكرار`, 'err'); }
+    const p = buildQuickProduct({ name, cost, price, qty }, db.products);
+    mutate((d) => {
+      d.products.push(p);
+      if (p.stock > 0) d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'IN', qty: p.stock, reason: 'كمية افتتاحية — إدخال سريع', balanceAfter: p.stock });
+    });
+    notify(`تمت إضافة «${p.name}» ✅ — الصنف التالي جاهز`);
+    setQuickF({ name: '', cost: '', price: '', qty: '' });
+    setTimeout(() => quickNameRef.current?.focus(), 60);
+  };
+  const analyzeBulk = () => {
+    const seen = new Set();
+    const rows = parseQuickList(bulkText).map((r) => {
+      const row = { ...r, status: 'ok', reason: 'جديد ✓' };
+      if (!r.name || r.name.length < 2) { row.status = 'bad'; row.reason = 'اسم ناقص'; return row; }
+      if (!(r.price > 0)) { row.status = 'bad'; row.reason = 'بدون سعر بيع'; return row; }
+      if ((r.cost || 0) < 0 || (r.qty || 0) < 0 || (r.wholesale || 0) < 0) { row.status = 'bad'; row.reason = 'قيم سالبة'; return row; }
+      const exact = findExactProductByName(db.products, r.name);
+      if (exact) { row.status = 'dup'; row.reason = `موجود أصلاً: ${exact.name}`; return row; }
+      const key = normalizeCatalogText(r.name);
+      if (seen.has(key)) { row.status = 'dup'; row.reason = 'مكرر داخل القائمة'; return row; }
+      seen.add(key);
+      return row;
+    });
+    setBulkRows(rows);
+    if (!rows.length) notify('الصق سطوراً أولاً — كل سطر صنف', 'err');
+  };
+  const applyBulk = () => {
+    const okRows = (bulkRows || []).filter((r) => r.status === 'ok');
+    if (!okRows.length) return notify('لا توجد أصناف جديدة صالحة للإضافة', 'err');
+    const pool = [...db.products];
+    const items = okRows.map((r) => { const p = buildQuickProduct(r, pool); pool.push(p); return p; });
+    mutate((d) => {
+      items.forEach((p) => {
+        if (!d.products.some((x) => x.id === p.id)) d.products.push(p);
+        if (p.stock > 0) d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'IN', qty: p.stock, reason: 'كمية افتتاحية — لصق جماعي', balanceAfter: p.stock });
+      });
+    });
+    notify(`تمت إضافة ${items.length} صنف دفعة واحدة 📋✨`);
+    setBulkOpen(false); setBulkText(''); setBulkRows(null);
+  };
+
   const onImport = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     file.text().then((text) => {
@@ -260,24 +350,45 @@ export default function Products({ db, mutate, notify, printDoc }) {
       if (!rows.length) return notify('لم يتم العثور على صفوف صالحة في الملف', 'err');
       const existingBarcodes = new Set(db.products.map((p) => p.barcode).filter(Boolean));
       const seen = new Set();
-      let skipped = 0;
-      const items = [];
-      rows.forEach((r) => {
+      const items = rows.map((r) => {
         const bc = String(r.barcode || '').trim();
-        if (!(Number(r.price) > 0) || (bc && (existingBarcodes.has(bc) || seen.has(bc)))) { skipped++; return; }
+        const base = { ...r, barcode: bc, stock: Math.max(0, r.stock || 0), minStock: Math.max(0, r.minStock || 0), cost: Math.max(0, r.cost || 0) };
+        if (!(Number(r.price) > 0)) return { ...base, status: 'skip', reason: 'بدون سعر بيع' };
+        if (bc && (existingBarcodes.has(bc) || seen.has(bc))) return { ...base, status: 'skip', reason: 'باركود مكرر' };
         if (bc) seen.add(bc);
-        items.push({
-          id: uid('p'), name: r.name, barcode: bc || String(Date.now()).slice(-8) + items.length,
-          sku: r.sku || '', categoryId: db.categories.find((c) => c.name === r.category)?.id || db.categories[0]?.id || '',
-          brand: r.brand || '', unit: UNITS.includes(r.unit) ? r.unit : 'قطعة',
-          cost: Math.max(0, r.cost || 0), price: r.price, wholesale: Math.max(0, r.wholesale || 0),
-          stock: Math.max(0, r.stock || 0), minStock: Math.max(0, r.minStock || 0), expiry: r.expiry || '',
-          supplierId: '', icon: '📦', active: true,
-        });
+        const ws = Math.max(0, r.wholesale || 0);
+        return { ...base, status: 'ok', reason: ws >= r.price && ws > 0 ? 'الجملة ستُلغى (≥ البيع)' : 'جديد ✓', wholesale: ws >= r.price ? 0 : ws };
       });
-      if (items.length) mutate((d) => { items.forEach((p) => d.products.push(p)); });
-      notify(items.length ? `تم استيراد ${items.length} صنف بنجاح 📥${skipped ? ` — تم تخطي ${skipped} (باركود مكرر أو بدون سعر بيع)` : ''}` : 'لم يُستورد شيء — كل الصفوف مكررة أو بدون سعر بيع صحيح', items.length ? 'ok' : 'err');
+      const okCount = items.filter((i) => i.status === 'ok').length;
+      if (!okCount) return notify('لم يُستورد شيء — كل الصفوف مكررة أو بدون سعر بيع صحيح', 'err');
+      setCsvPreview({ items });
     }).catch(() => notify('تعذّرت قراءة الملف — تأكد أنه CSV صالح', 'err')).finally(() => { e.target.value = ''; });
+  };
+
+  const applyCsvPreview = () => {
+    if (!csvPreview) return;
+    const okItems = csvPreview.items.filter((i) => i.status === 'ok');
+    const pool = [...db.products];
+    const newCats = [];
+    const catIdFor = (catName) => {
+      const t = String(catName || '').trim();
+      if (!t) return db.categories[0]?.id || '';
+      const hit = pool && db.categories.find((c) => normalizeCatalogText(c.name) === normalizeCatalogText(t));
+      if (hit) return hit.id;
+      const pending = newCats.find((c) => normalizeCatalogText(c.name) === normalizeCatalogText(t));
+      if (pending) return pending.id;
+      const nc = { id: uid('cat'), name: t, icon: smartIcon(t), code: '', color: '#0b6b3a' };
+      newCats.push(nc);
+      return nc.id;
+    };
+    const items = okItems.map((r) => { const p = buildQuickProduct({ ...r, categoryId: catIdFor(r.category) }, pool); pool.push(p); return p; });
+    mutate((d) => {
+      newCats.forEach((c) => { if (!d.categories.some((x) => x.id === c.id)) d.categories.push(c); });
+      items.forEach((p) => { if (!d.products.some((x) => x.id === p.id)) d.products.push(p); });
+    });
+    const skipped = csvPreview.items.length - okItems.length;
+    notify(`تم استيراد ${items.length} صنف بنجاح 📥${newCats.length ? ` + إنشاء ${newCats.length} تصنيف جديد` : ''}${skipped ? ` — تم تخطي ${skipped} (مكرر/بدون سعر)` : ''}`);
+    setCsvPreview(null);
   };
 
   const exportProducts = () => exportCSV('products.csv',
@@ -330,6 +441,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
           </div>
           <div className="row" style={{ marginBottom: 12 }}>
             <button type="button" className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
+            <button type="button" className={`btn ${quickOpen ? 'gold' : 'ghost'}`} onClick={() => { setQuickOpen((v) => !v); setTimeout(() => quickNameRef.current?.focus(), 80); }}>⚡ إدخال سريع متتالٍ</button>
+            <button type="button" className="btn ghost" onClick={() => { setBulkOpen(true); setBulkRows(null); }}>📋 لصق جماعي</button>
             <button type="button" className="btn gold" onClick={() => { setCatalogOpen(true); setCatQ(''); setCatFilter('الكل'); setCatShown(60); }}>📚 كتالوج المنتجات الجاهز</button>
             <button type="button" className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
             <button type="button" className="btn ghost" disabled={recognizing} onClick={() => setLiveKind('product')}>🎥 مسح حي بالشكل</button>
@@ -340,6 +453,19 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <button type="button" className="btn gold" onClick={() => setLabelOpen(true)}>🏷️ طباعة ملصقات باركود</button>
             <span style={{ fontSize: 13, color: 'var(--muted)' }}>النتائج: {filtered.length} صنف</span>
           </div>
+          {quickOpen && (
+            <div className="quick-add">
+              <div className="quick-add-title">⚡ إدخال سريع متتالٍ — الاسم وسعر البيع فقط يكفيان، واضغط Enter للصنف التالي</div>
+              <div className="quick-add-grid">
+                <div className="field"><label className="fl">اسم الصنف *</label><input ref={quickNameRef} className="input" value={quickF.name} onChange={(e) => setQuickF({ ...quickF, name: e.target.value })} placeholder="مثال: سكر ناعم ١ كجم" /></div>
+                <div className="field"><label className="fl">سعر الشراء</label><input className="input" type="number" min="0" step="0.01" value={quickF.cost} onChange={(e) => setQuickF({ ...quickF, cost: e.target.value })} placeholder="اختياري" /></div>
+                <div className="field"><label className="fl">سعر البيع *</label><input className="input" type="number" min="0" step="0.01" value={quickF.price} onChange={(e) => setQuickF({ ...quickF, price: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addQuick(); }} placeholder="ج.م" /></div>
+                <div className="field"><label className="fl">الكمية الافتتاحية</label><input className="input" type="number" min="0" step="0.25" value={quickF.qty} onChange={(e) => setQuickF({ ...quickF, qty: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') addQuick(); }} placeholder="0" /></div>
+                <button type="button" className="btn quick-add-btn" onClick={addQuick}>➕ إضافة ومتابعة</button>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>التصنيف والأيقونة والوحدة والجملة والباركود الداخلي تُستنتج تلقائياً من الاسم — ويمكنك تعديل أي صنف لاحقاً من ✏️</div>
+            </div>
+          )}
           <div className="tbl-wrap">
             <table>
               <thead><tr><th>الصنف</th><th>التصنيف</th><th>الشراء</th><th>البيع</th><th>الجملة</th><th>هامش الربح</th><th>المخزون</th><th>الصلاحية</th><th>تنبيهات</th><th>إجراءات</th></tr></thead>
@@ -395,6 +521,18 @@ export default function Products({ db, mutate, notify, printDoc }) {
           />
           <div className="form-grid">
             <Field label="اسم الصنف *"><input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="اسم الصنف" /></Field>
+            {similarProducts.length > 0 && (
+              <div style={{ gridColumn: '1 / -1' }}>
+                <div className="alertbox warn" style={{ marginBottom: 0 }}>
+                  ⚠️ يبدو أن هذا الصنف موجود أصلاً — راجِع قبل إنشاء مكرر:
+                  <div className="chips" style={{ marginTop: 8 }}>
+                    {similarProducts.map((sp) => (
+                      <button key={sp.id} type="button" onClick={() => { setForm({ ...sp }); notify(`فتحت «${sp.name}» الموجود أصلاً للتعديل`); }}>{sp.icon || '📦'} {sp.name} — بيع {money(sp.price)} · مخزون {num(sp.stock, 1)} (فتح الموجود)</button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             {nameHints.length > 0 && (
               <div style={{ gridColumn: '1 / -1' }}>
                 <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 6 }}>💡 من كتالوج المنتجات — اضغط للتعبئة التلقائية:</div>
@@ -478,6 +616,71 @@ export default function Products({ db, mutate, notify, printDoc }) {
           </div>
           {catalogResults.length > catShown && <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={() => setCatShown((v) => v + 60)}>عرض المزيد — باقي {catalogResults.length - catShown} صنف</button>}
           <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10 }}>الكتالوج يعمل دون إنترنت تماماً، ويُستخدم لتعبئة البيانات فقط — لا يُحفظ شيء في أصنافك إلا بعد مراجعتك وحفظك من نموذج الصنف.</p>
+        </Modal>
+      )}
+
+      {bulkOpen && (
+        <Modal title="📋 إدخال جماعي باللصق" sub="كل سطر صنف: الاسم | الشراء | البيع | الكمية (| الجملة) — الفواصل | أو Tab أو , — راجِع المعاينة ثم أضِف" onClose={() => setBulkOpen(false)} wide>
+          <textarea className="input" rows={7} value={bulkText} onChange={(e) => { setBulkText(e.target.value); setBulkRows(null); }} placeholder={'سكر ناعم ١ كجم | 38 | 45 | 24\nرز الشعلان | 50 | 58 | 10\nشاي العروسة | 22 | 26 | 5'} />
+          <div className="row" style={{ margin: '10px 0' }}>
+            <button type="button" className="btn gold sm" onClick={analyzeBulk}>🔍 تحليل ومعاينة</button>
+            <button type="button" className="btn ghost sm" onClick={() => setBulkText('سكر ناعم ١ كجم | 38 | 45 | 24\nرز الشعلان | 50 | 58 | 10')} >مثال جاهز</button>
+          </div>
+          {bulkRows && (
+            <>
+              <div className="tbl-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
+                <table>
+                  <thead><tr><th>الصنف</th><th>الشراء</th><th>البيع</th><th>الكمية</th><th>الحالة</th><th></th></tr></thead>
+                  <tbody>
+                    {bulkRows.map((r, i) => (
+                      <tr key={i} style={r.status !== 'ok' ? { opacity: .65 } : undefined}>
+                        <td><b>{r.name || '—'}</b></td>
+                        <td>{r.cost != null ? money(r.cost) : '—'}</td>
+                        <td>{r.price != null ? money(r.price) : '—'}</td>
+                        <td>{r.qty != null ? num(r.qty, 1) : '—'}</td>
+                        <td><span className={`badge ${r.status === 'ok' ? 'ok' : r.status === 'dup' ? 'warn' : 'red'}`}>{r.reason}</span></td>
+                        <td><button type="button" className="btn danger sm" onClick={() => setBulkRows(bulkRows.filter((_, j) => j !== i))}>🗑</button></td>
+                      </tr>
+                    ))}
+                    {bulkRows.length === 0 && <tr><td colSpan={6}><Empty icon="📋" text="لا سطور بعد — الصق القائمة ثم اضغط تحليل" /></td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--muted)', margin: '8px 0' }}>جديد وقابل للإضافة: <b>{bulkRows.filter((r) => r.status === 'ok').length}</b> من {bulkRows.length} سطر — الموجود/الناقص لن يُضاف</div>
+            </>
+          )}
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn ghost" onClick={() => setBulkOpen(false)}>إغلاق</button>
+            <button type="button" className="btn" disabled={!bulkRows || !bulkRows.some((r) => r.status === 'ok')} onClick={applyBulk}>📋 إضافة الأصناف الجديدة ({bulkRows ? bulkRows.filter((r) => r.status === 'ok').length : 0})</button>
+          </div>
+        </Modal>
+      )}
+
+      {csvPreview && (
+        <Modal title="📥 معاينة استيراد CSV" sub="راجِع الصفوف وحالاتها قبل الاعتماد — لن يُحفظ شيء إلا بضغطك زر الاعتماد" onClose={() => setCsvPreview(null)} wide>
+          <div style={{ fontSize: 13.5, marginBottom: 8 }}>
+            سيُستورد <b>{csvPreview.items.filter((i) => i.status === 'ok').length}</b> صنف — وسيُتخطى <b>{csvPreview.items.filter((i) => i.status !== 'ok').length}</b>
+            {(() => { const names = [...new Set(csvPreview.items.filter((i) => i.status === 'ok' && i.category && !db.categories.some((c) => normalizeCatalogText(c.name) === normalizeCatalogText(i.category))).map((i) => i.category))]; return names.length ? ` · تصنيفات جديدة ستُنشأ: ${names.join('، ')}` : ''; })()}
+          </div>
+          <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الصنف</th><th>الباركود</th><th>الشراء</th><th>البيع</th><th>التصنيف</th><th>المخزون</th><th>الحالة</th></tr></thead>
+              <tbody>
+                {csvPreview.items.slice(0, 100).map((r, i) => (
+                  <tr key={i} style={r.status !== 'ok' ? { opacity: .6 } : undefined}>
+                    <td><b>{r.name}</b></td><td>{r.barcode || '—'}</td><td>{r.cost ? money(r.cost) : '—'}</td><td><b>{r.price ? money(r.price) : '—'}</b></td>
+                    <td>{r.category || '—'}</td><td>{num(r.stock || 0, 1)}</td>
+                    <td><span className={`badge ${r.status === 'ok' ? 'ok' : 'red'}`}>{r.reason}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {csvPreview.items.length > 100 && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>…وباقي {csvPreview.items.length - 100} صف (تُطبق نفس القواعد)</div>}
+          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+            <button type="button" className="btn ghost" onClick={() => setCsvPreview(null)}>إلغاء الاستيراد</button>
+            <button type="button" className="btn" onClick={applyCsvPreview}>📥 اعتماد الاستيراد ({csvPreview.items.filter((i) => i.status === 'ok').length})</button>
+          </div>
         </Modal>
       )}
 

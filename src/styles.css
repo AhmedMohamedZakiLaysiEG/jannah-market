@@ -963,3 +963,18 @@ html[data-theme="dark"] .pos-sticky-bar{background:rgba(16,29,21,.95);border-col
 html[data-theme="dark"] .psb-amt b{color:#9fe8bb}
 .psb-btn{flex:1;justify-content:center;font-size:16px;min-height:50px;border-radius:14px}
 @media print{.pos-sticky-bar{display:none !important}}
+
+/* ── 2.11.0 إدخال ذكي: منتقي مشتريات، شريط إدخال سريع ── */
+.pick-wrap{position:relative;min-width:170px}
+.pick-list{position:absolute;top:calc(100% + 4px);inset-inline-start:0;min-width:250px;max-width:340px;background:var(--card,#fff);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 34px rgba(0,0,0,.18);z-index:60;padding:5px;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow-y:auto}
+.pick-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:start;background:none;border:none;border-radius:9px;padding:7px 10px;cursor:pointer;font:inherit;color:inherit;width:100%}
+.pick-item:hover,.pick-item:focus-visible{background:var(--green-light,#e8f6ec)}
+.pick-empty{padding:9px 10px;color:var(--muted);font-size:12.5px}
+.pick-actions{display:flex;gap:6px;padding:6px 4px 2px;border-top:1px solid var(--line);margin-top:3px}
+.pick-chip{padding:2px 8px !important;font-size:11.5px !important;min-height:26px !important}
+.quick-add{border:1.5px dashed var(--green,#0b6b3a);border-radius:14px;padding:12px 14px;margin-bottom:12px;background:var(--green-light,#f0f9f2)}
+html[data-theme="dark"] .quick-add{background:rgba(20,120,70,.12)}
+.quick-add-title{font-weight:800;font-size:14px;margin-bottom:9px}
+.quick-add-grid{display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:6px}
+.quick-add-btn{height:42px;margin-bottom:1px}
+@media (max-width:760px){.quick-add-grid{grid-template-columns:1fr 1fr}.quick-add-btn{grid-column:1/-1}}
