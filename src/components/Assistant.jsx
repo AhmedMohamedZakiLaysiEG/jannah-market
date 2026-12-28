@@ -100,7 +100,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       history.push({ role: 'user', content: text });
     }
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 32000);
+    const timer = setTimeout(() => ctl.abort(), 55000);
     try {
       const res = await fetch(`${SYNC_API_URL}/api/assistant`, {
         method: 'POST',

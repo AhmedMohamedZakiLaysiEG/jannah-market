@@ -1,4 +1,7 @@
-const TIMEOUT_MS = 22000;
+const TIMEOUT_MS = 15000;
+
+export const maxDuration = 60;
+export const config = { maxDuration: 60 };
 const MAX_MESSAGES = 24;
 const MAX_CONTENT_CHARS = 6000;
 const MAX_CONTEXT_CHARS = 20000;
@@ -30,8 +33,8 @@ const PROVIDERS = [
   {
     id: 'gemini', name: 'Google Gemini', vision: true,
     key: () => keyOf('GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'GOOGLE_GEMINI_API_KEY'),
-    strong: () => process.env.GEMINI_MODEL || 'gemini-2.5-pro',
-    fast: () => process.env.GEMINI_FAST_MODEL || 'gemini-2.5-flash',
+    strong: () => process.env.GEMINI_MODEL || 'gemini-pro-latest',
+    fast: () => process.env.GEMINI_FAST_MODEL || 'gemini-flash-latest',
   },
   {
     id: 'anthropic', name: 'Claude (Anthropic)', vision: true,
@@ -225,9 +228,28 @@ async function callOpenAICompatible(provider, model, system, messages, image) {
   return String(json?.choices?.[0]?.message?.content || '').trim();
 }
 
+const GEMINI_STRONG_CHAIN = ['gemini-pro-latest', 'gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest'];
+const GEMINI_FAST_CHAIN = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash'];
+
+async function callGeminiWithFallback(provider, mode, system, messages, image) {
+  const primary = mode === 'fast' ? provider.fast() : provider.strong();
+  const chain = [...new Set([primary, ...(mode === 'fast' ? GEMINI_FAST_CHAIN : GEMINI_STRONG_CHAIN)])];
+  let lastError = null;
+  for (const model of chain) {
+    try {
+      const text = await callGemini(provider, model, system, messages, image);
+      if (text) return { text, model };
+      lastError = new Error('empty');
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError || new Error('gemini all models failed');
+}
+
 async function callProvider(provider, mode, system, messages, image) {
   let model = mode === 'fast' ? provider.fast() : provider.strong();
-  if (provider.id === 'gemini') return { text: await callGemini(provider, model, system, messages, image), model };
+  if (provider.id === 'gemini') return callGeminiWithFallback(provider, mode, system, messages, image);
   if (provider.id === 'anthropic') return { text: await callAnthropic(provider, model, system, messages, image), model };
   if (image && provider.visionModel) model = provider.visionModel();
   return { text: await callOpenAICompatible(provider, model, system, messages, image), model };
