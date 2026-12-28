@@ -37,12 +37,6 @@ const keyOf = (...names) => {
 
 const PROVIDERS = [
   {
-    id: 'vercel', name: 'Vercel AI Gateway', vision: true, base: 'https://ai-gateway.vercel.sh/v1',
-    key: () => keyOf('AI_GATEWAY_API_KEY', 'VERCEL_AI_GATEWAY_API_KEY'),
-    strong: () => process.env.VERCEL_GATEWAY_MODEL || 'anthropic/claude-opus-5.6',
-    fast: () => process.env.VERCEL_GATEWAY_FAST_MODEL || 'openai/gpt-5.6-luna',
-  },
-  {
     id: 'gemini', name: 'Google Gemini', vision: true,
     key: () => keyOf('GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'GOOGLE_GEMINI_API_KEY'),
     strong: () => process.env.GEMINI_MODEL || 'gemini-pro-latest',
@@ -99,8 +93,8 @@ const PROVIDERS = [
   },
 ];
 
-const STRONG_ORDER = ['vercel', 'gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq'];
-const FAST_ORDER = ['vercel', 'gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia'];
+const STRONG_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq'];
+const FAST_ORDER = ['gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia'];
 
 export const providerStatus = () =>
   PROVIDERS.map((p) => ({
