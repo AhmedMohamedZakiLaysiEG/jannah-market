@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { getStoredCoords, saveStoredCoords, nextPrayerInfo } from '../lib/prayer.js';
 
-// ─── ساعة حيّة متزامنة دائماً ─────────────────────────────────────────────
+// ─── ساعة حيّة متزامنة دائماً + مواقيت الصلاة ────────────────────────────
 // مصدر نبض واحد لكل الشاشات (موبايل/APK/كمبيوتر): كل نسخ المكوّن تشترك في
-// نفس اللقطة الزمنية والحد الفاصل للثانية، فتتطابق الثواني حرفياً في كل مكان.
+// نفس اللقطة الزمنية والحد الفاصل للثانية، فتتطابق الأوقات والعدّادات حرفياً.
 // النبضة تُجدوَل من ساعة الحائط في كل مرة (لا عدّاد تراكمي) فلا انجراف أبداً،
 // وتُعايَر دورياً مع ترويسة Date من الخادم لتصحيح أي ساعة جهاز منحرفة.
 const TZ = 'Africa/Cairo';
@@ -33,7 +34,6 @@ const emit = () => {
 
 const schedule = () => {
   if (timer) clearTimeout(timer);
-  // محاذاة على حدود الثانية الحقيقية (+هامش بسيط حتى تصل النبضة بعد عبور الحد)
   const delay = 1000 - (Date.now() % 1000) + 30;
   timer = setTimeout(() => { emit(); schedule(); }, delay);
 };
@@ -118,14 +118,11 @@ export function clockDisplay(ts) {
   const hn = pick(fmtHijNumeric, d);
   const periodShort = t.dayPeriod || '';
   const isPM = periodShort.includes('م');
-  const minute = Number(t.minute || 0);
-  const second = Number(t.second || 0);
   return {
     weekday: fmtWeekday.format(d),
     hour: t.hour || '12',
     minute: t.minute || '00',
     second: t.second || '00',
-    secondNum: second,
     periodShort,
     periodWord: isPM ? 'مساءً' : 'صباحاً',
     greeting: h24 < 5 ? 'ليلة هادئة' : h24 < 12 ? 'صباح الخير' : h24 < 17 ? 'نهارك سعيد' : h24 < 22 ? 'مساء الخير' : 'ليلة هادئة',
@@ -134,7 +131,6 @@ export function clockDisplay(ts) {
     gregNumeric: `${gn.day}/${gn.month}/${gn.year}`,
     hijWritten: `${hj.day} ${hj.month} ${hj.year} هـ`,
     hijNumeric: `${hn.day}/${hn.month}/${hn.year} هـ`,
-    hourProgress: ((minute * 60 + second) / 3600) * 100,
   };
 }
 
@@ -142,39 +138,82 @@ export function useNow() {
   return useSyncExternalStore(subscribeClock, getSnapshot, getSnapshot);
 }
 
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function countdownOf(diffMs) {
+  const totalSec = Math.max(0, Math.ceil(diffMs / 1000));
+  return {
+    h: pad2(Math.floor(totalSec / 3600)),
+    m: pad2(Math.floor((totalSec % 3600) / 60)),
+    s: pad2(totalSec % 60),
+    sNum: totalSec % 60,
+    text: `${pad2(Math.floor(totalSec / 3600))}:${pad2(Math.floor((totalSec % 3600) / 60))}:${pad2(totalSec % 60)}`,
+  };
+}
+
 // ─── المكوّن: compact = شارة الشريط العلوي | hero = بطاقة لوحة التحكم ───
 export default function LiveClock({ compact = false }) {
   const now = useNow();
+  const [coords, setCoords] = useState(() => getStoredCoords());
+  const [locMsg, setLocMsg] = useState('');
+  useEffect(() => {
+    const onCoords = () => setCoords(getStoredCoords());
+    window.addEventListener('jannah-coords', onCoords);
+    return () => window.removeEventListener('jannah-coords', onCoords);
+  }, []);
+
   const c = clockDisplay(now);
-  const fullLabel = `${c.weekday} — ${c.hour}:${c.minute}:${c.second} ${c.periodWord} — ميلادي ${c.gregWritten} (${c.gregNumeric}) — هجري ${c.hijWritten} (${c.hijNumeric})`;
+  const info = nextPrayerInfo(now, coords);
+  const { next, prev } = info;
+  const cd = countdownOf(next.ts - now);
+  const progress = prev && next.ts > prev.ts
+    ? Math.max(0, Math.min(100, ((now - prev.ts) / (next.ts - prev.ts)) * 100))
+    : 0;
+  const fullLabel = `الآن ${c.hour}:${c.minute}:${c.second} ${c.periodWord} — الصلاة القادمة ${next.name} عند ${next.label}، متبقّي ${cd.text} — ${c.weekday} — ميلادي ${c.gregWritten} (${c.gregNumeric}) — هجري ${c.hijWritten} (${c.hijNumeric})`;
+
+  const locate = () => {
+    if (!navigator.geolocation) { setLocMsg('هذا المتصفح لا يدعم تحديد الموقع'); return; }
+    setLocMsg('جارٍ تحديد موقعك…');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        saveStoredCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocMsg('تم ضبط مواقيت صلاتك على موقعك ✓');
+      },
+      () => setLocMsg('تعذّر تحديد الموقع — تبقى المواقيت كما هي'),
+      { timeout: 9000, maximumAge: 600000 }
+    );
+  };
 
   if (compact) {
     return (
       <div className="live-clock-chip" role="timer" aria-label={fullLabel} title={fullLabel}>
         <span className="lc-dot" aria-hidden="true" />
-        <span className="lc-time" dir="ltr">{c.hour}:{c.minute}<span className="lc-secnum">:{c.second}</span></span>
-        <span className="lc-period">{c.periodShort}</span>
-        <span className="lc-weekday">{c.weekday}</span>
+        <span aria-hidden="true">🕌</span>
+        <span className="lc-nextname">{next.name}</span>
+        <span className="lc-time" dir="ltr">{cd.text}</span>
+        <span className="lc-period lc-nextat-chip">{next.timeShort} {next.periodShort}</span>
       </div>
     );
   }
 
   const R = 44;
   const CIRC = 2 * Math.PI * R;
-  const blinkOff = c.secondNum % 2 === 1;
+  const blinkOff = cd.sNum % 2 === 1;
   return (
     <section className="live-clock-hero" role="timer" aria-label={fullLabel} title={fullLabel}>
       <div className="lc-main">
         <div className="lc-greet">
           <span className="lc-greet-icon" aria-hidden="true">{c.icon}</span>
           <span>{c.greeting}</span>
+          <span className="lc-nowtime" dir="ltr">{c.hour}:{c.minute}:{c.second} {c.periodShort}</span>
           <span className="lc-sync"><span className="lc-dot" aria-hidden="true" />متزامن الآن · توقيت القاهرة</span>
         </div>
         <div className="lc-weekdaybig">📆 {c.weekday}</div>
+        <div className="lc-nextlabel">🕌 الصلاة القادمة — متبقّي على الأذان</div>
         <div className="lc-timebig" dir="ltr">
-          <span className="lc-hm">{c.hour}</span>
+          <span className="lc-hm">{cd.h}</span>
           <span className={`lc-colon${blinkOff ? ' off' : ''}`}>:</span>
-          <span className="lc-hm">{c.minute}</span>
+          <span className="lc-hm">{cd.m}</span>
           <span className="lc-secs" aria-hidden="true">
             <svg className="lc-ring" viewBox="0 0 100 100">
               <circle className="lc-ringbg" cx="50" cy="50" r={R} />
@@ -182,16 +221,46 @@ export default function LiveClock({ compact = false }) {
                 className="lc-ringfg"
                 cx="50" cy="50" r={R}
                 strokeDasharray={CIRC}
-                strokeDashoffset={CIRC * (1 - c.secondNum / 60)}
+                strokeDashoffset={CIRC * (1 - cd.sNum / 60)}
               />
             </svg>
-            <span className="lc-seccol"><span key={c.second} className="lc-secpop">{c.second}</span><small>ثانية</small></span>
+            <span className="lc-seccol"><span key={cd.s} className="lc-secpop">{cd.s}</span><small>ثانية</small></span>
           </span>
-          <span className="lc-ampm">{c.periodWord}</span>
+          <span className="lc-nextbadge">{next.icon} {next.name}</span>
         </div>
-        <div className="lc-hourbar" aria-hidden="true"><i style={{ width: `${c.hourProgress}%` }} /></div>
-        <div className="lc-hourlbl"><span>بداية الساعة</span><span>نهايتها</span></div>
+        <div className="lc-nextat">موعد صلاة {next.name} عند <b dir="ltr">{next.label}</b> بإذن الله</div>
+        <div className="lc-hourbar" aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
+        <div className="lc-hourlbl">
+          <span>{prev.icon} {prev.name}: <span dir="ltr">{prev.label}</span></span>
+          <span>{next.icon} {next.name}: <span dir="ltr">{next.label}</span></span>
+        </div>
       </div>
+
+      <div className="lc-prayers">
+        <div className="lc-prayers-head">
+          <span>🕋 مواقيت الصلاة اليوم</span>
+          <button type="button" className="lc-locate" onClick={locate}>📍 موقعي</button>
+        </div>
+        <div className="lc-prayers-sub">
+          حسب توقيت {coords.custom ? 'موقعك الحالي' : 'الفيوم (افتراضي)'} — معايير الهيئة المصرية للمساحة
+        </div>
+        {locMsg && <div className="lc-locmsg">{locMsg}</div>}
+        <div className="lc-prayers-grid">
+          {info.today.map((p) => {
+            const isNext = p.isPrayer && p.key === next.key && p.ts === next.ts;
+            const passed = p.ts <= now;
+            return (
+              <div key={p.key} className={`lc-prayer${isNext ? ' next' : ''}${passed && !isNext ? ' passed' : ''}`}>
+                <span className="lc-prayer-name">{p.icon} {p.name}</span>
+                {isNext && <span className="lc-prayer-badge next">الصلاة القادمة</span>}
+                {!isNext && passed && p.isPrayer && <span className="lc-prayer-badge done">✓ تمت</span>}
+                <b className="lc-prayer-time" dir="ltr">{p.label}</b>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="lc-dates">
         <div className="lc-datecard">
           <div className="lc-dlabel">📅 التاريخ الميلادي</div>

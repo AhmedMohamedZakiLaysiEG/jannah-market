@@ -500,3 +500,73 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
   .live-clock-hero{padding:17px 15px;gap:16px}
 }
 @media (max-width:520px){.lc-dates{grid-template-columns:1fr}}
+
+/* ═══════════ 2.2.0 — مواقيت الصلاة والصلاة القادمة داخل بطاقة الساعة ═══════════ */
+.live-clock-hero{grid-template-columns:minmax(320px,1.08fr) minmax(290px,.95fr) minmax(270px,.9fr)}
+.lc-nowtime{font-variant-numeric:tabular-nums;font-weight:900;font-size:13px;color:#f3d67b;background:rgba(201,162,39,.14);border:1px solid rgba(236,198,92,.35);border-radius:99px;padding:3px 11px;letter-spacing:.3px}
+.lc-nextlabel{margin-top:14px;font-size:14px;font-weight:800;color:#b7e4c7}
+.lc-nextbadge{font-size:clamp(18px,2.6vw,25px);font-weight:900;color:#3d2e00;background:linear-gradient(135deg,#ecc65c,#c9a227);border-radius:14px;padding:8px 14px;box-shadow:0 6px 18px rgba(201,162,39,.35);white-space:nowrap}
+.lc-nextat{margin-top:10px;font-size:14px;font-weight:700;color:#d9f2e2}
+.lc-nextat b{color:#ecc65c;font-variant-numeric:tabular-nums}
+.lc-nextname{font-weight:900}
+.lc-prayers{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:17px;padding:14px 15px;backdrop-filter:blur(4px)}
+.lc-prayers-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:900;font-size:15.5px;color:#fff}
+.lc-locate{background:rgba(201,162,39,.14);border:1px solid rgba(236,198,92,.45);color:#f3d67b;border-radius:99px;padding:4px 11px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;transition:.15s}
+.lc-locate:hover{background:rgba(201,162,39,.28)}
+.lc-prayers-sub{font-size:11.5px;font-weight:700;color:#9fd3b2;margin-top:4px}
+.lc-locmsg{font-size:12px;font-weight:800;color:#f3d67b;margin-top:7px;background:rgba(201,162,39,.12);border-radius:9px;padding:5px 9px}
+.lc-prayers-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:11px}
+.lc-prayer{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.07);border:1.5px solid transparent;border-radius:12px;padding:9px 11px;transition:.2s}
+.lc-prayer-name{font-weight:800;font-size:13.5px;color:#eafff1;white-space:nowrap}
+.lc-prayer-time{margin-inline-start:auto;font-size:16.5px;font-weight:900;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:.3px}
+.lc-prayer-badge{font-size:10px;font-weight:900;border-radius:99px;padding:2px 8px;white-space:nowrap}
+.lc-prayer-badge.next{background:#ecc65c;color:#3d2e00;animation:lcBadgePulse 1.6s infinite}
+.lc-prayer-badge.done{background:rgba(255,255,255,.16);color:#b7e4c7}
+@keyframes lcBadgePulse{0%,100%{box-shadow:0 0 0 0 rgba(236,198,92,.5)}50%{box-shadow:0 0 0 5px rgba(236,198,92,0)}}
+.lc-prayer.next{background:rgba(201,162,39,.20);border-color:#ecc65c;box-shadow:0 6px 20px rgba(201,162,39,.22)}
+.lc-prayer.passed{opacity:.55}
+@media (max-width:1240px){
+  .live-clock-hero{grid-template-columns:1.05fr .95fr}
+  .lc-dates{grid-column:1/-1}
+}
+@media (max-width:760px){
+  .live-clock-hero{grid-template-columns:1fr}
+  .mobile-brand .lc-nextat-chip{display:none}
+}
+
+/* إصلاح تجاوب بطاقة المواقيت: لا فيض ولا قصّ على أي عرض */
+.live-clock-hero{grid-template-columns:minmax(0,1.08fr) minmax(0,.95fr) minmax(0,.9fr)}
+.lc-main,.lc-prayers,.lc-dates{min-width:0}
+.lc-timebig{min-width:0}
+.lc-prayer{flex-wrap:wrap}
+.lc-prayer-time{white-space:nowrap}
+.lc-prayer-badge{order:3;flex-basis:100%}
+.lc-hourlbl{flex-wrap:wrap;row-gap:3px}
+@media (min-width:761px){.lc-dwritten{white-space:nowrap}}
+@media (max-width:1400px){
+  .live-clock-hero{grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr)}
+  .lc-dates{grid-column:1/-1}
+}
+@media (max-width:760px){
+  .live-clock-hero{grid-template-columns:minmax(0,1fr)}
+  .lc-hm{font-size:44px}
+  .lc-colon{font-size:38px}
+  .lc-secs{width:60px;height:60px}
+  .lc-nextbadge{font-size:16px;padding:6px 10px}
+  .lc-timebig{gap:7px}
+  .lc-hourlbl{font-size:10.5px}
+  .lc-prayer-time{font-size:15px}
+}
+@media (max-width:400px){
+  .lc-hm{font-size:38px}
+  .lc-secs{width:54px;height:54px}
+  .lc-nextbadge{font-size:14px;padding:5px 9px}
+}
+
+/* لمسات أخيرة: شارة مدمجة + قائمة مواقيت عمودية مريحة على الجوال الصغير */
+.lc-prayer-badge{flex-basis:auto;align-self:flex-start}
+@media (max-width:520px){
+  .lc-prayers-grid{grid-template-columns:1fr}
+  .lc-prayer{padding:10px 13px}
+  .lc-prayer-time{font-size:17px}
+}
