@@ -1,6 +1,6 @@
 
 export const RTDB_URL = 'https://ahmed-planner-705c5-default-rtdb.europe-west1.firebasedatabase.app';
-export const SYNC_API_URL = 'https://jannah-market-api.vercel.app';
+export const SYNC_API_URL = 'https://jannah-market-api-cyan.vercel.app';
 export const SYNC_KEY = 'jannah-market-sync-v1';
 export const STORE_CODE_RE = /^jm-[0-9a-f]{32}$/i;
 

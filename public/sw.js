@@ -1,4 +1,4 @@
-const CACHE = 'jannah-market-v23';
+const CACHE = 'jannah-market-v24';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png'])).then(() => self.skipWaiting()));
 });

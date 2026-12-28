@@ -140,7 +140,7 @@ export function pitchForChunk(chunk) {
 // الصوت الأساسي: سلمى المصرية عبر بروكسي /api/tts المجاني (صوت بشري سلس سريع)،
 // وعند أي فشل (لا إنترنت/خادم) يرجع المستهلك تلقائياً لصوت الجهاز من نفس النقطة.
 
-const TTS_API_URL = 'https://jannah-market-api.vercel.app/api/tts';
+const TTS_API_URL = 'https://jannah-market-api-cyan.vercel.app/api/tts';
 
 // صوت «جنة» الوحيد: جيميني Aoede بالمصرية الصريحة (ar-EG)
 export const JANNA_VOICES = [
