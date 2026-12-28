@@ -2,7 +2,7 @@ export const seedDB = () => ({
   settings: {
     storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '',
     taxRate: 14, taxIncluded: true, currency: 'ج.م',
-    receiptMsg: 'شكراً لتسوقكم في جنة ماركت 🌿 نراكم قريباً!',
+    receiptMsg: '',
     invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0,
     pointsPer100: 1, pointValue: 1,
   },
@@ -17,7 +17,7 @@ const ARRAY_KEYS = ['categories', 'products', 'suppliers', 'customers', 'employe
 const SETTING_DEFAULTS = {
   storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '',
   taxRate: 14, taxIncluded: true, currency: 'ج.م',
-  receiptMsg: 'شكراً لتسوقكم في جنة ماركت 🌿 نراكم قريباً!',
+  receiptMsg: '',
   invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -27,6 +27,17 @@ export const normalizeDB = (raw) => {
   const rawSettings = src.settings && typeof src.settings === 'object' ? src.settings : {};
   const settings = { ...SETTING_DEFAULTS };
   for (const k of Object.keys(SETTING_DEFAULTS)) if (k in rawSettings) settings[k] = rawSettings[k];
+  const legacySeed = settings.owner === 'إدارة جنة ماركت'
+    || settings.phone === '01012345678'
+    || settings.address === 'الفيوم — الواسطى، شارع الجمهورية'
+    || settings.address === 'الفيوم — الواسطي، شارع الجمهورية'
+    || settings.taxId === '123-456-789';
+  if (settings.owner === 'إدارة جنة ماركت') settings.owner = '';
+  if (settings.phone === '01012345678') settings.phone = '';
+  if (settings.address === 'الفيوم — الواسطى، شارع الجمهورية' || settings.address === 'الفيوم — الواسطي، شارع الجمهورية') settings.address = '';
+  if (settings.taxId === '123-456-789') settings.taxId = '';
+  if (legacySeed && Number(settings.openingBalance) === 5000) settings.openingBalance = 0;
+  if (settings.receiptMsg === 'شكراً لتسوقكم في جنة ماركت 🌿 نراكم قريباً!') settings.receiptMsg = '';
   const db = { settings, attendance: {} };
   for (const k of ARRAY_KEYS) db[k] = Array.isArray(src[k]) ? src[k] : [];
   if (src.attendance && typeof src.attendance === 'object' && !Array.isArray(src.attendance)) db.attendance = src.attendance;
@@ -67,8 +78,8 @@ export const normalizeDB = (raw) => {
   db.sales.forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
   db.purchases.forEach((p) => { const m = /^PO-(\d+)/.exec(p.poNo); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
   const seq = (v, max) => Math.max(Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 1, max + 1);
-  db.settings.invoiceSeq = seq(db.settings.invoiceSeq, maxInv);
-  db.settings.purchaseSeq = seq(db.settings.purchaseSeq, maxPo);
+  db.settings.invoiceSeq = db.sales.length ? seq(db.settings.invoiceSeq, maxInv) : 1;
+  db.settings.purchaseSeq = db.purchases.length ? seq(db.settings.purchaseSeq, maxPo) : 1;
   db.settings.taxRate = n2(db.settings.taxRate);
   db.settings.openingBalance = n2(db.settings.openingBalance);
   db.settings.pointsPer100 = Number(db.settings.pointsPer100) > 0 ? Number(db.settings.pointsPer100) : 1;
