@@ -5,7 +5,7 @@ import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/a
 import { SYNC_API_URL } from '../lib/sync.js';
 import { parseSmartProduct, parseScanPayload, smartIcon, suggestCategoryName } from '../lib/smart.js';
 import { smartFilter, findSimilarProducts, findExactProductByName, parseQuickList, genUniqueBarcode } from '../lib/smartEntry.js';
-import { searchCatalog, CATALOG_CATEGORIES, normalizeCatalogText } from '../lib/catalog.js';
+import { searchCatalog, CATALOG, CATALOG_CATEGORIES, normalizeCatalogText, catalogByBarcode } from '../lib/catalog.js';
 
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
 const ICONS = ['📦', '🥛', '🧀', '🍚', '🫒', '🥤', '🍫', '🧹', '🧴', '🥦', '🍅', '🥩', '🍗', '🥖', '🥚', '🍯', '☕', '🍵', '🧼', '🥔'];
@@ -20,6 +20,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const [statusF, setStatusF] = useState('all');
   const [form, setForm] = useState(null);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catScan, setCatScan] = useState(false);
+  const [catUsage, setCatUsage] = useState(() => { try { return JSON.parse(localStorage.getItem('jannah-catalog-usage-v1') || '{}'); } catch { return {}; } });
   const [catQ, setCatQ] = useState('');
   const [catFilter, setCatFilter] = useState('الكل');
   const [catShown, setCatShown] = useState(60);
@@ -70,6 +72,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
   };
   const applyCatalogItem = (item) => {
     setCatalogOpen(false);
+    setCatUsage((u) => { const nu = { ...u, [`${item.name}|${item.brand}`]: (u[`${item.name}|${item.brand}`] || 0) + 1 }; try { localStorage.setItem('jannah-catalog-usage-v1', JSON.stringify(nu)); } catch { } return nu; });
     setForm(applyProductPatch(emptyForm(db.categories), catalogPatch(item)));
     notify('📚 تمت التعبئة من كتالوج المنتجات — راجِع الأسعار والكمية ثم احفظ ✨');
   };
@@ -77,7 +80,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const nameHints = form && !form.id && form.name && form.name.trim().length >= 2
     ? searchCatalog(form.name, { limit: 5 }).filter((it) => normalizeCatalogText(it.name) !== normalizeCatalogText(form.name))
     : [];
-  const catalogResults = useMemo(() => searchCatalog(catQ, { category: catFilter, limit: 600 }), [catQ, catFilter]);
+  const catalogResults = useMemo(() => searchCatalog(catQ, { category: catFilter, limit: 600, boost: catUsage }), [catQ, catFilter, catUsage]);
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الصنف', 'err');
@@ -599,8 +602,12 @@ export default function Products({ db, mutate, notify, printDoc }) {
       )}
 
       {catalogOpen && (
-        <Modal title="📚 كتالوج منتجات السوبر ماركت الجاهز" sub="ابحث بالاسم أو الماركة أو التصنيف — الأسعار استرشادية للشراء والبيع، راجِعها قبل الحفظ" onClose={() => setCatalogOpen(false)} wide>
-          <input className="input" autoFocus value={catQ} onChange={(e) => { setCatQ(e.target.value); setCatShown(60); }} placeholder="ابحث: زيت، لبن، شيبسي، كوكاكولا..." style={{ marginBottom: 10 }} />
+        <Modal title="📚 كتالوج منتجات السوبر ماركت الجاهز" sub={`${CATALOG.length} منتجاً في ${CATALOG_CATEGORIES.length} قسماً — ابحث بالاسم أو الماركة أو التصنيف، أو امسح باركوداً ليُعثر عليه فوراً. الأسعار استرشادية، راجِعها قبل الحفظ`} onClose={() => setCatalogOpen(false)} wide>
+          <div className="row" style={{ marginBottom: 10, flexWrap: 'nowrap' }}>
+            <input className="input" autoFocus value={catQ} onChange={(e) => { setCatQ(e.target.value); setCatShown(60); }} placeholder="ابحث: زيت، لبن، شيبسي، كوكاكولا..." style={{ flex: 1 }} />
+            <button type="button" className="btn gold sm" onClick={() => setCatScan(true)}>📷 امسح باركود</button>
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 8 }}>النتائج هنا: <b>{catalogResults.length}</b> — الأكثر استخداماً عندك يتصدّر البحث تلقائياً ⭐</div>
           <div className="chips" style={{ marginBottom: 12 }}>
             <button type="button" className={catFilter === 'الكل' ? 'on' : ''} onClick={() => { setCatFilter('الكل'); setCatShown(60); }}>الكل</button>
             {CATALOG_CATEGORIES.map((c) => <button key={c.name} type="button" className={catFilter === c.name ? 'on' : ''} onClick={() => { setCatFilter(c.name); setCatShown(60); }}>{c.icon} {c.name}</button>)}
@@ -609,7 +616,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             {catalogResults.length === 0 && <Empty icon="🔍" text={catQ ? `لا نتائج عن «${catQ}» في الكتالوج — يمكنك إضافة الصنف يدوياً` : 'لا توجد أصناف في هذا التصنيف'} />}
             {catalogResults.slice(0, catShown).map((it) => (
               <div key={it.name + it.brand} className="spread" style={{ border: '1px solid var(--line)', borderRadius: 13, padding: '9px 12px', background: '#fff' }}>
-                <span><span style={{ fontSize: 20, marginInlineEnd: 6 }}>{it.icon}</span><b style={{ fontSize: 14 }}>{it.name}</b>{it.brand && <span style={{ color: 'var(--muted)', fontSize: 12 }}> · {it.brand}</span>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{it.cat} · شراء {money(it.wholesale)} · بيع {money(it.retail)}{it.shelf ? ` · صلاحية مقترحة ~${it.shelf} يوم` : ''}</span></span>
+                <span><span style={{ fontSize: 20, marginInlineEnd: 6 }}>{it.icon}</span><b style={{ fontSize: 14 }}>{it.name}</b>{it.brand && <span style={{ color: 'var(--muted)', fontSize: 12 }}> · {it.brand}</span>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{it.cat} · شراء {money(it.wholesale)} · بيع {money(it.retail)}{it.wholesale > 0 && it.retail > it.wholesale ? ` · هامش ~${num(((it.retail - it.wholesale) / it.retail) * 100, 0)}٪` : ''}{it.shelf ? ` · صلاحية مقترحة ~${it.shelf} يوم` : ''}{it.bc ? ' · 🔢 باركود موثّق' : ''}</span></span>
                 <button type="button" className="btn gold sm" onClick={() => applyCatalogItem(it)}>استخدام ➕</button>
               </div>
             ))}
@@ -684,6 +691,19 @@ export default function Products({ db, mutate, notify, printDoc }) {
         </Modal>
       )}
 
+      {catScan && (
+        <CameraScanModal
+          title="📷 مسح باركود للبحث في الكتالوج"
+          sub="وجّه الكاميرا نحو باركود المنتج — لو في الكتالوج سيُفتح نموذج إضافته مملوءاً فوراً"
+          onClose={() => setCatScan(false)}
+          onCode={(raw) => {
+            const hit = catalogByBarcode(String(raw || '').trim());
+            setCatScan(false);
+            if (hit) { applyCatalogItem(hit); }
+            else { setCatQ(String(raw || '').trim()); notify('الباركود غير موجود في الكتالوج المحلي — يمكنك إضافته يدوياً من نموذج الصنف', 'err'); }
+          }}
+        />
+      )}
       {labelOpen && <LabelsModal db={db} onClose={() => setLabelOpen(false)} printDoc={printDoc} filtered={filtered} />}
       <input ref={imgRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void recognizeFile(f, imgKindRef.current); }} />
       {liveKind && (

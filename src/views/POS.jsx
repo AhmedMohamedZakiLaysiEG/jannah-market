@@ -3,6 +3,7 @@ import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQ
 import jsQR from 'jsqr';
 import { Modal, Receipt, Empty } from '../components/ui.jsx';
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
+import { catalogByBarcode } from '../lib/catalog.js';
 
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
 function fireConfetti() {
@@ -80,6 +81,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
   const [showCust, setShowCust] = useState(false);
   const [showQuickProd, setShowQuickProd] = useState(false);
   const [quickBarcode, setQuickBarcode] = useState('');
+  const [quickItem, setQuickItem] = useState(null);
   const [scanCam, setScanCam] = useState(false);
   const searchRef = useRef(null);
   const scanBuffer = useRef({ text: '', last: 0 });
@@ -302,7 +304,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                     else if (code) {
                       const tlv = decodeEgyptianInvoiceQR(code);
                       if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`);
-                      else if (/^\d{4,}$/.test(code.replace(/[^0-9]/g, '')) && code.replace(/[^0-9]/g, '').length >= 4) { setQuickBarcode(code.replace(/[^0-9]/g, '')); setShowQuickProd(true); }
+                      else if (/^\d{4,}$/.test(code.replace(/[^0-9]/g, '')) && code.replace(/[^0-9]/g, '').length >= 4) { const cc = code.replace(/[^0-9]/g, ''); setQuickBarcode(cc); setQuickItem(catalogByBarcode(cc)); setShowQuickProd(true); }
                     }
                   }}
                   placeholder="ابحث بالاسم أو امسح الباركود — أو اكتب 3×لبن لإضافة كمية مباشرة..." />
@@ -335,7 +337,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               {filtered.length === 0 && (query.trim() ? (
                 <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '14px 6px' }}>
                   <Empty icon="🔍" text={`لا نتائج عن «${query.trim()}»`} />
-                  {/^\d{4,}$/.test(query.trim().replace(/[^0-9]/g, '')) && <button type="button" className="btn gold" style={{ marginTop: 6 }} onClick={() => { setQuickBarcode(query.trim().replace(/[^0-9]/g, '')); setShowQuickProd(true); }}>➕ إضافة الصنف بالباركود {query.trim()} الآن</button>}
+                  {/^\d{4,}$/.test(query.trim().replace(/[^0-9]/g, '')) && <button type="button" className="btn gold" style={{ marginTop: 6 }} onClick={() => { const cc = query.trim().replace(/[^0-9]/g, ''); setQuickBarcode(cc); setQuickItem(catalogByBarcode(cc)); setShowQuickProd(true); }}>➕ إضافة الصنف بالباركود {query.trim()} الآن</button>}
                 </div>
               ) : <Empty icon="🔍" text="لا توجد أصناف في هذا التصنيف" />)}
             </div>
@@ -490,7 +492,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       )}
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
-      {showQuickProd && <QuickProduct initialBarcode={quickBarcode} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); addToCart(p); }} />}
+      {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { scanFeedback(); addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );
@@ -514,10 +516,20 @@ function QuickCustomer({ onClose, mutate, notify, onDone }) {
   );
 }
 
-function QuickProduct({ onClose, db, mutate, notify, onDone, initialBarcode = '' }) {
-  const [f, setF] = useState({ name: '', barcode: initialBarcode || '', price: '', cost: '', stock: '1', unit: 'قطعة', categoryId: db.categories[0]?.id || '' });
+function QuickProduct({ onClose, db, mutate, notify, onDone, initialBarcode = '', initialItem = null }) {
+  const INIT_UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة'];
+  const initCatId = (() => {
+    if (initialItem?.cat) { const hit = db.categories.find((c) => c.name.trim() === String(initialItem.cat).trim()); if (hit) return hit.id; }
+    return db.categories[0]?.id || '';
+  })();
+  const [f, setF] = useState({
+    name: initialItem?.name || '', barcode: initialBarcode || initialItem?.bc || '',
+    price: initialItem?.retail ?? '', cost: initialItem?.wholesale ?? '', stock: '1',
+    unit: INIT_UNITS.includes(initialItem?.unit) ? initialItem.unit : 'قطعة',
+    categoryId: initCatId, icon: initialItem?.icon || '📦',
+  });
   return (
-    <Modal title="إضافة صنف سريع من الكاشير" sub="مفيد عند مسح باركود غير مسجل" onClose={onClose}>
+    <Modal title="إضافة صنف سريع من الكاشير" sub={initialItem ? `📚 وُجد في الكتالوج الجاهز (${initialItem.brand || 'بدون ماركة'} · ${initialItem.cat}) — راجِع البيانات ثم احفظ` : 'مفيد عند مسح باركود غير مسجل'} onClose={onClose}>
       <div className="form-grid">
         <div className="field"><label className="fl">اسم الصنف *</label><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div className="field"><label className="fl">الباركود</label><input className="input" value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} /></div>
@@ -540,7 +552,7 @@ function QuickProduct({ onClose, db, mutate, notify, onDone, initialBarcode = ''
         if (!(price > 0)) return notify('اكتب سعر بيع صحيح أكبر من صفر', 'err');
         if (cost < 0 || stock < 0) return notify('سعر الشراء والكمية لا يمكن أن يكونا سالبين', 'err');
         if (barcode && db.products.some((x) => x.barcode === barcode)) return notify('هذا الباركود مسجل لصنف آخر بالفعل', 'err');
-        const p = { id: uid('p'), name: f.name.trim(), barcode: barcode || String(Date.now()).slice(-8), sku: '', categoryId: f.categoryId, brand: '', unit: f.unit, cost, price, wholesale: 0, stock, minStock: 3, expiry: '', supplierId: '', icon: '📦', active: true };
+        const p = { id: uid('p'), name: f.name.trim(), barcode: barcode || String(Date.now()).slice(-8), sku: '', categoryId: f.categoryId, brand: initialItem?.brand || '', unit: f.unit, cost, price, wholesale: 0, stock, minStock: 3, expiry: '', supplierId: '', icon: f.icon || '📦', active: true };
         mutate((d) => d.products.push(p));
         if (stock > 0) { notify('تمت إضافة الصنف وإضافته للسلة ✅'); onDone(p); }
         else { notify('تمت إضافة الصنف للكتالوج — المخزون صفر فلم يُضف للسلة'); onClose(); }
