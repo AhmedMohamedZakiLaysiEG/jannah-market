@@ -142,17 +142,30 @@ export function pitchForChunk(chunk) {
 
 const TTS_API_URL = 'https://jannah-market-api.vercel.app/api/tts';
 
+// أصوات «جنة» المتاحة (جيميني التعبيري أولاً + إيدج) — التبديل من زر 🎙️ بالمحادثة
+export const JANNA_VOICES = [
+  { id: 'gemini-aoede', label: 'جيميني — دافئة', short: 'دافئة' },
+  { id: 'gemini-kore', label: 'جيميني — قوية واثقة', short: 'قوية' },
+  { id: 'gemini-zephyr', label: 'جيميني — مشرقة', short: 'مشرقة' },
+  { id: 'salma', label: 'سلمى — مصرية', short: 'سلمى' },
+  { id: 'zariyah', label: 'زرية — سعودية', short: 'زرية' },
+  { id: 'fatima', label: 'فاطمة — إماراتية', short: 'فاطمة' },
+];
+export function voiceLabel(id) {
+  return JANNA_VOICES.find((v) => v.id === id)?.label || JANNA_VOICES[0].label;
+}
+
 // تحويل سرعة الواجهة (1.0 / 1.08 / 1.18) لنسبة prosody مئوية
 export function rateToProsody(rate) {
   const r = Number(rate) || 1.08;
-  if (r >= 1.15) return 20;
-  if (r >= 1.04) return 12;
-  return 2;
+  if (r >= 1.15) return 16;
+  if (r >= 1.04) return 8;
+  return 0;
 }
 
 export function pitchToProsody(pitch) {
   const p = Number(pitch) || 1.02;
-  return Math.max(-10, Math.min(30, Math.round((p - 1) * 100) + 3));
+  return Math.max(-10, Math.min(30, Math.round((p - 1) * 100) - 2));
 }
 
 const neuralCache = new Map();
@@ -168,13 +181,13 @@ export function stopNeuralSpeech() {
   try { neuralAudio?.pause(); } catch { }
 }
 
-async function fetchChunkBlob(text, ratePct, pitchPct, signal) {
-  const key = `${ratePct}|${pitchPct}|${text}`;
+async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal) {
+  const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
   if (neuralCache.has(key)) return neuralCache.get(key);
   const res = await fetch(TTS_API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct }),
+    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
     signal,
   });
   if (!res.ok) throw new Error(`tts http ${res.status}`);
@@ -188,7 +201,7 @@ async function fetchChunkBlob(text, ratePct, pitchPct, signal) {
 // نطق الدفعات بالصوت البشري بتسلسل، مع جلب الدفعة التالية أثناء تشغيل الحالية
 // حتى لا تتوقف بين الجمل. onChunkDone(i) بعد اكتمال كل دفعة فعلاً.
 // عند أي فشل يُرمى خطأ — على المستهلك إكمال الباقي بصوت الجهاز من حيث توقف.
-export async function speakChunksNeural(chunks, { rate = 1.08, onChunkDone } = {}) {
+export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-aoede', onChunkDone } = {}) {
   if (!chunks?.length) return;
   stopNeuralSpeech();
   const ctrl = new AbortController();
@@ -197,7 +210,7 @@ export async function speakChunksNeural(chunks, { rate = 1.08, onChunkDone } = {
   audio.preload = 'auto';
   neuralAudio = audio;
   const ratePct = rateToProsody(rate);
-  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), ctrl.signal);
+  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), voice, ctrl.signal);
   let pending = getBlob(0);
   for (let i = 0; i < chunks.length; i++) {
     const blob = await pending;

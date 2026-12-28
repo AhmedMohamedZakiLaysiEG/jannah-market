@@ -7,8 +7,8 @@
 import WebSocket from 'ws';
 import crypto from 'node:crypto';
 
-export const config = { maxDuration: 30 };
-export const maxDuration = 30;
+export const config = { maxDuration: 60 };
+export const maxDuration = 60;
 
 const TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const GEC_VERSION = '2-143.0.3650.75';
@@ -241,6 +241,126 @@ function synthesize(text, { ratePct = 10, pitchPct = 5, voice = 'ar-EG-SalmaNeur
   });
 }
 
+
+// ─── أصوات جيميني التعبيرية (ar-EG) ───
+const EDGE_VOICE_NAMES = { salma: 'ar-EG-SalmaNeural', zariyah: 'ar-SA-ZariyahNeural', fatima: 'ar-AE-FatimaNeural' };
+const GEMINI_VOICE_NAMES = { 'gemini-aoede': 'Aoede', 'gemini-kore': 'Kore', 'gemini-zephyr': 'Zephyr' };
+const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';
+
+function paceWords(ratePct) {
+  if (ratePct >= 15) return 'at a brisk, lively but clear pace';
+  if (ratePct >= 8) return 'at a comfortable, naturally fast pace';
+  return 'at a calm, clear, moderate pace';
+}
+function isQuestion(text) {
+  const t = String(text || '').trim();
+  return /[؟?]\s*$/.test(t) || t.includes('؟');
+}
+function styleText(text, ratePct) {
+  return `Speak in a warm, professional Egyptian female voice using clear natural Egyptian Arabic dialect, friendly like a trusted supermarket advisor talking to the shop owner, ${paceWords(ratePct)}${isQuestion(text) ? ', with a gentle rising question intonation at the end' : ''}. Read only the following text aloud, nothing else: ${text}`;
+}
+function styleShort(text, ratePct) {
+  return `warm professional Egyptian female voice, clear natural Egyptian Arabic dialect, friendly supermarket advisor tone, ${paceWords(ratePct)}${isQuestion(text) ? ', gentle questioning intonation at the end' : ''}`;
+}
+function pcmToWav(pcm, sampleRate = 24000) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+function bufferToAudio(buf, mimeHint) {
+  if (buf.length >= 44 && buf.toString('ascii', 0, 4) === 'RIFF') return { buf, type: 'audio/wav' };
+  const m = /rate=(\d+)/.exec(mimeHint || '');
+  const rate = m ? Number(m[1]) : 24000;
+  return { buf: pcmToWav(buf, rate), type: 'audio/wav' };
+}
+async function fetchJsonTimeout(url, opts, ms = 12000) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opts, signal: c.signal });
+    const txt = await r.text();
+    let json = null;
+    try { json = JSON.parse(txt); } catch { }
+    return { status: r.status, json, txt: txt.slice(0, 300) };
+  } finally { clearTimeout(t); }
+}
+async function geminiGenerateContent(model, voiceName, text, ratePct, key) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const body = {
+    contents: [{ parts: [{ text: styleText(text, ratePct) }] }],
+    generationConfig: {
+      responseModalities: ['AUDIO'],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+    },
+  };
+  const { status, json, txt } = await fetchJsonTimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  if (status !== 200) { const e = new Error(`gemini ${model} ${status}: ${txt.slice(0, 180)}`); e.status = status; throw e; }
+  const parts = json?.candidates?.[0]?.content?.parts || [];
+  const part = parts.find((x) => x.inlineData?.data || x.inline_data?.data);
+  const data = part?.inlineData?.data || part?.inline_data?.data;
+  const mime = part?.inlineData?.mimeType || part?.inline_data?.mimeType || '';
+  if (!data) throw new Error('gemini no audio data');
+  return bufferToAudio(Buffer.from(data, 'base64'), mime);
+}
+async function geminiInteractions(model, voiceName, text, ratePct, key) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+  const body = {
+    model,
+    input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: styleShort(text, ratePct) }] }] }],
+    response_format: { type: 'audio' },
+    generation_config: { speech_config: [{ voice: voiceName }] },
+  };
+  const { status, json, txt } = await fetchJsonTimeout(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  if (status !== 200) { const e = new Error(`gemini-interactions ${model} ${status}: ${txt.slice(0, 180)}`); e.status = status; throw e; }
+  let data = null; let mime = '';
+  for (const step of (json?.steps || [])) {
+    for (const c of (step.content || [])) {
+      if (c.data && String(c.data).length > 500) { data = c.data; mime = c.mime_type || c.mimeType || ''; break; }
+    }
+    if (data) break;
+  }
+  if (!data && json?.output_audio?.data) data = json.output_audio.data;
+  if (!data) throw new Error('gemini interactions no audio');
+  return bufferToAudio(Buffer.from(data, 'base64'), mime);
+}
+async function synthesizeGemini(text, { voiceName, ratePct }) {
+  const key = geminiKey();
+  if (!key) throw new Error('gemini key missing');
+  const started = Date.now();
+  const attempts = [
+    { name: 'gemini-3.8-flash-tts', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
+    { name: 'gemini-2.5-flash-tts', run: () => geminiGenerateContent('gemini-2.5-flash-tts', voiceName, text, ratePct, key) },
+    { name: 'gemini-2.5-flash-preview-tts', run: () => geminiGenerateContent('gemini-2.5-flash-preview-tts', voiceName, text, ratePct, key) },
+  ];
+  let lastErr = null;
+  for (let idx = 0; idx < attempts.length; idx++) {
+    const att = attempts[idx];
+    if (Date.now() - started > 25000) break;
+    try {
+      const out = await att.run();
+      return { ...out, model: att.name };
+    } catch (e) {
+      lastErr = e;
+      console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 220));
+      // 429 من مسار التفاعلات = حصة اليوم على الأرجح — سقوط فوري لـ Edge بدل إهدار وقت
+      if (idx === 0 && e?.status === 429) break;
+    }
+  }
+  throw lastErr || new Error('gemini failed');
+}
+
 // حد حماية بسيط من الإساءة (لكل نسخة دافئة من الدالة)
 const hits = new Map();
 function rateLimited(ip) {
@@ -298,11 +418,33 @@ export default async function handler(req, res) {
   };
   const ratePct = clamp(body.rate, -50, 100, 10);
   const pitchPct = clamp(body.pitch, -50, 50, 5);
+  const voiceId = String(body.voice || 'gemini-aoede').slice(0, 40);
+  const geminiVoiceName = GEMINI_VOICE_NAMES[voiceId];
+  let geminiFailed = false;
+  let geminiError = '';
+  if (geminiVoiceName && geminiKey()) {
+    try {
+      const { buf, type, model } = await synthesizeGemini(text, { voiceName: geminiVoiceName, ratePct });
+      res.setHeader('Content-Type', type);
+      res.setHeader('Content-Length', String(buf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-TTS-Provider', `gemini:${geminiVoiceName}@${model || 'unknown'}`);
+      res.statusCode = 200;
+      return res.end(buf);
+    } catch (e) {
+      geminiFailed = true;
+      geminiError = String(e?.message || e).slice(0, 220);
+      console.error('tts gemini fallback to edge:', geminiError);
+    }
+  }
   try {
-    const buf = await synthesize(text, { ratePct, pitchPct });
+    const edgeVoice = EDGE_VOICE_NAMES[voiceId] || 'ar-EG-SalmaNeural';
+    const buf = await synthesize(text, { ratePct, pitchPct, voice: edgeVoice });
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Content-Length', String(buf.length));
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-TTS-Provider', `edge:${edgeVoice}${geminiFailed ? ':gemini-failed' : ''}`);
+    if (geminiFailed && geminiError) res.setHeader('X-TTS-Gemini-Error', encodeURIComponent(geminiError));
     res.statusCode = 200;
     return res.end(buf);
   } catch (e) {
