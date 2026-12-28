@@ -245,7 +245,17 @@ function synthesize(text, { ratePct = 10, pitchPct = 5, voice = 'ar-EG-SalmaNeur
 // ─── أصوات جيميني التعبيرية (ar-EG) ───
 const EDGE_VOICE_NAMES = { salma: 'ar-EG-SalmaNeural' };
 const GEMINI_VOICE_NAMES = { 'gemini-aoede': 'Aoede' };
-const geminiKey = () => process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';
+// مفاتيح جيميني: الأساسية + أي مفتاح إضافي من مشروع Google آخر (حصة منفصلة لكل مشروع)
+const geminiKeys = () => {
+  const raw = [
+    process.env.GEMINI_API_KEY,
+    process.env.GOOGLE_AI_API_KEY,
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GOOGLE_AI_API_KEY_2,
+  ];
+  return [...new Set(raw.map((k) => String(k || '').trim()).filter(Boolean))];
+};
 
 function paceWords(ratePct) {
   if (ratePct >= 15) return 'at a brisk, lively but clear pace';
@@ -352,33 +362,42 @@ async function geminiInteractions(model, voiceName, text, ratePct, key) {
   return bufferToAudio(Buffer.from(data, 'base64'), mime);
 }
 async function synthesizeGemini(text, { voiceName, ratePct }) {
-  const key = geminiKey();
-  if (!key) throw new Error('gemini key missing');
+  const keys = geminiKeys();
+  if (!keys.length) throw new Error('gemini key missing');
   const started = Date.now();
-  const GC = (model, opts) => () => geminiGenerateContent(model, voiceName, text, ratePct, key, opts);
+  const GC = (model, opts) => (key) => geminiGenerateContent(model, voiceName, text, ratePct, key, opts);
+  // الترتيب مقصود: نماذج 2.5 (حصص يومية أكبر بكثير من 3.8) أولاً بأسمائها الصحيحة على v1beta،
+  // ثم Pro الأذكى، ثم عائلة 3.8 بأشكالها الموثقة، وأخيراً بدائل يائسة. كل موديل له حصة مستقلة.
   const attempts = [
-    { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
+    { name: 'lite25', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 10000, shape: 'prebuilt', styledPart: false, lang: false }) },
+    { name: 'flash25', run: GC('gemini-2.5-flash-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
+    { name: 'pro25', run: GC('gemini-2.5-pro-preview-tts', { ms: 12000, shape: 'prebuilt', styledPart: false, lang: false }) },
     { name: 'gc38lite', run: GC('gemini-3.8-flash-lite-tts', { ms: 10000, shape: 'voice', styledPart: true }) },
-    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
-    { name: 'gc31voice', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'voice', styledPart: false }) },
-    { name: 'lite25', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false }) },
-    { name: 'interactions', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'pro25pre', run: GC('gemini-2.5-pro-preview-tts', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
-    { name: 'pro25voice', run: GC('gemini-2.5-pro-preview-tts', { ms: 8000, shape: 'voice', styledPart: true }) },
-    { name: 'gc25', run: GC('gemini-2.5-flash-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
+    { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
+    { name: 'interactions', run: (key) => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
+    { name: 'flash25lang', run: GC('gemini-2.5-flash-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: true }) },
+    { name: 'lite25lang', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: true }) },
+    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
+    { name: 'gc31voice', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'voice', styledPart: false, lang: false }) },
+    { name: 'pro25voice', run: GC('gemini-2.5-pro-preview-tts', { ms: 8000, shape: 'voice', styledPart: true, lang: false }) },
   ];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function runList(list, summary) {
     let lastErr = null;
     for (const att of list) {
-      if (Date.now() - started > 38000) break;
-      try {
-        const out = await att.run();
-        return { ...out, model: att.name };
-      } catch (e) {
-        lastErr = e;
-        summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 32)}`);
-        console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 180));
+      if (Date.now() - started > 42000) break;
+      for (let ki = 0; ki < keys.length; ki++) {
+        try {
+          const out = await att.run(keys[ki]);
+          return { ...out, model: att.name };
+        } catch (e) {
+          lastErr = e;
+          // 429 على مفتاح = جرّب مفتاح المشروع الآخر فوراً؛ أي خطأ آخر = انتقل للموديل التالي
+          if (e?.status === 429 && ki < keys.length - 1) continue;
+          summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 32)}`);
+          console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 180));
+          break;
+        }
       }
     }
     if (lastErr) lastErr.summary = summary.join(' | ').slice(0, 230);
@@ -387,12 +406,12 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   const summary = [];
   let res = await runList(attempts, summary);
   if (res && !res.error) return res;
-  // كل المحاولات تعثّرت غالباً بحصة اللحظة (429): تنفّس قصير ثم فرصة ثانية لأسرع المسارات
-  const top429 = summary.some((x) => x.startsWith('gc38voice:429')) && summary.some((x) => x.startsWith('gc38lite:429'));
-  if (top429 && Date.now() - started < 26000) {
+  // حصص اللحظة (429) على المسارات الأولى: تنفّس قصير ثم فرصة ثانية لأسرعها
+  const top429 = summary.filter((x) => x.endsWith(':429')).length >= 2;
+  if (top429 && Date.now() - started < 30000) {
     console.error('tts gemini: top buckets 429 — breathing 10s then retrying top attempts');
     await sleep(10000);
-    const res2 = await runList(attempts.slice(0, 4), summary);
+    const res2 = await runList(attempts.slice(0, 5), summary);
     if (res2 && !res2.error) return res2;
     res = res2;
   }
@@ -460,7 +479,7 @@ export default async function handler(req, res) {
   const geminiVoiceName = GEMINI_VOICE_NAMES[voiceId];
   let geminiFailed = false;
   let geminiError = '';
-  if (geminiVoiceName && geminiKey()) {
+  if (geminiVoiceName && geminiKeys().length) {
     try {
       const { buf, type, model } = await synthesizeGemini(text, { voiceName: geminiVoiceName, ratePct });
       res.setHeader('Content-Type', type);
