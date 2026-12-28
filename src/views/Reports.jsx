@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { money, num, todayStr, addDays, fmtDate, exportCSV } from '../lib/utils.js';
+import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
 
@@ -43,7 +43,7 @@ export default function Reports({ db, printDoc }) {
     return { f: cf, t: ct, label: `${fmtDate(cf)} ← ${fmtDate(ct)}` };
   }, [period, from, to]);
 
-  const inRange = (s) => { const d = (s.date || '').slice(0, 10); return d >= range.f && d <= range.t; };
+  const inRange = (s) => { const d = dayStrOf(s.date); return d >= range.f && d <= range.t; };
   const sales = db.sales.filter((s) => s.type === 'sale' && inRange(s));
   const rets = db.sales.filter((s) => s.type === 'return' && inRange(s));
   const net = sales.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0);
@@ -54,7 +54,7 @@ export default function Reports({ db, printDoc }) {
   const byDay = useMemo(() => {
     const m = new Map();
     [...sales, ...rets].forEach((s) => {
-      const d = (s.date || '').slice(0, 10);
+      const d = dayStrOf(s.date);
       const cur = m.get(d) || { day: d, count: 0, ret: 0, total: 0, profit: 0 };
       if (s.type === 'return') { cur.ret += s.total; cur.total -= s.total; cur.profit -= (s.profit || 0); }
       else { cur.count++; cur.total += s.total; cur.profit += (s.profit || 0); }

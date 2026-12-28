@@ -1,6 +1,6 @@
 // ─── محرك الإدخال الذكي المحلي (يعمل على الجهاز بالكامل — بدون نت وبدون تكلفة) ───
 // يحوّل: (١) أي جملة حرة يكتبها المستخدم، (٢) أي باركود/QR ممسوح، إلى بيانات حقول جاهزة.
-import { resolveProductByCode, decodeEgyptianInvoiceQR, money, num, daysUntil } from './utils.js';
+import { resolveProductByCode, decodeEgyptianInvoiceQR, money, num, daysUntil, dayStrOf, todayStr } from './utils.js';
 
 export const normalizeDigits = (s) =>
   String(s ?? '')
@@ -427,10 +427,10 @@ export function smartInsights(db) {
   const out = [];
   const products = db.products || [];
   const sales = (db.sales || []).filter((x) => x.type === 'sale');
-  const since30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const since30 = dayStrOf(new Date(Date.now() - 30 * 86400000).toISOString());
 
   const soldIds = new Set();
-  sales.forEach((s) => { if ((s.date || '').slice(0, 10) >= since30) (s.items || []).forEach((it) => soldIds.add(it.productId)); });
+  sales.forEach((s) => { if (dayStrOf(s.date) >= since30) (s.items || []).forEach((it) => soldIds.add(it.productId)); });
   const dead = products.filter((p) => p.active !== false && (Number(p.stock) || 0) > 0 && !soldIds.has(p.id));
   const deadValue = dead.reduce((a, p) => a + (Number(p.stock) || 0) * (Number(p.cost) || 0), 0);
   if (dead.length && deadValue > 0) {
@@ -448,8 +448,8 @@ export function smartInsights(db) {
   if (over.length) out.push({ icon: '🧾', text: `عملاء تجاوزوا حد الائتمان: ${over.slice(0, 3).map((c) => c.name).join('، ')}${over.length > 3 ? '…' : ''} — يُفضّل تحصيل جزء من أرصدتهم قبل بيع جديد بالآجل.` });
 
   const agg = new Map();
-  const monthPrefix = new Date().toISOString().slice(0, 7);
-  sales.filter((s) => (s.date || '').startsWith(monthPrefix)).forEach((s) => (s.items || []).forEach((it) => {
+  const monthPrefix = todayStr().slice(0, 7);
+  sales.filter((s) => dayStrOf(s.date).startsWith(monthPrefix)).forEach((s) => (s.items || []).forEach((it) => {
     const cur = agg.get(it.productId) || { name: it.name, qty: 0, profit: 0 };
     cur.qty += Number(it.qty) || 0;
     cur.profit += (Number(it.qty) || 0) * ((Number(it.price) || 0) - (Number(it.cost) || 0));

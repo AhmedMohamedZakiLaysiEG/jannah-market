@@ -12,7 +12,19 @@ export const num = (n, d = 2) =>
 const pad2 = (v) => String(v).padStart(2, '0');
 const toLocalStr = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-export const todayStr = () => toLocalStr(new Date());
+// يوم التقويم بتوقيت القاهرة — موحّد على كل الأجهزة مهما اختلفت منطقة الجهاز،
+// ومتسق مع ساعة ومواقيت الصلاة. الtimestamps الكاملة (ISO) تُحوَّل لأيّ القاهرة،
+// والتواريخ الصافية yyyy-mm-dd تبقى كما هي (هي أصلاً أيام تقويمية مقصودة).
+const cairoDayFmt = new Intl.DateTimeFormat('en-CA-u-nu-latn', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const dayStrOf = (v) => {
+  const s = String(v ?? '');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s.length <= 10 ? s + 'T12:00:00Z' : s);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  const p = Object.fromEntries(cairoDayFmt.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+export const todayStr = () => dayStrOf(new Date().toISOString());
 
 export const addDays = (dateStr, days) => {
   const d = new Date(String(dateStr || '').slice(0, 10) + 'T12:00:00');
@@ -24,14 +36,14 @@ export const addDays = (dateStr, days) => {
 export const fmtDate = (s) => {
   if (!s) return '—';
   try {
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length <= 10 ? s + 'T12:00:00' : s));
+    return new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(s.length <= 10 ? s + 'T12:00:00Z' : s));
   } catch { return s; }
 };
 
 export const fmtDateTime = (s) => {
   if (!s) return '—';
   try {
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
+    return new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(s));
   } catch { return s; }
 };
 

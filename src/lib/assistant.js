@@ -1,4 +1,4 @@
-import { money, num, todayStr, addDays, daysUntil, productAlerts } from './utils.js';
+import { money, num, todayStr, addDays, daysUntil, dayStrOf, productAlerts } from './utils.js';
 import { parseSmartPerson, parseSmartEmployee, smartIcon } from './smart.js';
 import { analyzeStore, analysisSpokenText, analysisSummaryText } from './analyses.js';
 
@@ -20,7 +20,7 @@ export const normalizeArabic = (s) =>
     .trim();
 
 const arr = (db, k) => (Array.isArray(db?.[k]) ? db[k] : []);
-const dayOf = (s) => String(s?.date || '').slice(0, 10);
+const dayOf = (s) => dayStrOf(s?.date);
 const numOf = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const signedTotal = (s) => (s.type === 'return' ? -Math.abs(numOf(s.total)) : numOf(s.total));
 const signedProfit = (s) => (s.type === 'return' ? -Math.abs(numOf(s.profit)) : numOf(s.profit));
@@ -807,7 +807,7 @@ export function answerLocal(db, question, opts = {}) {
       `• استلمنا هذا الشهر ${num(thisMonth.length, 0)} أمر بقيمة ${money(round2(thisMonth.reduce((a, p) => a + numOf(p.total), 0)))}.`,
     ];
     const last = [...arr(db, 'purchases')].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
-    if (last) lines.push(`• آخر أمر: ${last.poNo || ''} بتاريخ ${String(last.date || '').slice(0, 10)} بقيمة ${money(last.total)} (${last.status || ''}).`);
+    if (last) lines.push(`• آخر أمر: ${last.poNo || ''} بتاريخ ${dayStrOf(last.date)} بقيمة ${money(last.total)} (${last.status || ''}).`);
     return reply(lines.join('\n'), 'purchases', { actions: [{ type: 'navigate', view: 'purchases', label: 'فتح المشتريات ←' }] });
   }
 

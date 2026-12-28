@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { money, num, todayStr, addDays, fmtDate, productAlerts } from '../lib/utils.js';
+import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts } from '../lib/utils.js';
 import { Stat, Empty } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
@@ -15,7 +15,7 @@ export default function Dashboard({ db, go, askJanna }) {
     const rets = db.sales.filter((s) => s.type === 'return');
     const netOf = (list) => list.reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
     const profitOf = (list) => list.reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.profit || 0) : (s.profit || 0)), 0);
-    const dayOf = (s) => (s.date || '').slice(0, 10);
+    const dayOf = (s) => dayStrOf(s.date);
     const todaySales = sold.filter((s) => dayOf(s) === today);
     const todayRets = rets.filter((s) => dayOf(s) === today);
     const monthSales = sold.filter((s) => dayOf(s).startsWith(monthPrefix));

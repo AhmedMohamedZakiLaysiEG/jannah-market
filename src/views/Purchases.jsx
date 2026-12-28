@@ -38,7 +38,7 @@ export default function Purchases({ db, mutate, notify }) {
       if (missing.length) return notify(`لا يمكن الاستلام — أصناف غير موجودة بالمخزون: ${missing.map((l) => l.name).join('، ')}`, 'err');
     }
     const po = {
-      id: uid('po'), poNo: `PO-${db.settings.purchaseSeq}`, date: new Date().toISOString().slice(0, 19),
+      id: uid('po'), poNo: `PO-${db.settings.purchaseSeq}`, date: new Date().toISOString(),
       supplierId: showForm.supplierId, status: showForm.receiveNow ? 'مستلم' : 'قيد الانتظار',
       paid: showForm.receiveNow ? paid : 0, total, notes: showForm.notes || '',
       items: lines.map((l) => ({ productId: l.productId, name: l.name, qty: parseFloat(l.qty), cost: parseFloat(l.cost) || 0, expiry: l.expiry || '', returnedQty: 0 })),

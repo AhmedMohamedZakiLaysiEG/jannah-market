@@ -81,8 +81,8 @@ export const normalizeDB = (raw) => {
   db.sales.forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
   db.purchases.forEach((p) => { const m = /^PO-(\d+)/.exec(p.poNo); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
   const seq = (v, max) => Math.max(Number.isFinite(Number(v)) && Number(v) > 0 ? Math.floor(Number(v)) : 1, max + 1);
-  db.settings.invoiceSeq = db.sales.length ? seq(db.settings.invoiceSeq, maxInv) : 1;
-  db.settings.purchaseSeq = db.purchases.length ? seq(db.settings.purchaseSeq, maxPo) : 1;
+  db.settings.invoiceSeq = seq(db.settings.invoiceSeq, maxInv);
+  db.settings.purchaseSeq = seq(db.settings.purchaseSeq, maxPo);
   db.settings.taxRate = n2(db.settings.taxRate);
   db.settings.openingBalance = n2(db.settings.openingBalance);
   db.settings.pointsPer100 = Number(db.settings.pointsPer100) > 0 ? Number(db.settings.pointsPer100) : 1;

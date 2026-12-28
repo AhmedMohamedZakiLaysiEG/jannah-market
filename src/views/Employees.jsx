@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { money, num, uid, todayStr, fmtDate } from '../lib/utils.js';
+import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
 
@@ -27,8 +27,8 @@ export default function Employees({ db, mutate, notify, printDoc }) {
   const todayAtt = att[todayStr()] || {};
 
   const shiftReport = useMemo(() => {
-    const mine = db.sales.filter((s) => s.cashierId === shiftEmp && (s.date || '').startsWith(shiftDate) && s.type === 'sale');
-    const rets = db.sales.filter((s) => s.cashierId === shiftEmp && (s.date || '').startsWith(shiftDate) && s.type === 'return');
+    const mine = db.sales.filter((s) => s.cashierId === shiftEmp && dayStrOf(s.date) === shiftDate && s.type === 'sale');
+    const rets = db.sales.filter((s) => s.cashierId === shiftEmp && dayStrOf(s.date) === shiftDate && s.type === 'return');
     const byPay = {};
     [...mine, ...rets].forEach((s) => { byPay[s.payment] = (byPay[s.payment] || 0) + (s.type === 'return' ? -s.total : s.total); });
     return { mine, rets, byPay, total: mine.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0) };

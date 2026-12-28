@@ -3,11 +3,11 @@
 // منتجات ومخزون وصلاحية، عملاء وآجل، موردون وسيولة، وفريق عمل.
 // كل نقطة لها مستوى أولوية (عاجل/مهم/فرصة/تمام) وتوصية عملية واضحة.
 
-import { todayStr, addDays, daysUntil, money } from './utils.js';
+import { todayStr, addDays, daysUntil, dayStrOf, money } from './utils.js';
 
 const numOf = (v) => Number(v) || 0;
 const round2 = (v) => Math.round(v * 100) / 100;
-const dayOf = (s) => String(s?.date || '').slice(0, 10);
+const dayOf = (s) => dayStrOf(s?.date);
 const sTotal = (s) => (s.type === 'return' ? -Math.abs(numOf(s.total)) : numOf(s.total));
 const sProfit = (s) => (s.type === 'return' ? -Math.abs(numOf(s.profit)) : numOf(s.profit));
 const WEEKDAYS = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];

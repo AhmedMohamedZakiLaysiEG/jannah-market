@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { money, num, uid, fmtDateTime, todayStr, exportCSV } from '../lib/utils.js';
+import { money, num, uid, fmtDateTime, todayStr, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Modal, Empty, Receipt, InvoiceA4 } from '../components/ui.jsx';
 
 export default function Sales({ db, mutate, notify, printDoc }) {
@@ -16,13 +16,13 @@ export default function Sales({ db, mutate, notify, printDoc }) {
 
   const filtered = useMemo(() => db.sales.filter((s) => {
     if (payF !== 'all' && s.payment !== payF) return false;
-    if (dateF && !(s.date || '').startsWith(dateF)) return false;
+    if (dateF && dayStrOf(s.date) !== dateF) return false;
     if (q && !(s.invoiceNo.toLowerCase().includes(q.toLowerCase()) || custName(s.customerId).includes(q) || cashierName(s.cashierId).includes(q))) return false;
     return true;
   }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, db.customers, db.employees, q, payF, dateF]);
 
   const today = todayStr();
-  const todayNet = db.sales.filter((s) => (s.date || '').startsWith(today)).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
+  const todayNet = db.sales.filter((s) => dayStrOf(s.date) === today).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
   const returnsCount = db.sales.filter((s) => s.type === 'return').length;
 
   const exportSales = () => exportCSV('sales.csv',
