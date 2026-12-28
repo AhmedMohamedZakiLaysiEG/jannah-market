@@ -359,10 +359,12 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   const attempts = [
     { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
     { name: 'gc38lite', run: GC('gemini-3.8-flash-lite-tts', { ms: 10000, shape: 'voice', styledPart: true }) },
-    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 10000, shape: 'voice', styledPart: true }) },
+    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
+    { name: 'gc31voice', run: GC('gemini-3.1-flash-tts-preview', { ms: 8000, shape: 'voice', styledPart: false }) },
+    { name: 'lite25', run: GC('gemini-2.5-flash-lite-preview-tts', { ms: 8000, shape: 'prebuilt', styledPart: false }) },
     { name: 'interactions', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'pro25pre', run: GC('gemini-2.5-pro-tts', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
-    { name: 'pro25voice', run: GC('gemini-2.5-pro-tts', { ms: 8000, shape: 'voice', styledPart: true }) },
+    { name: 'pro25pre', run: GC('gemini-2.5-pro-preview-tts', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
+    { name: 'pro25voice', run: GC('gemini-2.5-pro-preview-tts', { ms: 8000, shape: 'voice', styledPart: true }) },
     { name: 'gc25', run: GC('gemini-2.5-flash-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
   ];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -386,11 +388,11 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   let res = await runList(attempts, summary);
   if (res && !res.error) return res;
   // كل المحاولات تعثّرت غالباً بحصة اللحظة (429): تنفّس قصير ثم فرصة ثانية لأسرع المسارات
-  const all429 = summary.length > 0 && summary.every((x) => x.includes(':429'));
-  if (all429 && Date.now() - started < 30000) {
-    console.error('tts gemini: all 429 — breathing 7s then retrying top attempts');
-    await sleep(7000);
-    const res2 = await runList(attempts.slice(0, 3), summary);
+  const top429 = summary.some((x) => x.startsWith('gc38voice:429')) && summary.some((x) => x.startsWith('gc38lite:429'));
+  if (top429 && Date.now() - started < 26000) {
+    console.error('tts gemini: top buckets 429 — breathing 10s then retrying top attempts');
+    await sleep(10000);
+    const res2 = await runList(attempts.slice(0, 4), summary);
     if (res2 && !res2.error) return res2;
     res = res2;
   }
