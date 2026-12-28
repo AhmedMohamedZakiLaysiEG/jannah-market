@@ -301,6 +301,7 @@ export default function Purchases({ db, mutate, notify }) {
             </div>
           )}
 
+          <div className="tbl-wrap">
           <table>
             <thead><tr><th>الصنف (ابحث / امسح / جديد)</th><th style={{ width: 100 }}>الكمية</th><th style={{ width: 120 }}>تكلفة الوحدة</th><th style={{ width: 180 }}>تاريخ انتهاء (اختياري)</th><th>الإجمالي</th><th></th></tr></thead>
             <tbody>
@@ -361,6 +362,7 @@ export default function Purchases({ db, mutate, notify }) {
               })}
             </tbody>
           </table>
+          </div>
           <button type="button" className="btn ghost sm" style={{ margin: '10px 0' }} onClick={() => setShowForm({ ...showForm, lines: [...showForm.lines, emptyLine()] })}>➕ إضافة بند</button>
           <div className="spread" style={{ fontWeight: 900, fontSize: 17 }}>
             <span>إجمالي الأمر: {money(formTotal)}</span>

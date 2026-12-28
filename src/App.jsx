@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
 import { productAlerts } from './lib/utils.js';
@@ -72,18 +72,18 @@ class ErrorBoundary extends Component {
 }
 
 const NAV = [
-  { id: 'dashboard', icon: '🏠', label: 'لوحة التحكم' },
+  { id: 'dashboard', icon: '🏠', label: 'لوحة التحكم', grp: 'الرئيسية' },
   { id: 'assistant', icon: '👩‍💼', label: 'جنة — مستشارتك الذكية' },
-  { id: 'pos', icon: '🛒', label: 'الكاشير POS' },
-  { id: 'products', icon: '📦', label: 'الأصناف والتصنيفات' },
+  { id: 'pos', icon: '🛒', label: 'الكاشير POS', grp: 'البيع والعمليات' },
+  { id: 'sales', icon: '🧾', label: 'المبيعات والمرتجعات' },
+  { id: 'products', icon: '📦', label: 'الأصناف والتصنيفات', grp: 'المخزون والتوريد' },
   { id: 'inventory', icon: '🏭', label: 'المخزون والصـلاحية' },
   { id: 'purchases', icon: '🚚', label: 'المشتريات' },
-  { id: 'sales', icon: '🧾', label: 'المبيعات والمرتجعات' },
-  { id: 'people', icon: '👥', label: 'العملاء والموردون' },
+  { id: 'people', icon: '👥', label: 'العملاء والموردون', grp: 'الأشخاص والفريق' },
   { id: 'employees', icon: '👔', label: 'الموظفون والورديات' },
-  { id: 'treasury', icon: '💰', label: 'الخزينة والمصروفات' },
+  { id: 'treasury', icon: '💰', label: 'الخزينة والمصروفات', grp: 'المال والتقارير' },
   { id: 'reports', icon: '📊', label: 'التقارير والأرباح' },
-  { id: 'settings', icon: '⚙️', label: 'الإعدادات والنسخ الاحتياطي' },
+  { id: 'settings', icon: '⚙️', label: 'الإعدادات والنسخ الاحتياطي', grp: 'النظام' },
 ];
 
 const TITLES = {
@@ -104,6 +104,8 @@ export default function App() {
   const [db, setDb] = useState(loadDB);
   const dbRef = useRef(db);
   const [view, setView] = useState('dashboard');
+  const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem('jannah-nav-collapsed-v1') === '1'; } catch { return false; } });
+  const toggleNavCollapsed = () => setNavCollapsed((v) => { const nv = !v; try { localStorage.setItem('jannah-nav-collapsed-v1', nv ? '1' : '0'); } catch { } return nv; });
   const [toasts, setToasts] = useState([]);
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -476,25 +478,32 @@ export default function App() {
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); } };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
       <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
       <aside className="sidebar">
         <div className="brand">
           <div className="logo"><img src="./logo.png" alt="جنة ماركت" /></div>
-          <div>
+          <div className="brand-txt">
             <h1>{db.settings.storeName || 'جنة ماركت'}</h1>
             <small>نظام إدارة السوبر ماركت المتكامل</small>
           </div>
         </div>
         <nav className="nav">
           {NAV.map((n) => (
-            <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
-              <span className="ic">{n.icon}</span>
-              <span>{n.label}</span>
-              {badges[n.id] > 0 && <span className="badge">{badges[n.id]}</span>}
-            </button>
+            <Fragment key={n.id}>
+              {n.grp && <div className="nav-grp">{n.grp}</div>}
+              <button className={view === n.id ? 'active' : ''} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
+                <span className="ic">{n.icon}</span>
+                <span className="nav-lbl">{n.label}</span>
+                {badges[n.id] > 0 && <span className="badge">{badges[n.id]}</span>}
+              </button>
+            </Fragment>
           ))}
         </nav>
+        <button type="button" className="nav-collapse-btn" onClick={toggleNavCollapsed} aria-label={navCollapsed ? 'توسيع القائمة الجانبية' : 'طيّ القائمة الجانبية لمساحة أكبر'}>
+          <span className="ic">{navCollapsed ? '»' : '«'}</span>
+          <span className="nl-txt">{navCollapsed ? 'توسيع' : 'طيّ القائمة'}</span>
+        </button>
         <div className="foot">
           {db.settings.address && <>{db.settings.address}<br /></>}
           {db.settings.phone && <>📞 <span dir="ltr">{db.settings.phone}</span><br /></>}
