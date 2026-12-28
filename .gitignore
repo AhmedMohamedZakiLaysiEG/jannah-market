@@ -10,3 +10,4 @@ android/local.properties
 .env.*
 .vercel
 .env*
+.firebase/

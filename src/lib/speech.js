@@ -96,7 +96,7 @@ export function polishForSpeech(content) {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-// تقطيع كلامي ذكي: جُمل كاملة تتجمع في دفعات أطول (حتى ~200 حرف) عشان
+// تقطيع كلامي ذكي: جُمل كاملة تتجمع في دفعات أطول (حتى الحد المطلوب: 700 للجيميني) عشان
 // النطق يبقى متصلاً وسريعاً بلا وقفات عقيمة بين كل جملة والتانية
 export function chunkForSpeech(text, maxChars = 200) {
   const clean = String(text || '').trim();
@@ -125,7 +125,7 @@ export function chunkForSpeech(text, maxChars = 200) {
     else cur = cur ? `${cur} ${s}` : s;
   }
   if (cur) out.push(cur);
-  return out.filter(Boolean).slice(0, 14);
+  return out.filter(Boolean).slice(0, 20);
 }
 
 // نغمة طبيعية: السؤال يطلع لفوق شوية، والتعجب أعلى، والخبر ثابت وهادي
@@ -136,9 +136,9 @@ export function pitchForChunk(chunk) {
   return 1.02;
 }
 
-// ─── صوت «جنة» البشري العصبي (Edge TTS — ar-EG-SalmaNeural) ───
-// الصوت الأساسي: سلمى المصرية عبر بروكسي /api/tts المجاني (صوت بشري سلس سريع)،
-// وعند أي فشل (لا إنترنت/خادم) يرجع المستهلك تلقائياً لصوت الجهاز من نفس النقطة.
+// ─── صوت «جنة» الوحيد: جيميني Aoede البشري بالمصرية (ar-EG) عبر بروكسي /api/tts ───
+// المسار الأساسي دائماً جيميني طبيعي؛ سلمى على الخادم شبكة أمان أخيرة فقط (تُكشف بهيدر
+// gemini-failed فيعيد العميل الطلب)، وعند أي فشل كامل يرجع المستهلك لصوت الجهاز من نفس النقطة.
 
 const TTS_API_URL = 'https://jannah-market-api-cyan.vercel.app/api/tts';
 
@@ -209,8 +209,11 @@ async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 
       if (!again.provider.includes('gemini-failed')) { blob = again.blob; provider = again.provider; break; }
     } catch { break; }
   }
-  neuralCache.set(key, blob);
-  if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
+  // لا نخزّن صوت السقوط الاحتياطي (سلمى) — إعادة نفس النص لاحقاً تستحق محاولة جيميني من جديد
+  if (!provider.includes('gemini-failed')) {
+    neuralCache.set(key, blob);
+    if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
+  }
   return blob;
 }
 

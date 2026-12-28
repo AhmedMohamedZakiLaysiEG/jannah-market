@@ -1,8 +1,7 @@
-// ─── بروكسي صوت «جنة» البشري (Edge TTS — ar-EG-SalmaNeural) ───
-// يولّد صوتاً عصبياً مصرياً نسائياً طبيعياً عبر خدمة Edge TTS المجانية
-// بتوكن Sec-MS-GEC v2 (SHA-256 مخصص + CS64) وهيدرز العميل الرسمية،
-// لأن متصفحات الويب لا تستطيع ضبط هيدرز WebSocket المطلوبة.
-// التطبيق يطلب: POST {text, rate, pitch} ويستقبل MP3 مباشرة.
+// ─── بروكسي صوت «جنة» — جيميني أولاً (Aoede, ar-EG) ───
+// المسار الأساسي: Gemini TTS الطبيعي بسلسلة موديلات مدوّرة المفاتيح (v3.1).
+// Edge TTS (SalmaNeural) شبكة أمان أخيرة فقط وتُعلَّم بهيدر gemini-failed كي يعيد العميل المحاولة.
+// التطبيق يطلب: POST {text, rate, pitch, voice} ويستقبل صوتاً + هيدر X-TTS-Provider.
 
 import WebSocket from 'ws';
 import crypto from 'node:crypto';
@@ -418,6 +417,9 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
 
 // حد حماية بسيط من الإساءة (لكل نسخة دافئة من الدالة)
 const hits = new Map();
+// كاش ذاكرة لصوت جيميني المولّد: نفس النص بنفس السرعة لا يحرق الحصة مرتين (حتى ٤٠ مقطعاً / ٣٢MB)
+const geminiAudioCache = new Map();
+let geminiCacheBytes = 0;
 function rateLimited(ip) {
   const now = Date.now();
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
@@ -478,12 +480,30 @@ export default async function handler(req, res) {
   let geminiFailed = false;
   let geminiError = '';
   if (geminiVoiceName && geminiKeys().length) {
+    const cacheKey = `${geminiVoiceName}|${ratePct}|${text}`;
+    const cached = geminiAudioCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', cached.type);
+      res.setHeader('Content-Length', String(cached.buf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-TTS-Provider', cached.provider);
+      res.statusCode = 200;
+      return res.end(cached.buf);
+    }
     try {
       const { buf, type, model } = await synthesizeGemini(text, { voiceName: geminiVoiceName, ratePct });
+      const provider = `gemini:${geminiVoiceName}@${model || 'unknown'}`;
+      geminiAudioCache.set(cacheKey, { buf, type, provider });
+      geminiCacheBytes += buf.length;
+      while (geminiAudioCache.size > 40 || geminiCacheBytes > 33554432) {
+        const [oldKey, oldVal] = geminiAudioCache.entries().next().value;
+        geminiAudioCache.delete(oldKey);
+        geminiCacheBytes -= oldVal.buf.length;
+      }
       res.setHeader('Content-Type', type);
       res.setHeader('Content-Length', String(buf.length));
       res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('X-TTS-Provider', `gemini:${geminiVoiceName}@${model || 'unknown'}`);
+      res.setHeader('X-TTS-Provider', provider);
       res.statusCode = 200;
       return res.end(buf);
     } catch (e) {
