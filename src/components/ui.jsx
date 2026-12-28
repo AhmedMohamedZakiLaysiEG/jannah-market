@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
+import { SYNC_API_URL } from '../lib/sync.js';
 
 export function Modal({ title, sub, onClose, children, wide }) {
   useEffect(() => {
@@ -290,7 +291,7 @@ export function CameraScanModal({ title = '📷 مسح باركود / QR بال�
 }
 
 // ─── صندوق الإدخال الذكي: اكتب جملة حرة أو امسح باركود/QR فيمتلئ النموذج تلقائياً ───
-export function SmartEntry({ placeholder, hint, onApply, onScan, scanLabel = '📷 امسح باركود / QR', applyLabel = '✨ تعبئة ذكية' }) {
+export function SmartEntry({ placeholder, hint, onApply, onScan, onImage, scanLabel = '📷 امسح باركود / QR', applyLabel = '✨ تعبئة ذكية' }) {
   const [text, setText] = useState('');
   const apply = () => { if (text.trim()) onApply(text); };
   return (
@@ -302,7 +303,159 @@ export function SmartEntry({ placeholder, hint, onApply, onScan, scanLabel = '�
       <div className="row" style={{ marginTop: 8 }}>
         <button className="btn sm" onClick={apply}>{applyLabel}</button>
         {onScan && <button className="btn gold sm" onClick={onScan}>{scanLabel}</button>}
+        {onImage && <button className="btn ghost sm" onClick={onImage}>🖼️ من صورة (تعرف بالشكل)</button>}
       </div>
     </div>
+  );
+}
+
+// ─── ضغط صورة لملاءمة الإرسال للنموذج البصري (حد أقصى 1024 بكسل) ───
+export async function compressImageToBase64(file, maxDim = 1024) {
+  if (!file) return null;
+  if (file.size > 10 * 1024 * 1024) throw new Error('الصورة كبيرة جداً — اختر صورة أصغر من ١٠ ميجابايت');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+    canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+    return { dataUrl, base64: dataUrl.split(',')[1] || '', mimeType: 'image/jpeg' };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ─── مسح حيّ بالشكل: كاميرا تلتقط إطارات تباعاً وتتعرف على المنتج/القسم من شكله ───
+export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, notify }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const inflightRef = useRef(false);
+  const stoppedRef = useRef(false);
+  const [err, setErr] = useState('');
+  const [status, setStatus] = useState('وجّه الكاميرا نحو المنتج… وسأتعرف عليه من شكله تلقائياً');
+  const [busy, setBusy] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const recognizeOnceRef = useRef(null);
+  const firstTimerRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    const startedAt = Date.now();
+    const tick = setInterval(() => { if (alive) setElapsed(Math.round((Date.now() - startedAt) / 1000)); }, 1000);
+    const captureFrame = () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth) return null;
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 768 / Math.max(video.videoWidth || 1, video.videoHeight || 1));
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+      return { base64: dataUrl.split(',')[1] || '', mimeType: 'image/jpeg' };
+    };
+    const recognizeOnce = async () => {
+      if (!alive || stoppedRef.current || inflightRef.current) return;
+      const frame = captureFrame();
+      if (!frame?.base64) return;
+      inflightRef.current = true;
+      setBusy(true);
+      setStatus('🤖 بتعرف على المنتج من شكله…');
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 35000);
+      try {
+        const res = await fetch(`${SYNC_API_URL}/api/assistant`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          signal: ctl.signal,
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: prompt }],
+            context: context || null,
+            mode: 'strong',
+            image: frame,
+          }),
+        });
+        const json = await res.json().catch(() => null);
+        if (!alive || stoppedRef.current) return;
+        if (!res.ok || !json?.text) throw new Error('no_vision');
+        const { parseCloudActions } = await import('../lib/assistant.js');
+        const parsed = parseCloudActions(json.text);
+        const text = String(parsed.cleanText || json.text || '');
+        if (/غير واضح/.test(text) && !parsed.actions.length) {
+          setStatus('مش واضح بعد — قرّب الكاميرا للمنتج أو عدّل الزاوية وسأكمل…');
+          return;
+        }
+        stoppedRef.current = true;
+        onResult({ text, actions: parsed.actions, provider: json.provider, model: json.model });
+        onClose();
+      } catch {
+        if (!alive || stoppedRef.current) return;
+        setErr('تعذّر التعرف البصري — يلزمه نموذج بصري سحابي مجاني مفعّل (Gemini) واتصال بالإنترنت. تأكد ثم حاول مجدداً أو استخدم «من صورة».');
+        stoppedRef.current = true;
+      } finally {
+        clearTimeout(timer);
+        inflightRef.current = false;
+        if (alive) setBusy(false);
+      }
+    };
+    let intervalId = null;
+    let overallId = null;
+    (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
+        streamRef.current = stream;
+        if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play(); }
+        if (!alive) return;
+        const first = setTimeout(() => { void recognizeOnce(); }, 1400);
+        intervalId = setInterval(() => { void recognizeOnce(); }, 3200);
+        overallId = setTimeout(() => {
+          if (alive && !stoppedRef.current) {
+            stoppedRef.current = true;
+            setErr('انتهى وقت المسح الحي دون تعرف واضح — جرّب إضاءة أفضل أو صورة ثابتة من زر 🖼️.');
+          }
+        }, 90000);
+        recognizeOnceRef.current = recognizeOnce;
+        firstTimerRef.current = first;
+      } catch {
+        if (alive) setErr('تعذّر فتح الكاميرا — تأكد من منح إذن الكاميرا في إعدادات المتصفح/التطبيق.');
+      }
+    })();
+    return () => {
+      alive = false;
+      stoppedRef.current = true;
+      clearInterval(tick);
+      if (firstTimerRef.current) clearTimeout(firstTimerRef.current);
+      if (intervalId) clearInterval(intervalId);
+      if (overallId) clearTimeout(overallId);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const manualCapture = () => { recognizeOnceRef.current?.(); };
+
+  return (
+    <Modal title={title} sub={sub} onClose={onClose}>
+      {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
+      {!err && (
+        <div className="alertbox ok" style={{ marginTop: 10 }}>
+          {status} <span style={{ color: 'var(--muted)' }}>({elapsed} ث)</span>
+        </div>
+      )}
+      <div className="row" style={{ marginTop: 10 }}>
+        <button className="btn gold" disabled={busy || Boolean(err)} onClick={manualCapture}>📸 التقط وتعرف الآن</button>
+        <button className="btn ghost" onClick={onClose}>إيقاف المسح الحي</button>
+      </div>
+      <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, marginBottom: 0 }}>يُرسل إطار كل بضع ثوانٍ للنموذج البصري المجاني للتعرف على الشكل — الإضاءة الجيدة وقرب المنتج من الكاميرا يسرّعان التعرف.</p>
+    </Modal>
   );
 }

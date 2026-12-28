@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil } from '../lib/utils.js';
-import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry } from '../components/ui.jsx';
+import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry, LiveScanModal, compressImageToBase64 } from '../components/ui.jsx';
+import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/assistant.js';
+import { SYNC_API_URL } from '../lib/sync.js';
 import { parseSmartProduct, parseScanPayload, smartIcon } from '../lib/smart.js';
 
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
@@ -17,6 +19,10 @@ export default function Products({ db, mutate, notify, printDoc }) {
   const [labelOpen, setLabelOpen] = useState(false);
   const [catForm, setCatForm] = useState(null);
   const [scanMode, setScanMode] = useState(null);
+  const [recognizing, setRecognizing] = useState(false);
+  const [liveKind, setLiveKind] = useState(null);
+  const imgRef = useRef(null);
+  const imgKindRef = useRef('product');
   const fileRef = useRef(null);
 
   const filtered = useMemo(() => db.products.filter((p) => {
@@ -106,6 +112,111 @@ export default function Products({ db, mutate, notify, printDoc }) {
     }
   };
 
+
+  const buildAIContext = (kind) => {
+    const base = {
+      store: db.settings.storeName,
+      categories: db.categories.map((c) => ({ name: c.name, code: c.code || '' })),
+      suppliers: db.suppliers.map((x) => x.name),
+    };
+    if (kind === 'category') return base;
+    let prods = db.products.map((p) => ({ name: p.name, barcode: p.barcode || '', price: p.price, cost: p.cost, stock: p.stock, unit: p.unit || 'قطعة' }));
+    if (prods.length > 250) base.productsNote = `القائمة مختصرة: أول 250 صنفاً من أصل ${prods.length}`;
+    base.products = prods.slice(0, 250);
+    return base;
+  };
+
+  const payloadToPatch = (pl) => {
+    const patch = { ...(pl || {}) };
+    if (pl && !patch.categoryId && patch.category) {
+      const want = normalizeArabic(patch.category);
+      const hit = db.categories.find((c) => { const cn = normalizeArabic(c.name); return cn && (cn === want || cn.includes(want) || want.includes(cn)); });
+      if (hit) patch.categoryId = hit.id;
+      patch.categoryName = patch.category;
+    }
+    if (pl && !patch.supplierId && patch.supplierName) {
+      const sn = normalizeArabic(patch.supplierName);
+      const sup = db.suppliers.find((x) => { const n = normalizeArabic(x.name); return n && (n === sn || n.includes(sn) || sn.includes(n)); });
+      if (sup) patch.supplierId = sup.id;
+    }
+    return patch;
+  };
+
+  const handleRecognition = (text, actions, kind) => {
+    const acts = actions || [];
+    if (kind === 'category') {
+      const catA = acts.find((a) => a.type === 'addCategory');
+      if (catA) {
+        setCatForm({ name: catA.payload.name, code: catA.payload.code || '', icon: catA.payload.icon || smartIcon(catA.payload.name), color: '#0b6b3a' });
+        notify('🤖 تعرفت على القسم من شكله ✨ راجِعه ثم احفظ');
+        return;
+      }
+      const m = String(text || '').match(/(?:قسم|تصنيف)[:\s]*([^\n،]{2,40})/);
+      const nm = (m?.[1] || '').trim();
+      if (nm) {
+        setCatForm({ name: nm, code: '', icon: smartIcon(nm), color: '#0b6b3a' });
+        notify('🤖 تعرفت على القسم من شكله ✨ راجِعه ثم احفظ');
+        return;
+      }
+      notify('لم أتعرف على قسم واضح من الصورة — جرّب صورة أوضح أو المسح الحي بالشكل', 'err');
+      return;
+    }
+    const addA = acts.find((a) => a.type === 'addProduct');
+    if (addA) {
+      setForm(applyProductPatch(emptyForm(db.categories), payloadToPatch(addA.payload)));
+      notify('🤖 تعرفت على المنتج من شكله ✨ راجِع البيانات ثم احفظ');
+      return;
+    }
+    const updA = acts.find((a) => a.type === 'updateProduct' || a.type === 'adjustStock');
+    const existing = (updA?.payload?.productId && db.products.find((p) => p.id === updA.payload.productId))
+      || (updA?.payload?.productName && matchProductByName(db.products, updA.payload.productName))
+      || matchProductByName(db.products, text);
+    if (existing) {
+      setForm({ ...existing });
+      notify(`المنتج موجود أصلاً: «${existing.name}» — فتحته للتعديل`);
+      return;
+    }
+    const patch = parseSmartProduct(text, db);
+    if (patch.name || patch.price) {
+      setForm(applyProductPatch(emptyForm(db.categories), patch));
+      notify('🤖 استخرجت بيانات المنتج من الصورة ✨ راجِع الأسعار ثم احفظ');
+      return;
+    }
+    setForm(emptyForm(db.categories));
+    notify('لم أتعرف على بيانات كافية من الصورة — صوّر المنتج بوضوح أو جرّب المسح الحي بالشكل', 'err');
+  };
+
+  const LIVE_PROD_PROMPT = 'أنتِ تنظرين عبر كاميرا حية إلى منتج داخل سوبر ماركت مصري. تعرّفي على المنتج الظاهر من شكله وعبوته وكتابته الظاهرة (الاسم والماركة والحجم) وقارنيه بسياق المتجر: لو موجود أصلاً اذكري اسمه وسعره ومخزونه، ولو جديد اقترحي بيانات إضافته. ردّي بالمصرية باختصار واختمي بكتلة JSON واحدة فقط فيها addProduct أو updateProduct أو adjustStock. لو المنتج غير واضح أو الكاميرا لا تُظهر منتجاً محدداً ردّي بكلمة: غير واضح فقط.';
+  const LIVE_CAT_PROMPT = 'أنتِ تنظرين عبر كاميرا حية إلى ركن أو لافتة قسم داخل سوبر ماركت مصري. تعرّفي على اسم القسم من اللافتة أو طبيعة البضاعة الظاهرة وقارنيه بتصنيفات السياق. ردّي بالمصرية باختصار واختمي بكتلة JSON واحدة فقط فيها addCategory بالاسم المقترح. لو القسم غير واضح ردّي بكلمة: غير واضح فقط.';
+
+  const recognizeFile = async (file, kind) => {
+    if (!file || recognizing) return;
+    setRecognizing(true);
+    try {
+      const img = await compressImageToBase64(file);
+      const prompt = kind === 'category'
+        ? 'هذه صورة ركن أو لافتة قسم في سوبر ماركت مصري. تعرّفي على اسم القسم/التصنيف الظاهر من الصورة (لافتة أو طبيعة البضاعة المعروضة) واقترحي كوداً قصيراً إن أمكن، وقارنيه بأسماء التصنيفات في السياق. ردّي بالمصرية باختصار ثم اختمي بكتلة JSON واحدة فقط فيها addCategory بالاسم المقترح. لو الصورة غير واضحة قل: غير واضح.'
+        : 'هذه صورة منتج أو فاتورة مورد لسوبر ماركت مصري. تعرّفي على المنتج الظاهر من شكله وعبوته وبياناته (الاسم كما يظهر، الشركة/الماركة، الوزن أو الحجم، أي باركود أو سعر ظاهر، وأصناف الفاتورة وكمياتها وأسعارها إن كانت فاتورة) وقارنيه بسياق المتجر: لو موجود أصلاً قولي ذلك واذكري سعره ومخزونه الحاليين، ولو جديد اقترحي بيانات إضافة عملية. ردّي بالمصرية واختمي بكتلة JSON واحدة فقط فيها addProduct (لصنف جديد) أو updateProduct/adjustStock (لو موجود). لو الصورة غير واضحة قل: غير واضح.';
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 55000);
+      let res; let json;
+      try {
+        res = await fetch(`${SYNC_API_URL}/api/assistant`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          signal: ctl.signal,
+          body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], context: buildAIContext(kind), mode: 'strong', image: { data: img.base64, mimeType: img.mimeType } }),
+        });
+        json = await res.json().catch(() => null);
+      } finally { clearTimeout(timer); }
+      if (!res.ok || !json?.text) throw new Error('vision unavailable');
+      const parsed = parseCloudActions(json.text);
+      handleRecognition(parsed.cleanText || json.text, parsed.actions, kind);
+    } catch {
+      notify('تعذّر التعرف على الصورة — يلزمه نموذج بصري سحابي مجاني مفعّل (Gemini) واتصال بالإنترنت، أو جرّب المسح الحي بالشكل', 'err');
+    } finally { setRecognizing(false); }
+  };
+
   const onImport = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     file.text().then((text) => {
@@ -150,6 +261,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <h3 style={{ margin: 0 }}>تصنيفات الأقسام</h3>
             <button className="btn sm" onClick={() => setCatForm({ name: '', icon: '📦', color: '#0b6b3a', code: '' })}>➕ تصنيف جديد</button>
             <button className="btn gold sm" onClick={() => setScanMode('newCategory')}>📷 مسح لإضافة تصنيف</button>
+            <button className="btn ghost sm" disabled={recognizing} onClick={() => setLiveKind('category')}>🎥 مسح حي للقسم بالشكل</button>
+            <button className="btn ghost sm" disabled={recognizing} onClick={() => { imgKindRef.current = 'category'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ قسم من صورة'}</button>
           </div>
           <div className="grid g3">
             {db.categories.map((c) => (
@@ -182,6 +295,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
           <div className="row" style={{ marginBottom: 12 }}>
             <button className="btn" onClick={() => setForm(emptyForm(db.categories))}>➕ إضافة صنف</button>
             <button className="btn gold" onClick={() => setScanMode('newProduct')}>📷 مسح باركود/QR وإضافة صنف</button>
+            <button className="btn ghost" disabled={recognizing} onClick={() => setLiveKind('product')}>🎥 مسح حي بالشكل</button>
+            <button className="btn ghost" disabled={recognizing} onClick={() => { imgKindRef.current = 'product'; imgRef.current?.click(); }}>{recognizing ? '🤖 جاري التعرف…' : '🖼️ منتج من صورة'}</button>
             <button className="btn ghost" onClick={() => fileRef.current?.click()}>📥 استيراد CSV</button>
             <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onImport} />
             <button className="btn ghost" onClick={exportProducts}>📤 تصدير CSV</button>
@@ -233,6 +348,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             hint="مثال: زيت عافية 750 مللي — باركود 6223001234567 — شراء 95 بيع 110 جملة 105 — كمية 24 — حد 5 — صلاحية 2027-01-15 — تصنيف زيوت — المورد شركة النيل"
             placeholder="اكتب بيانات الصنف في جملة واحدة أو امسح الباركود..."
             onScan={() => setScanMode('formProduct')}
+            onImage={() => { imgKindRef.current = 'product'; imgRef.current?.click(); }}
             onApply={(txt) => {
               const patch = parseSmartProduct(txt, db);
               setForm(applyProductPatch(form, patch));
@@ -274,6 +390,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
             placeholder="اسم التصنيف أو كوده..."
             scanLabel="📷 امسح كود التصنيف"
             onScan={() => setScanMode('formCategory')}
+            onImage={() => { imgKindRef.current = 'category'; imgRef.current?.click(); }}
             onApply={(txt) => {
               const codeM = txt.match(/\d{4,}/);
               const nm = txt.replace(/\d{4,}/g, '').replace(/[،:؛\-–—|]/g, ' ').replace(/تصنيف|قسم|جديد|أضف|اضف/g, ' ').replace(/\s+/g, ' ').trim();
@@ -296,6 +413,18 @@ export default function Products({ db, mutate, notify, printDoc }) {
       )}
 
       {labelOpen && <LabelsModal db={db} onClose={() => setLabelOpen(false)} printDoc={printDoc} filtered={filtered} />}
+      <input ref={imgRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void recognizeFile(f, imgKindRef.current); }} />
+      {liveKind && (
+        <LiveScanModal
+          title={liveKind === 'category' ? '🎥 مسح حي للقسم بالشكل' : '🎥 مسح حي للمنتج بالشكل'}
+          sub={liveKind === 'category' ? 'وجّه الكاميرا نحو لافتة القسم أو بضاعته — سأتعرف على القسم من شكله تلقائياً' : 'وجّه الكاميرا نحو المنتج — سأتعرف عليه من شكله وعبوته وكتابته تلقائياً'}
+          prompt={liveKind === 'category' ? LIVE_CAT_PROMPT : LIVE_PROD_PROMPT}
+          context={buildAIContext(liveKind)}
+          onClose={() => setLiveKind(null)}
+          onResult={(r) => handleRecognition(r.text, r.actions, liveKind)}
+          notify={notify}
+        />
+      )}
       {scanMode && (
         <CameraScanModal
           title={scanMode.includes('ategory') ? '📷 مسح كود التصنيف (باركود / QR)' : '📷 مسح باركود / QR لإضافة صنف'}

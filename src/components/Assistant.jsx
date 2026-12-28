@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
-import { uid, money, num, todayStr } from '../lib/utils.js';
+import { uid, money, num, todayStr, download } from '../lib/utils.js';
+import { createChatSnapshot } from '../lib/backup.js';
 import { smartIcon } from '../lib/smart.js';
 
 const HISTORY_KEY = 'jannah-market-assistant-v1';
@@ -17,6 +18,58 @@ const WELCOME = {
   role: 'assistant',
   source: '📱 محلي فوري',
   content: '👋 أهلاً بيك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 👩‍💼\nجنبك في كل حاجة تخص المحل: مبيعات وأرباح ومخزون وصلاحية وآجل وموردين وخزنة. كلّمني بصوتك أو بالكتابة، ولو قلت لي «ضيف عميل كذا» أو «سجّل مصروف كذا» أو «زوّد مخزون كذا» هنفّذ لك على طول بعد ما توافق.\nجرّب تقول: «كم مبيعات النهارده؟» أو «حلّلي وضع المحل» 🎧',
+};
+
+const CHATS_KEY = 'jannah-market-chats-v1';
+const CHATS_BACKUP_KEY = 'jannah-market-chats-backup-v1';
+
+const welcomeChat = () => ({
+  id: 'chat-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+  title: 'محادثة جديدة', createdAt: Date.now(), updatedAt: Date.now(), pinned: false, messages: [WELCOME],
+});
+
+const loadBook = () => {
+  try {
+    const raw = localStorage.getItem(CHATS_KEY);
+    if (raw) {
+      const b = JSON.parse(raw);
+      if (b && Array.isArray(b.conversations) && b.conversations.length) {
+        const activeId = b.conversations.some((c) => c.id === b.activeId) ? b.activeId : b.conversations[0].id;
+        return { conversations: b.conversations, activeId };
+      }
+    }
+  } catch { }
+  // ترحيل آمن: كل الرسائل القديمة تصبح محادثة كاملة — لا تُفقد أي رسالة أبداً
+  let msgs = [];
+  try {
+    const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    if (Array.isArray(h)) msgs = h.filter((m) => m && typeof m.content === 'string' && m.content);
+  } catch { }
+  if (!msgs.length) {
+    const conv = welcomeChat();
+    return { conversations: [conv], activeId: conv.id };
+  }
+  const firstUser = msgs.find((m) => m.role === 'user');
+  const conv = {
+    id: 'chat-' + Date.now().toString(36),
+    title: firstUser ? String(firstUser.content).slice(0, 42) : 'محادثة سابقة',
+    createdAt: Date.now(), updatedAt: Date.now(), pinned: false, messages: msgs,
+  };
+  return { conversations: [conv], activeId: conv.id };
+};
+
+const saveBook = (book) => {
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(book));
+  } catch {
+    try { localStorage.setItem(CHATS_BACKUP_KEY, JSON.stringify(book)); } catch { }
+    // عند امتلاء المساحة: قلّص رسائل المحادثات الأقدم فقط (لا حذف محادثات) وأعد المحاولة
+    try {
+      const trimmed = { ...book, conversations: book.conversations.map((c) => ({ ...c, messages: (c.messages || []).slice(-150) })) };
+      localStorage.setItem(CHATS_KEY, JSON.stringify(trimmed));
+    } catch { }
+  }
+  try { createChatSnapshot(book, 'تلقائي عند التحديث'); } catch { }
 };
 
 const loadHistory = () => {
@@ -64,10 +117,14 @@ const polishForSpeech = (content) => String(content || '')
   .trim();
 
 export default function Assistant({ db, mutate, notify, go, open, onOpenChange }) {
-  const [messages, setMessages] = useState(() => {
-    const h = loadHistory();
-    return h.length ? h : [WELCOME];
-  });
+  const [book, setBook] = useState(loadBook);
+  const activeChat = book.conversations.find((c) => c.id === book.activeId) || book.conversations[0];
+  const messages = activeChat?.messages || [WELCOME];
+  const [showChats, setShowChats] = useState(false);
+  const [chatQuery, setChatQuery] = useState('');
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameText, setRenameText] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
@@ -94,12 +151,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const busyRef = useRef(false);
   const speakTokenRef = useRef(0);
 
-  useEffect(() => {
-    try {
-      const slim = messages.slice(-60).map((m) => ({ role: m.role, content: m.content, source: m.source, actions: m.actions }));
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(slim));
-    } catch { }
-  }, [messages]);
+  useEffect(() => { saveBook(book); }, [book]);
 
   useEffect(() => {
     try { localStorage.setItem(MODE_KEY, mode); } catch { }
@@ -142,7 +194,42 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   useEffect(() => { if (!open) stopVoiceLoop(); }, [open]);
 
-  const append = (m) => setMessages((prev) => [...prev.slice(-59), m]);
+  const append = (m) => setBook((prev) => ({
+    ...prev,
+    conversations: prev.conversations.map((c) => {
+      if (c.id !== prev.activeId) return c;
+      const title = (!c.title || c.title === 'محادثة جديدة') && m.role === 'user' ? String(m.content).slice(0, 42) : c.title;
+      return { ...c, messages: [...(c.messages || []), m].slice(-500), updatedAt: Date.now(), title };
+    }),
+  }));
+
+  const sortedChats = [...book.conversations].sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (Number(b.updatedAt || 0) - Number(a.updatedAt || 0)));
+  const switchChat = (id) => { setBook((prev) => ({ ...prev, activeId: id })); setShowChats(false); setDoneActions(new Set()); lastIntentRef.current = ''; };
+  const newChat = () => {
+    const conv = welcomeChat();
+    setBook((prev) => ({ conversations: [conv, ...prev.conversations], activeId: conv.id }));
+    setShowChats(false);
+    setDoneActions(new Set());
+    lastIntentRef.current = '';
+  };
+  const deleteChat = (id) => {
+    setBook((prev) => {
+      let convs = prev.conversations.filter((c) => c.id !== id);
+      if (!convs.length) convs = [welcomeChat()];
+      const activeId = convs.some((c) => c.id === prev.activeId) ? prev.activeId : convs[0].id;
+      return { conversations: convs, activeId };
+    });
+    setConfirmDeleteId(null);
+    notify('تم حذف المحادثة');
+  };
+  const togglePinChat = (id) => setBook((prev) => ({ ...prev, conversations: prev.conversations.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c)) }));
+  const saveRenameChat = (id) => {
+    const t = renameText.trim();
+    if (t) setBook((prev) => ({ ...prev, conversations: prev.conversations.map((c) => (c.id === id ? { ...c, title: t.slice(0, 60) } : c)) }));
+    setRenamingId(null);
+  };
+  const exportChat = (conv) => { download(`jannah-chat-${conv.id}.json`, JSON.stringify(conv, null, 2), 'application/json'); };
+  const exportAllChats = () => { download(`jannah-all-chats-${todayStr()}.json`, JSON.stringify(book, null, 2), 'application/json'); notify('تم تصدير كل محادثات جنة 📦 احفظ الملف في مكان آمن'); };
 
   const askCloud = async (text, imageObj) => {
     const history = messagesRef.current.slice(-10)
@@ -601,7 +688,54 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
               ))}
             </div>
 
+            <div className="asst-chatsbar">
+              <button type="button" className="btn ghost sm" onClick={() => setShowChats((v) => !v)}>{showChats ? '💬 رجوع للمحادثة' : '🕘 كل محادثاتي'}</button>
+              <button type="button" className="btn ghost sm" onClick={newChat}>➕ محادثة جديدة</button>
+              <button type="button" className="btn ghost sm" onClick={exportAllChats} title="تصدير كل المحادثات كنسخة احتياطية">⬇️ نسخ الكل</button>
+              <span style={{ fontSize: 11, color: 'var(--muted)' }}>🛡️ {num(book.conversations.length, 0)} محادثة محفوظة تلقائياً</span>
+            </div>
+
             <div className="assistant-messages">
+              {showChats ? (
+                <div className="asst-chatlist">
+                  <input className="input" value={chatQuery} onChange={(e) => setChatQuery(e.target.value)} placeholder="🔍 ابحث في عنوان أو نص أي محادثة…" />
+                  {sortedChats.filter((c) => {
+                    const qq = chatQuery.trim();
+                    if (!qq) return true;
+                    return String(c.title || '').includes(qq) || (c.messages || []).some((m) => String(m.content || '').includes(qq));
+                  }).map((conv) => (
+                    <div key={conv.id} className={`asst-chatitem${conv.id === book.activeId ? ' on' : ''}`}>
+                      <div className="spread" style={{ alignItems: 'flex-start' }}>
+                        <button type="button" className="asst-chatopen" onClick={() => switchChat(conv.id)}>
+                          <b>{conv.pinned ? '📌 ' : ''}{conv.title || 'محادثة بدون عنوان'}</b>
+                          <span>{num((conv.messages || []).length, 0)} رسالة · {conv.updatedAt ? new Date(conv.updatedAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }) : ''}{conv.id === book.activeId ? ' · الحالية الآن' : ''}</span>
+                        </button>
+                        <span className="row" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                          <button type="button" className="btn ghost sm" title={conv.pinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'} onClick={() => togglePinChat(conv.id)}>{conv.pinned ? '📍' : '📌'}</button>
+                          <button type="button" className="btn ghost sm" title="إعادة تسمية" onClick={() => { setRenamingId(conv.id); setRenameText(conv.title || ''); }}>✏️</button>
+                          <button type="button" className="btn ghost sm" title="تصدير المحادثة" onClick={() => exportChat(conv)}>⬇️</button>
+                          <button type="button" className="btn ghost sm" title="حذف المحادثة" onClick={() => setConfirmDeleteId(conv.id)}>🗑</button>
+                        </span>
+                      </div>
+                      {renamingId === conv.id && (
+                        <div className="row" style={{ marginTop: 6 }}>
+                          <input className="input" value={renameText} onChange={(e) => setRenameText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') saveRenameChat(conv.id); }} placeholder="العنوان الجديد…" />
+                          <button type="button" className="btn sm" onClick={() => saveRenameChat(conv.id)}>حفظ</button>
+                        </div>
+                      )}
+                      {confirmDeleteId === conv.id && (
+                        <div className="alertbox warn" style={{ marginTop: 6 }}>
+                          حذف هذه المحادثة نهائياً بكل رسائلها؟ <span className="row" style={{ marginTop: 6 }}>
+                            <button type="button" className="btn danger sm" onClick={() => deleteChat(conv.id)}>نعم، حذف نهائي</button>
+                            <button type="button" className="btn ghost sm" onClick={() => setConfirmDeleteId(null)}>إلغاء</button>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {sortedChats.length === 0 && <div className="empty">لا توجد محادثات محفوظة بعد</div>}
+                </div>
+              ) : (<>
               {messages.map((m, i) => (
                 <div key={i} className={`amsg ${m.role}`}>
                   <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
@@ -647,9 +781,10 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
                 </div>
               )}
               <div ref={endRef} />
+              </>)}
             </div>
 
-            {!busy && suggestions.length > 0 && (
+            {!busy && !showChats && suggestions.length > 0 && (
               <div className="asst-suggest">
                 {suggestions.slice(0, 5).map((s) => (
                   <button key={s} type="button" onClick={() => void send(s)}>{s}</button>

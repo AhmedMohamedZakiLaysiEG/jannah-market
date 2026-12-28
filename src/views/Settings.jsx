@@ -4,7 +4,7 @@ import { seedDB } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
-import { listSnapshots, createSnapshot, snapshotStats } from '../lib/backup.js';
+import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant }) {
@@ -20,6 +20,9 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveFiles, setDriveFiles] = useState(null);
   const driveConnected = Boolean(getStoredDriveToken());
+  const chatsImportRef = useRef(null);
+  const [chatSnapshots, setChatSnapshots] = useState(() => listChatSnapshots());
+  const chatsCount = (() => { try { const b = JSON.parse(localStorage.getItem('jannah-market-chats-v1') || 'null'); return Array.isArray(b?.conversations) ? b.conversations.length : 0; } catch { return 0; } })();
 
   useEffect(() => {
     let alive = true;
@@ -142,6 +145,37 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       notify('تمت استعادة النسخة من درايف بنجاح ✅ (حُفظت نسخة من بياناتك الحالية كنقطة استعادة)');
     } catch { notify('تعذّرت استعادة النسخة من درايف — تحقق من الاتصال وحاول مجدداً', 'err'); }
     finally { setDriveBusy(false); }
+  };
+
+
+  const exportChats = () => {
+    try {
+      const raw = localStorage.getItem('jannah-market-chats-v1');
+      if (!raw) return notify('لا توجد محادثات محفوظة بعد', 'err');
+      download(`jannah-chats-backup-${todayStr()}.json`, raw, 'application/json');
+      notify('تم تصدير كل محادثات جنة 📦');
+    } catch { notify('تعذّر تصدير المحادثات', 'err'); }
+  };
+  const importChats = (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    file.text().then((text) => {
+      try {
+        const parsed = JSON.parse(text);
+        if (!parsed || !Array.isArray(parsed.conversations)) throw new Error('bad');
+        try { const cur = JSON.parse(localStorage.getItem('jannah-market-chats-v1') || 'null'); if (cur) createChatSnapshot(cur, 'قبل استيراد محادثات'); } catch { }
+        localStorage.setItem('jannah-market-chats-v1', JSON.stringify(parsed));
+        notify('تم استيراد المحادثات بنجاح ✅ سيُعاد تحميل التطبيق');
+        setTimeout(() => window.location.reload(), 900);
+      } catch { notify('الملف غير صالح — تأكد أنه نسخة محادثات من هذا التطبيق', 'err'); }
+    });
+    e.target.value = '';
+  };
+  const restoreLatestChatSnapshot = () => {
+    const snaps = listChatSnapshots();
+    if (!snaps.length) return notify('لا توجد لقطات محادثات بعد', 'err');
+    try { localStorage.setItem('jannah-market-chats-v1', JSON.stringify(snaps[0].book)); } catch { notify('تعذّرت الاستعادة — مساحة التخزين ممتلئة غالباً', 'err'); return; }
+    notify('تمت استعادة آخر لقطة محادثات ✅ سيُعاد تحميل التطبيق');
+    setTimeout(() => window.location.reload(), 900);
   };
 
   const emptyDB = () => seedDB();
@@ -282,6 +316,19 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                 </div>
               ))}
             </div>
+            <div style={{ marginTop: 16, borderTop: '1px dashed var(--line)', paddingTop: 12 }}>
+              <b>💬 محادثات «جنة» محفوظة ومنظمة</b>
+              <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.8, margin: '6px 0 10px' }}>
+                كل محادثاتك مع «جنة» محفوظة تلقائياً على هذا الجهاز ({num(chatsCount, 0)} محادثة · {num(chatSnapshots.length, 0)} لقطة حماية) ولا تُفقد أبداً.
+                يمكنك أيضاً تصديرها كملف احتياطي أو استيرادها على أي جهاز، أو استعادة آخر لقطة تلقائية فوراً.
+              </p>
+              <div className="row">
+                <button className="btn ghost sm" onClick={exportChats}>⬇️ تصدير محادثات جنة</button>
+                <button className="btn ghost sm" onClick={() => chatsImportRef.current?.click()}>📤 استيراد محادثات</button>
+                <input ref={chatsImportRef} type="file" accept=".json,application/json" hidden onChange={importChats} />
+                <ConfirmButton label="🛟 استعادة آخر لقطة محادثات" className="btn ghost sm" title="استعادة لقطة المحادثات؟" text="سيتم استبدال محادثات «جنة» الحالية بآخر لقطة حماية تلقائية (وستُحفظ نسخة من الحالية أولاً)." onConfirm={restoreLatestChatSnapshot} />
+              </div>
+            </div>
             <div className="row" style={{ marginTop: 14 }}>
               <ConfirmButton label="🗑️ مسح كل البيانات والبدء من الصفر" className="btn danger sm" title="مسح كل شيء نهائياً؟" text="ستصبح كل القوائم فارغة (أصناف وفواتير وعملاء). لا يمكن التراجع — نزّل نسخة احتياطية أولاً إن أردت." onConfirm={() => { const empty = emptyDB(); replaceDB(empty); setForm({ ...empty.settings }); notify('تم مسح البيانات — ابدأ بإضافة موظف كاشير وأصنافك من الشاشات المختصة'); }} />
             </div>
@@ -342,7 +389,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.4.0</b></li>
+              <li>إصدار جنة ماركت: <b>1.5.0</b></li>
             </ul>
           </div>
         </div>

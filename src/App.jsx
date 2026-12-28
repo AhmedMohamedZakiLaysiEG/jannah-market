@@ -143,6 +143,13 @@ export default function App() {
     try { createSnapshot(dbRef.current, 'بداية التشغيل'); } catch { }
   }, []);
   useEffect(() => {
+    const snapNow = () => { try { createSnapshot(dbRef.current, 'عند إخفاء/إغلاق التطبيق'); } catch { } };
+    const onVis = () => { if (document.visibilityState === 'hidden') snapNow(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('beforeunload', snapNow);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('beforeunload', snapNow); };
+  }, []);
+  useEffect(() => {
     const settings = db.settings || {};
     if (!settings.driveAuto || !settings.driveClientId) return undefined;
     const now = Date.now();

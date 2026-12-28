@@ -47,3 +47,30 @@ export const snapshotStats = (snap) => {
   const count = (k) => (Array.isArray(d[k]) ? d[k].length : 0);
   return `${count('products')} صنف · ${count('sales')} فاتورة · ${count('customers')} عميل`;
 };
+
+// ─── لقطات محفوظات «جنة» (المحادثات ممنوع فقدانها) ───
+export const CHAT_SNAP_KEY = 'jannah-market-chats-snapshots-v1';
+const MAX_CHAT_SNAPSHOTS = 3;
+
+export const listChatSnapshots = () => {
+  try {
+    const arr = JSON.parse(localStorage.getItem(CHAT_SNAP_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter((x) => x && x.book && Array.isArray(x.book.conversations)) : [];
+  } catch { return []; }
+};
+
+export function createChatSnapshot(bookObj, reason = 'تلقائي') {
+  try {
+    if (!bookObj || !Array.isArray(bookObj.conversations)) return null;
+    const ser = JSON.stringify(bookObj);
+    if (!ser || ser.length < 30) return null;
+    const hash = simpleHash(ser);
+    const list = listChatSnapshots();
+    if (list.length && list[0].hash === hash) return list[0];
+    const snap = { at: Date.now(), reason: String(reason || 'تلقائي'), hash, book: JSON.parse(ser) };
+    const next = [snap, ...list].slice(0, MAX_CHAT_SNAPSHOTS);
+    try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify(next)); }
+    catch { try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify([snap])); } catch { return null; } }
+    return snap;
+  } catch { return null; }
+}
