@@ -362,6 +362,19 @@ export default function App() {
     };
   }, [syncInfo.enabled, syncInfo.storeId]);
 
+  const [theme, setTheme] = useState(() => {
+    try {
+      const saved = localStorage.getItem('jannah-theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+    } catch { }
+    return typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('jannah-theme', theme); } catch { }
+  }, [theme]);
+  const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+
   const printDoc = (kind, payload) => {
     setPrint({ kind, payload, nonce: Date.now() });
     if (printTimer.current) clearTimeout(printTimer.current);
@@ -421,6 +434,7 @@ export default function App() {
                 {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? '☁️ متزامن ✓' : '☁️ المزامنة متوقفة'}
               </button>
             )}
+            <button type="button" className="sync-chip" title={theme === 'dark' ? 'الوضع النهاري — اضغط للإضاءة' : 'الوضع الليلي — اضغط للإعتام'} onClick={toggleTheme}>{theme === 'dark' ? '☀️ نهاري' : '🌙 ليلي'}</button>
             <button type="button" className="btn gold" onClick={() => go('pos')}>🛒 كاشير سريع</button>
           </div>
         </div>

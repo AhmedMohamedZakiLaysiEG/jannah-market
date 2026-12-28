@@ -203,32 +203,87 @@ async function geminiDirectOnce(md, key, text, _ratePct, signal) {
   return pcmToWavBlob(data, rate);
 }
 
+// ذاكرة تبريد عميلة: سلة (مفتاح×موديل) رُفضت مرتين تُتخطى ٥ دقائق حتى لا تهدر كل دفعة وقتها على سلال ميتة
+const directDeadUntil = new Map();
+
 async function fetchGeminiDirect(text, ratePct, signal) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const started = Date.now();
   let lastErr = null;
-  for (const key of GEMINI_DIRECT_KEYS) {
-    for (const md of GEMINI_DIRECT_MODELS) {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), md.ms);
-        const onAbort = () => ctrl.abort();
-        signal?.addEventListener?.('abort', onAbort, { once: true });
-        try {
-          return await geminiDirectOnce(md, key, text, ratePct, ctrl.signal);
-        } catch (e) {
-          lastErr = e;
-          if (signal?.aborted) throw e;
-          if ((e.status === 429 || e.status === 503) && attempt === 0) { await sleep(1800); continue; }
-          break;
-        } finally {
-          clearTimeout(timer);
-          signal?.removeEventListener?.('abort', onAbort);
+  let sawThrottle = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let ki = 0; ki < GEMINI_DIRECT_KEYS.length; ki++) {
+      const key = GEMINI_DIRECT_KEYS[ki];
+      for (const md of GEMINI_DIRECT_MODELS) {
+        const ck = `${ki}|${md.name}`;
+        if ((directDeadUntil.get(ck) || 0) > Date.now()) continue;
+        const maxAttempts = pass === 0 ? 2 : 1;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), md.ms);
+          const onAbort = () => ctrl.abort();
+          signal?.addEventListener?.('abort', onAbort, { once: true });
+          try {
+            const blob = await geminiDirectOnce(md, key, text, ratePct, ctrl.signal);
+            directDeadUntil.delete(ck);
+            return blob;
+          } catch (e) {
+            lastErr = e;
+            if (signal?.aborted) throw e;
+            if (e.status === 429 || e.status === 503) {
+              sawThrottle = true;
+              if (attempt === 0 && maxAttempts === 2) { await sleep(1800); continue; }
+              directDeadUntil.set(ck, Date.now() + 300000);
+            }
+            break;
+          } finally {
+            clearTimeout(timer);
+            signal?.removeEventListener?.('abort', onAbort);
+          }
         }
       }
     }
+    // جولة أخيرة بعد تنفس ١٢ ثانية عند رفض جماعي عابر (حد ٣/دقيقة يتجدد خلالها):
+    // غالباً يحدث الانتظار أثناء تشغيل الدفعة السابقة فلا يُحسّ به المستخدم إطلاقاً
+    if (pass === 0 && sawThrottle && !signal?.aborted && Date.now() - started < 20000) {
+      await sleep(12000);
+      directDeadUntil.clear();
+    }
   }
   throw lastErr || new Error('gemini direct failed');
+}
+
+// كاش صوت دائم (localStorage): نفس النص لا يحرق الحصة اليومية مرتين حتى بعد إغلاق التطبيق
+const TTS_PERSIST_KEY = 'jannah-tts-cache-v1';
+function persistRead() { try { return JSON.parse(localStorage.getItem(TTS_PERSIST_KEY) || '{}'); } catch { return {}; } }
+async function persistGet(key) {
+  try {
+    const d = persistRead()[key];
+    if (!d) return null;
+    const res = await fetch(d); // dataURL ← Blob
+    return res.ok ? await res.blob() : null;
+  } catch { return null; }
+}
+function persistSet(key, blob) {
+  try {
+    if (typeof FileReader === 'undefined' || !blob) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const c = persistRead();
+        c[key] = String(rd.result);
+        const entries = Object.entries(c);
+        let total = entries.reduce((acc, [, v]) => acc + v.length, 0);
+        while (entries.length > 20 || total > 3500000) {
+          const [k0, v0] = entries.shift();
+          delete c[k0]; total -= v0.length;
+        }
+        localStorage.setItem(TTS_PERSIST_KEY, JSON.stringify(c));
+      } catch { }
+    };
+    rd.readAsDataURL(blob);
+  } catch { }
 }
 
 async function fetchWorkerBlob(text, ratePct, pitchPct, voice, signal) {
@@ -283,9 +338,14 @@ export function stopNeuralSpeech() {
 async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 1) {
   const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
   if (neuralCache.has(key)) return neuralCache.get(key);
+  if (voice.startsWith('gemini-')) {
+    const persisted = await persistGet(key);
+    if (persisted && persisted.size >= 400) { neuralCache.set(key, persisted); return persisted; }
+  }
   const tryCache = (blob) => {
     neuralCache.set(key, blob);
     if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
+    persistSet(key, blob);
     return blob;
   };
   // ١) Cloudflare Worker إن كان مهيأً (المفتاح مخفي) ٢) جيميني مباشرة من الجهاز ٣) خادم Vercel الاحتياطي
@@ -333,6 +393,7 @@ async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 
   if (!provider.includes('gemini-failed')) {
     neuralCache.set(key, blob);
     if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
+    persistSet(key, blob);
   }
   return blob;
 }

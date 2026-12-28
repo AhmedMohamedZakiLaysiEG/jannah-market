@@ -414,3 +414,35 @@ td{font-variant-numeric:tabular-nums}
 .menu-item{box-shadow:0 3px 10px rgba(6,63,34,.05)}
 @media (hover:hover){.menu-item:hover{border-color:var(--green);transform:translateY(-2px);box-shadow:0 10px 22px rgba(11,107,58,.14)}}
 @media print{body{background-image:none!important}}
+
+/* ═══════════ 1.10.0 — الوضع الليلي (تلقائي حسب النظام + زر تبديل محفوظ) ═══════════ */
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0b140e; --card:#14231a; --ink:#e7f0e9; --muted:#97ad9f; --line:#273a2e;
+  --green:#1da55c; --green-light:#1e3a29; --gold-soft:#3d3110;
+  --danger:#f0856f; --danger-bg:#3a1c17; --warn:#f2b45c; --warn-bg:#3a2a10; --ok:#63d68c; --ok-bg:#143527;
+  --shadow:0 2px 6px rgba(0,0,0,.35),0 14px 34px rgba(0,0,0,.42); --shadow-lg:0 24px 60px rgba(0,0,0,.55);
+  --grad-green:linear-gradient(135deg,#22b368,#149551 55%,#0c7a3e);
+}
+[data-theme="dark"] .card,[data-theme="dark"] .stat{background:linear-gradient(180deg,#182b20,#14231a)}
+[data-theme="dark"] .modal,[data-theme="dark"] .assistant-panel,[data-theme="dark"] .menu-sheet{background:#16261d}
+[data-theme="dark"] .assistant-messages,[data-theme="dark"] .asst-suggest,[data-theme="dark"] .asst-inputrow,[data-theme="dark"] .asst-note,[data-theme="dark"] .asst-imgdraft{background:#101d15}
+[data-theme="dark"] .input,[data-theme="dark"] .select,[data-theme="dark"] textarea.input,[data-theme="dark"] .search input,[data-theme="dark"] .btn.ghost,[data-theme="dark"] .tabs button,[data-theme="dark"] .chips button,[data-theme="dark"] .kbd-grid button,[data-theme="dark"] .qtyctl button,[data-theme="dark"] .bubble.ai,[data-theme="dark"] .asst-suggest button,[data-theme="dark"] .asst-imgdraft button,[data-theme="dark"] .asst-chatitem,[data-theme="dark"] .menu-item{background:#1b2f23;color:var(--ink)}
+[data-theme="dark"] .btn.ghost{color:#a9e8c2}
+[data-theme="dark"] .pos-item{background:linear-gradient(180deg,#1b2f23,#17281e)}
+[data-theme="dark"] .pos-item.low{background:linear-gradient(180deg,#33270f,#2a210c)}
+[data-theme="dark"] .progress{background:#24382b}
+[data-theme="dark"] .badge.grey{background:#2a3a30;color:#b6c4b8}
+[data-theme="dark"] td{border-bottom-color:#223528}
+[data-theme="dark"] tr:hover td{background:#1a2b20}
+[data-theme="dark"] .asst-chatitem.on{background:#17301f}
+[data-theme="dark"] .bottombar{background:rgba(16,29,21,.96)}
+[data-theme="dark"] .bb-badge,[data-theme="dark"] .bb-pos{border-color:#101d15}
+[data-theme="dark"] ::-webkit-scrollbar-thumb{background:#3d5a46}
+[data-theme="dark"] .card h3,[data-theme="dark"] .topbar h2,[data-theme="dark"] .stat .val,[data-theme="dark"] label.fl,[data-theme="dark"] .chart .v,[data-theme="dark"] .totals .grand,[data-theme="dark"] .sync-chip,[data-theme="dark"] .asst-speak,[data-theme="dark"] .asst-chatopen b,[data-theme="dark"] .menu-item,[data-theme="dark"] .bb-btn.on,[data-theme="dark"] .bb-pos-lbl,[data-theme="dark"] .badge,[data-theme="dark"] .modal h3{color:#9fe8bb}
+[data-theme="dark"] .badge.gold,[data-theme="dark"] .leader .rk{color:#ecc65c}
+[data-theme="dark"] .pos-item .pr{color:#5fce84}
+[data-theme="dark"] a,[data-theme="dark"] .asst-suggest button{color:#63d68c}
+[data-theme="dark"] .receipt,[data-theme="dark"] .a4,[data-theme="dark"] .blabel{background:#fff}
+@media (max-width:860px){.mobile-brand{padding-top:calc(10px + env(safe-area-inset-top))}}
