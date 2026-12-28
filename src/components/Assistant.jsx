@@ -33,6 +33,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  const [voiceLoop, setVoiceLoop] = useState(false);
   const [speakingId, setSpeakingId] = useState(null);
   const [doneActions, setDoneActions] = useState(() => new Set());
   const [mode, setMode] = useState(() => {
@@ -51,6 +52,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const inputRef = useRef(null);
   const recognitionRef = useRef(null);
   const fileRef = useRef(null);
+  const voiceLoopRef = useRef(false);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -89,6 +92,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, busy, open]);
+
+  useEffect(() => { if (!open) stopVoiceLoop(); }, [open]);
 
   const append = (m) => setMessages((prev) => [...prev.slice(-59), m]);
 
@@ -129,6 +134,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
     append({ role: 'user', content: finalText, image: hasImage ? imageDraft.dataUrl : undefined });
     setInput('');
     setBusy(true);
+    busyRef.current = true;
     const img = hasImage ? imageDraft : null;
     setImageDraft(null);
     const local = answerLocal(dbRef.current, finalText, { lastIntent: lastIntentRef.current });
@@ -170,8 +176,12 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       }
       if (assistantMsg.source && assistantMsg.source.startsWith('☁️')) lastIntentRef.current = 'cloud';
       append(assistantMsg);
+      if (voiceLoopRef.current && 'speechSynthesis' in window) {
+        speakText(assistantMsg.content, { onDone: () => maybeStartListening() });
+      }
     } finally {
       setBusy(false);
+      busyRef.current = false;
     }
   };
 
@@ -257,16 +267,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   const canListen = typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
-  const toggleListen = () => {
-    if (listening) {
-      try { recognitionRef.current?.stop(); } catch { }
-      return;
-    }
+  const startListening = () => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      notify('الإملاء الصوتي غير مدعوم في هذا المتصفح — اكتب سؤالك', 'err');
-      return;
-    }
+    if (!SR) return false;
     const rec = new SR();
     rec.lang = 'ar-EG';
     rec.interimResults = false;
@@ -278,32 +281,96 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
         if (t) void send(t);
       } catch { setListening(false); }
     };
-    rec.onerror = () => { setListening(false); notify('تعذّر الإملاء الصوتي — حاول تاني أو اكتب السؤال', 'err'); };
+    rec.onerror = (e) => {
+      setListening(false);
+      if (voiceLoopRef.current && (e?.error === 'no-speech' || e?.error === 'aborted')) {
+        setTimeout(() => maybeStartListening(), 700);
+      } else if (voiceLoopRef.current) {
+        stopVoiceLoop();
+        notify('توقفت المحادثة الصوتية (خطأ في الميكروفون/الإذن) — تحقق من إذن الميكروفون وحاول مجدداً', 'err');
+      } else {
+        notify('تعذّر الإملاء الصوتي — حاول تاني أو اكتب السؤال', 'err');
+      }
+    };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
     setListening(true);
-    try { rec.start(); } catch { setListening(false); }
+    try { rec.start(); return true; } catch { setListening(false); return false; }
+  };
+
+  const maybeStartListening = () => {
+    if (!voiceLoopRef.current) return;
+    if (busyRef.current) { setTimeout(() => maybeStartListening(), 400); return; }
+    startListening();
+  };
+
+  const stopVoiceLoop = () => {
+    voiceLoopRef.current = false;
+    setVoiceLoop(false);
+    try { recognitionRef.current?.stop(); } catch { }
+    try { window.speechSynthesis?.cancel(); } catch { }
+    setListening(false);
+    setSpeakingId(null);
+  };
+
+  const toggleVoiceLoop = () => {
+    if (voiceLoopRef.current) { stopVoiceLoop(); return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      notify('المحادثة الصوتية المباشرة تحتاج متصفحاً يدعم الإملاء الصوتي (Chrome أو Edge) — على الموبايل استخدم كروم', 'err');
+      return;
+    }
+    voiceLoopRef.current = true;
+    setVoiceLoop(true);
+    notify('🎧 المحادثة الصوتية المباشرة شغالة — اتكلم، وجنة هترد بصوتها وتكمل معاك. للإيقاف اضغط ⏹');
+    if ('speechSynthesis' in window) {
+      speakText('أهلاً بيك، أنا جنة. اتكلم وأنا سامعاك.', { onDone: () => maybeStartListening() });
+    } else {
+      startListening();
+    }
+  };
+
+  const toggleListen = () => {
+    if (listening) {
+      try { recognitionRef.current?.stop(); } catch { }
+      return;
+    }
+    if (!startListening()) notify('الإملاء الصوتي غير متاح في هذا المتصفح — اكتب سؤالك', 'err');
+  };
+
+  const speakText = (content, { onDone, id } = {}) => {
+    if (!('speechSynthesis' in window)) { onDone?.(); return false; }
+    const clean = String(content || '').replace(/[☀-➿\u{1F000}-\u{1FAFF}️]/gu, '').replace(/\s+/g, ' ');
+    if (!clean.trim()) { onDone?.(); return false; }
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'ar-EG';
+    u.rate = 1.02;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      setSpeakingId(null);
+      onDone?.();
+    };
+    u.onend = finish;
+    u.onerror = finish;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+    setSpeakingId(id ?? -1);
+    return true;
   };
 
   const speak = (m, i) => {
-    if (!('speechSynthesis' in window)) {
-      notify('النطق الصوتي غير متاح في هذا المتصفح', 'err');
-      return;
-    }
     if (speakingId === i) {
       window.speechSynthesis.cancel();
       setSpeakingId(null);
       return;
     }
-    const clean = String(m.content || '').replace(/[\u2600-\u27BF\u{1F000}-\u{1FAFF}\uFE0F]/gu, '').replace(/\s+/g, ' ');
-    const u = new SpeechSynthesisUtterance(clean);
-    u.lang = 'ar-EG';
-    u.rate = 1.02;
-    u.onend = () => setSpeakingId(null);
-    u.onerror = () => setSpeakingId(null);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
-    setSpeakingId(i);
+    if (!('speechSynthesis' in window)) {
+      notify('النطق الصوتي غير متاح في هذا المتصفح', 'err');
+      return;
+    }
+    speakText(m.content, { id: i });
   };
 
   const configuredNames = (cloudInfo?.providers || []).filter((p) => p.configured).map((p) => p.name).join(' · ');
@@ -322,6 +389,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
                 <div className="asst-avatar">🤖</div>
                 <div>
                   <div className="asst-title">جنة</div>
+                  {voiceLoop && <div className="asst-status">🎧 محادثة صوتية مباشرة — اتكلم دلوقتي…</div>}
                   <div className="asst-status">
                     {cloudInfo === null
                       ? 'جارٍ التحقق من النماذج السحابية…'
@@ -421,6 +489,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
                   🎤
                 </button>
               )}
+              <button type="button" className={`btn ghost asst-mic asst-voiceloop ${voiceLoop ? 'voiceloop-on' : ''}`} onClick={toggleVoiceLoop} title="محادثة صوتية مباشرة: اتكلم واسمع الرد واستمر في الحوار" aria-label="محادثة صوتية مباشرة">
+                {voiceLoop ? '⏹' : '🎧'}
+              </button>
               <input
                 ref={inputRef}
                 className="input"

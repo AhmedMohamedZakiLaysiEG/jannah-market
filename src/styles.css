@@ -230,3 +230,5 @@ tr:hover td{background:#faf6ec}
 .asst-imgdraft img{width:44px;height:44px;object-fit:cover;border-radius:9px;border:1px solid var(--line)}
 .asst-imgdraft span{flex:1;line-height:1.6}
 .asst-imgdraft button{background:#fff;border:1px solid var(--line);border-radius:8px;width:28px;height:28px;cursor:pointer;font-weight:800;color:var(--danger)}
+
+.asst-mic.voiceloop-on{background:var(--danger);border-color:var(--danger);color:#fff;animation:micpulse 1.2s infinite}
