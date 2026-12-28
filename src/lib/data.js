@@ -89,3 +89,30 @@ export const normalizeDB = (raw) => {
   db.settings.pointValue = Number(db.settings.pointValue) > 0 ? Number(db.settings.pointValue) : 1;
   return db;
 };
+
+// ─── دمج آمن لقاعدتي بيانات (محلي + سحابة) عند المزامنة ───
+// الدفاتر الإلحاقية (مبيعات/مشتريات/مصروفات/حركات/دفعات/فواتير معلّقة) تُدمج
+// بالاتحاد حسب المعرّف فلا يُفقد أي قيد أُدخل على أي جهاز. بقية الجداول وسلاسل
+// الترقيم تأتي من النسخة الحديثة (السحابة) مع ضمان عدم تراجع تسلسل الفواتير.
+const cloneSafe = (v) => { try { return structuredClone(v); } catch { return JSON.parse(JSON.stringify(v)); } };
+const LEDGER_KEYS = ['sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills'];
+
+export const mergeDBs = (remoteDb, localDb) => {
+  const merged = normalizeDB(cloneSafe(remoteDb && typeof remoteDb === 'object' ? remoteDb : {}));
+  const local = normalizeDB(cloneSafe(localDb && typeof localDb === 'object' ? localDb : {}));
+  for (const k of LEDGER_KEYS) {
+    const seen = new Set((merged[k] || []).map((x) => x?.id).filter(Boolean));
+    for (const item of local[k] || []) {
+      if (item?.id && !seen.has(item.id)) { merged[k].push(item); seen.add(item.id); }
+    }
+  }
+  for (const k of ['sales', 'purchases', 'expenses', 'movements', 'cashPayments']) {
+    if (Array.isArray(merged[k])) merged[k].sort((a, b) => String(a?.date || '').localeCompare(String(b?.date || '')));
+  }
+  let maxInv = 0, maxPo = 0;
+  (merged.sales || []).forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo || ''); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
+  (merged.purchases || []).forEach((p) => { const m = /^PO-(\d+)/.exec(p.poNo || ''); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
+  merged.settings.invoiceSeq = Math.max(n2(merged.settings.invoiceSeq), n2(local.settings.invoiceSeq), maxInv + 1);
+  merged.settings.purchaseSeq = Math.max(n2(merged.settings.purchaseSeq), n2(local.settings.purchaseSeq), maxPo + 1);
+  return merged;
+};

@@ -159,11 +159,16 @@ export async function fetchRemote(storeId) {
 }
 
 export async function pushRemote(storeId, dbObj, deviceId, baseRev) {
+  const ser = JSON.stringify(dbObj);
+  // البيانات الضخمة (أكثر من ~٣.٥MB): رفع مباشر إلى RTDB أولاً — حدود أجسام دوال الاستضافة قد ترفض الطلب الكبير، والمباشر يكمله بلا فقدان
+  if (ser.length > 3500000) {
+    try { return await pushRemoteDirect(storeId, dbObj, deviceId, baseRev); } catch { /* السقوط الآلي للخادم بالأسفل */ }
+  }
   try {
     const res = await fetch(`${SYNC_API_URL}/api/sync`, {
       method: 'PUT',
       headers: { ...apiHeaders(storeId), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ db: JSON.stringify(dbObj), rev: (Number(baseRev) || 0) + 1, updatedAt: Date.now(), by: deviceId || '' }),
+      body: JSON.stringify({ db: ser, rev: (Number(baseRev) || 0) + 1, updatedAt: Date.now(), by: deviceId || '' }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const node = parseNode(await res.json().catch(() => null));

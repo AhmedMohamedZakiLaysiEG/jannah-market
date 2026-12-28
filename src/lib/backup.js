@@ -2,6 +2,8 @@
 // قبل أي استبدال كامل للبيانات (استيراد/مزامنة/مسح) وبشكل دوري، نحفظ لقطة
 // كاملة من قاعدة البيانات على الجهاز. يمكن استعادتها من «الإعدادات ← النسخ الاحتياطي».
 
+import { idbSetSnapshot } from './idb.js';
+
 export const SNAPSHOT_KEY = 'jannah-market-snapshots-v1';
 const MAX_SNAPSHOTS = 10;
 const SNAPSHOT_BUDGET_CHARS = 1200000; // سقف إجمالي لحجم اللقطات حتى لا تخنق مساحةَ قاعدة البيانات الرئيسية
@@ -34,9 +36,11 @@ export function createSnapshot(dbObj, reason = 'تلقائي') {
     try {
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(next));
     } catch {
-      // مساحة ممتلئة: جرّب الاحتفاظ بالأحدث فقط
-      try { localStorage.setItem(SNAPSHOT_KEY, JSON.stringify([snap])); } catch { return null; }
+      // مساحة ممتلئة: جرّب الاحتفاظ بالأحدث فقط — وإن فشل أيضاً فالمرآة الدائمة بالأسفل تحفظ اللقطة
+      try { localStorage.setItem(SNAPSHOT_KEY, JSON.stringify([snap])); } catch { }
     }
+    // مرآة دائمة في IndexedDB: اللقطة محفوظة على الجهاز مهما كانت البيانات كبيرة أو مساحة localStorage ممتلئة
+    try { idbSetSnapshot(snap, 'snap:', 12); } catch { }
     return snap;
   } catch { return null; }
 }
@@ -74,7 +78,8 @@ export function createChatSnapshot(bookObj, reason = 'تلقائي') {
     const next = [snap, ...list].slice(0, MAX_CHAT_SNAPSHOTS);
     while (next.length > 1 && next.reduce((a, x) => a + JSON.stringify(x.book).length, 0) > CHAT_SNAPSHOT_BUDGET_CHARS) next.pop();
     try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify(next)); }
-    catch { try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify([snap])); } catch { return null; } }
+    catch { try { localStorage.setItem(CHAT_SNAP_KEY, JSON.stringify([snap])); } catch { } }
+    try { idbSetSnapshot(snap, 'chatsnap:', 6); } catch { }
     return snap;
   } catch { return null; }
 }

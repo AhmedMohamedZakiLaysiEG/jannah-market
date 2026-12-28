@@ -5,6 +5,7 @@ import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
+import { idbGet } from '../lib/idb.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant }) {
@@ -16,6 +17,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [apiHealth, setApiHealth] = useState('checking');
   const [assistantProviders, setAssistantProviders] = useState(null);
   const [snapshots, setSnapshots] = useState(() => listSnapshots());
+  const [idbInfo, setIdbInfo] = useState(null);
+  useEffect(() => { idbGet('db').then((r) => { if (r?.savedAt) setIdbInfo({ at: r.savedAt }); }).catch(() => { }); }, []);
   const [driveForm, setDriveForm] = useState({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveFiles, setDriveFiles] = useState(null);
@@ -297,7 +300,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           <div className="card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
-            <p style={{ fontSize: 13.5, color: 'var(--green-dark)', fontWeight: 700, background: 'var(--green-soft)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال.</p>
+            <p style={{ fontSize: 13.5, color: 'var(--green-dark)', fontWeight: 700, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال وعند إغلاق التطبيق — وعند اختلاف الأجهزة تُدمج القيود (مبيعات/مشتريات/مصروفات…) بأمان بدل الاستبدال، فلا يُفقد أي قيد أُدخل على أي جهاز.</p>
+            <p style={{ fontSize: 13, color: 'var(--green-dark)', background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>
+              🗄️ التخزين الدائم الاحتياطي (IndexedDB): {idbInfo ? <>مفعّل — آخر مرآة تلقائية لقاعدة بياناتك بتاريخ {fmtDateTime(new Date(idbInfo.at).toISOString())}، ويعمل حتى لو امتلأت مساحة المتصفح أو كبرت البيانات جداً جداً.</> : 'سيظهر هنا آخر حفظ تلقائي بمجرد أول تعديل على البيانات — طبقة حماية إضافية تعمل بجانب الحفظ المحلي والمزامنة السحابية.'}
+            </p>
             <div className="row">
               <button type="button" className="btn" onClick={exportBackup}>📥 تنزيل نسخة احتياطية JSON</button>
               <button type="button" className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
@@ -388,10 +394,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>2.9.0</b></li>
+              <li>إصدار جنة ماركت: <b>2.10.0</b></li>
             </ul>
             <div style={{ marginTop: 14 }}>
-              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — إصدار 2.9.0 (تحميل مباشر)</a>
+              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — إصدار 2.10.0 (تحميل مباشر)</a>
               <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, margin: '10px 0 0' }}>رابط مباشر ثابت من صفحة إصدارات المشروع الرسمية: <span dir="ltr">github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk</span> — الرابط نفسه لا يتغير أبداً ويفتح دائماً <b>آخر إصدار منشور</b>، فيُحدَّث تلقائياً مع كل تطوير جديد. نزّله على الموبايل وثبّته مباشرة.</p>
             </div>
           </div>

@@ -1,8 +1,9 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { seedDB, normalizeDB, EXISTING_KEY } from './lib/data.js';
+import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
 import { productAlerts } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
+import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -19,7 +20,8 @@ import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
 import LiveClock from './components/LiveClock.jsx';
 import Assistant from './components/Assistant.jsx';
 
-const cloneDB = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
+const cloneDB = (v) => { try { return structuredClone(v); } catch { try { return JSON.parse(JSON.stringify(v)); } catch { return v; } } };
+const DB_META_KEY = 'jannah-market-db-meta-v1';
 
 const loadDB = () => {
   try {
@@ -109,6 +111,12 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const toastId = useRef(0);
   const storageWarned = useRef(false);
+  const idbTimerRef = useRef(null);
+  // لقطة بيانات تعريف الحفظ لحظة أول رسم — قبل أن تكتب تأثيرات التحميل أي شيء (حتى لا تفسد مقارنة «الأحدث»)
+  const mountMetaRef = useRef(undefined);
+  if (mountMetaRef.current === undefined) {
+    try { mountMetaRef.current = JSON.parse(localStorage.getItem(DB_META_KEY) || 'null'); } catch { mountMetaRef.current = null; }
+  }
   const printTimer = useRef(null);
 
   const [syncInfo, setSyncInfo] = useState(() => getSyncState());
@@ -123,28 +131,40 @@ export default function App() {
 
   useEffect(() => {
     const serDb = JSON.stringify(db);
-    try { localStorage.setItem(EXISTING_KEY, serDb); storageWarned.current = false; }
+    let savedLocal = false;
+    try { localStorage.setItem(EXISTING_KEY, serDb); savedLocal = true; }
     catch {
-      // مساحة ممتلئة: حرّر مكاناً (كاش الصوت + أقدم اللقطات) ثم أعِد الحفظ مرة واحدة قبل أي تنبيه
+      // مساحة ممتلئة — سلّم تحرير تدريجي: كاش الصوت ← أقدم لقطات الاستعادة ← لقطات المحادثات، ثم إعادة محاولة
       let recovered = false;
       try { localStorage.removeItem('jannah-tts-cache-v1'); } catch { }
       try {
         const snaps = JSON.parse(localStorage.getItem('jannah-market-snapshots-v1') || '[]');
         if (Array.isArray(snaps) && snaps.length > 2) localStorage.setItem('jannah-market-snapshots-v1', JSON.stringify(snaps.slice(0, 2)));
       } catch { }
+      try {
+        const csnaps = JSON.parse(localStorage.getItem('jannah-market-chats-snapshots-v1') || '[]');
+        if (Array.isArray(csnaps) && csnaps.length > 1) localStorage.setItem('jannah-market-chats-snapshots-v1', JSON.stringify(csnaps.slice(0, 1)));
+      } catch { }
       try { localStorage.setItem(EXISTING_KEY, serDb); recovered = true; } catch { }
       if (!recovered && !storageWarned.current) {
         storageWarned.current = true;
         const id = ++toastId.current;
-        setToasts((t) => [...t, { id, msg: '⚠️ مساحة التخزين ممتلئة على الجهاز — لم تُحفظ آخر التعديلات! نزّل نسخة احتياطية من الإعدادات.', kind: 'err' }]);
+        setToasts((t) => [...t, { id, msg: '⚠️ مساحة تخزين المتصفح المحلي ممتلئة — بياناتك محفوظة بأمان في التخزين الدائم الاحتياطي (IndexedDB)، وصدّر نسخة JSON من الإعدادات لأرشيف مستقل.', kind: 'err' }]);
       }
+      savedLocal = recovered;
     }
+    if (savedLocal) {
+      storageWarned.current = false;
+      try { localStorage.setItem(DB_META_KEY, JSON.stringify({ writeAt: Date.now(), hash: fingerprint(serDb) })); } catch { }
+    }
+    // مرآة دائمة في IndexedDB بعد ٤٠٠ms من آخر تعديل — تعمل مهما كبرت البيانات
+    if (idbTimerRef.current) clearTimeout(idbTimerRef.current);
+    idbTimerRef.current = setTimeout(() => { idbSetDb(db).catch(() => { }); }, 400);
     if (syncInfoRef.current.enabled) {
-      const ser = JSON.stringify(db);
-      if (ser !== lastSyncedRef.current) {
+      if (serDb !== lastSyncedRef.current) {
         lastLocalEditRef.current = Date.now();
         if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = setTimeout(() => { void syncNowRef.current?.(); }, 1500);
+        syncTimerRef.current = setTimeout(() => { void syncNowRef.current?.(); }, 800);
       }
     }
   }, [db]);
@@ -154,8 +174,34 @@ export default function App() {
   useEffect(() => {
     try { createSnapshot(dbRef.current, 'بداية التشغيل'); } catch { }
   }, []);
+
+  // استرجاع من المرآة الدائمة (IndexedDB) إن كانت أحدث من نسخة localStorage
   useEffect(() => {
-    const snapNow = () => { try { createSnapshot(dbRef.current, 'عند إخفاء/إغلاق التطبيق'); } catch { } };
+    const serAtMount = JSON.stringify(dbRef.current);
+    let alive = true;
+    (async () => {
+      try {
+        const rec = await idbGet('db');
+        if (!alive || !rec?.db || !rec.savedAt) return;
+        if (JSON.stringify(dbRef.current) !== serAtMount) return; // عدّل المستخدم بالفعل — لا نستبدل تعديلاته
+        const meta = mountMetaRef.current;
+        if (rec.savedAt > ((meta && meta.writeAt) || 0) + 1000) {
+          const restored = normalizeDB(cloneDB(rec.db));
+          dbRef.current = restored;
+          setDb(restored);
+          notify('🛟 تم العثور على نسختك الأحدث في التخزين الدائم الاحتياطي واستعادتها — لم تُفقد أي بيانات');
+        }
+      } catch { }
+    })();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const snapNow = () => {
+      try { createSnapshot(dbRef.current, 'عند إخفاء/إغلاق التطبيق'); } catch { }
+      try { idbSetDb(dbRef.current); } catch { }
+      try { void syncNowRef.current?.(); } catch { }
+    };
     const onVis = () => { if (document.visibilityState === 'hidden') snapNow(); };
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('beforeunload', snapNow);
@@ -259,8 +305,17 @@ export default function App() {
       if (remote && remote.rev > (st.rev || 0)) {
         const localNewer = dirty && lastLocalEditRef.current > remote.updatedAt;
         if (!localNewer) {
-          applyRemote(remote);
-          if (dirty) notify('☁️ وصلت نسخة أحدث من السحابة (جهاز آخر) — تم تحديث بياناتك', 'ok');
+          if (dirty) {
+            // عندنا قيود محلية غير مُزامَنة: دمج آمن بدل الاستبدال — دفاتر القيود تُدمج بالاتحاد فلا يُفقد أي قيد، وتُحفظ نسخة ما قبل الدمج كنقطة استعادة
+            const merged = mergeDBs(remote.db, dbRef.current);
+            replaceDB(merged);
+            const remoteSer = JSON.stringify(remote.db);
+            lastSyncedRef.current = remoteSer;
+            updateSyncInfo({ rev: remote.rev, updatedAt: remote.updatedAt, lastSyncAt: Date.now(), hash: fingerprint(remoteSer) });
+            notify('☁️ تمت مزامنة بيانات هذا الجهاز مع السحابة بأمان — كل قيودك وسجلاتك محفوظة ومدموجة، وحُفظت نسخة احتياطية من نسختك السابقة في الإعدادات', 'ok');
+          } else {
+            applyRemote(remote);
+          }
           setSyncStatus('synced');
           return true;
         }

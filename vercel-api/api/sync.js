@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 const RTDB_URL = (process.env.FIREBASE_RTDB_URL || 'https://ahmed-planner-705c5-default-rtdb.europe-west1.firebasedatabase.app').replace(/\/$/, '');
 const CODE_RE = /^jm-[0-9a-f]{32}$/;
-const MAX_DB_CHARS = 6000000;
+const MAX_DB_CHARS = 24000000;
 
 const cors = (res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
