@@ -355,27 +355,46 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   const key = geminiKey();
   if (!key) throw new Error('gemini key missing');
   const started = Date.now();
+  const GC = (model, opts) => () => geminiGenerateContent(model, voiceName, text, ratePct, key, opts);
   const attempts = [
-    { name: 'gc38voice', run: () => geminiGenerateContent('gemini-3.8-flash-tts', voiceName, text, ratePct, key, { ms: 14000, shape: 'voice', styledPart: true }) },
-    { name: 'gc38lite', run: () => geminiGenerateContent('gemini-3.8-flash-lite-tts', voiceName, text, ratePct, key, { ms: 10000, shape: 'voice', styledPart: true }) },
+    { name: 'gc38voice', run: GC('gemini-3.8-flash-tts', { ms: 12000, shape: 'voice', styledPart: true }) },
+    { name: 'gc38lite', run: GC('gemini-3.8-flash-lite-tts', { ms: 10000, shape: 'voice', styledPart: true }) },
+    { name: 'gc31', run: GC('gemini-3.1-flash-tts-preview', { ms: 10000, shape: 'voice', styledPart: true }) },
     { name: 'interactions', run: () => geminiInteractions('gemini-3.8-flash-tts', voiceName, text, ratePct, key) },
-    { name: 'gc25', run: () => geminiGenerateContent('gemini-2.5-flash-tts', voiceName, text, ratePct, key, { ms: 9000, shape: 'prebuilt', lang: false }) },
+    { name: 'pro25pre', run: GC('gemini-2.5-pro-tts', { ms: 10000, shape: 'prebuilt', styledPart: false }) },
+    { name: 'pro25voice', run: GC('gemini-2.5-pro-tts', { ms: 8000, shape: 'voice', styledPart: true }) },
+    { name: 'gc25', run: GC('gemini-2.5-flash-tts', { ms: 8000, shape: 'prebuilt', styledPart: false, lang: false }) },
   ];
-  let lastErr = null;
-  const summary = [];
-  for (const att of attempts) {
-    if (Date.now() - started > 28000) break;
-    try {
-      const out = await att.run();
-      return { ...out, model: att.name };
-    } catch (e) {
-      lastErr = e;
-      summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 40)}`);
-      console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 220));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function runList(list, summary) {
+    let lastErr = null;
+    for (const att of list) {
+      if (Date.now() - started > 38000) break;
+      try {
+        const out = await att.run();
+        return { ...out, model: att.name };
+      } catch (e) {
+        lastErr = e;
+        summary.push(`${att.name}:${e?.status || String(e?.message || 'err').slice(0, 32)}`);
+        console.error('tts gemini attempt failed:', att.name, String(e?.message || e).slice(0, 180));
+      }
     }
+    if (lastErr) lastErr.summary = summary.join(' | ').slice(0, 230);
+    return { error: lastErr };
   }
-  if (lastErr) lastErr.summary = summary.join(' | ').slice(0, 230);
-  throw lastErr || new Error('gemini failed');
+  const summary = [];
+  let res = await runList(attempts, summary);
+  if (res && !res.error) return res;
+  // كل المحاولات تعثّرت غالباً بحصة اللحظة (429): تنفّس قصير ثم فرصة ثانية لأسرع المسارات
+  const all429 = summary.length > 0 && summary.every((x) => x.includes(':429'));
+  if (all429 && Date.now() - started < 30000) {
+    console.error('tts gemini: all 429 — breathing 7s then retrying top attempts');
+    await sleep(7000);
+    const res2 = await runList(attempts.slice(0, 3), summary);
+    if (res2 && !res2.error) return res2;
+    res = res2;
+  }
+  throw (res?.error) || new Error('gemini failed');
 }
 
 // حد حماية بسيط من الإساءة (لكل نسخة دافئة من الدالة)

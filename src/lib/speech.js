@@ -176,20 +176,41 @@ export function stopNeuralSpeech() {
   try { neuralAudio?.pause(); } catch { }
 }
 
-async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal) {
+async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 1) {
   const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
   if (neuralCache.has(key)) return neuralCache.get(key);
-  const res = await fetch(TTS_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
-    signal,
-  });
-  if (!res.ok) throw new Error(`tts http ${res.status}`);
-  const blob = await res.blob();
-  if (!blob || blob.size < 400) throw new Error('tts empty audio');
+  const doFetch = async () => {
+    const res = await fetch(TTS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`tts http ${res.status}`);
+    const provider = res.headers?.get?.('x-tts-provider') || '';
+    const blob = await res.blob();
+    if (!blob || blob.size < 400) throw new Error('tts empty audio');
+    return { blob, provider };
+  };
+  let { blob, provider } = await doFetch();
+  // لو سقط الخادم احتياطياً (حصة جيميني لحظياً) نعيد الطلب بعد تنفّس قصير —
+  // للدفعات التالية يحدث ذلك أثناء تشغيل السابقة فلا تأخير محسوساً، وللأولى محاولة واحدة
+  const retryDelays = [4000, 9000];
+  for (let attempt = 0; attempt < retries && voice.startsWith('gemini-') && provider.includes('gemini-failed'); attempt++) {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(resolve, retryDelays[attempt] ?? 9000);
+      signal?.addEventListener?.('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('aborted', 'AbortError'));
+      }, { once: true });
+    });
+    try {
+      const again = await doFetch();
+      if (!again.provider.includes('gemini-failed')) { blob = again.blob; provider = again.provider; break; }
+    } catch { break; }
+  }
   neuralCache.set(key, blob);
-  if (neuralCache.size > 30) neuralCache.delete(neuralCache.keys().next().value);
+  if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
   return blob;
 }
 
@@ -205,7 +226,7 @@ export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-a
   audio.preload = 'auto';
   neuralAudio = audio;
   const ratePct = rateToProsody(rate);
-  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), voice, ctrl.signal);
+  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), voice, ctrl.signal, i === 0 ? 1 : 2);
   let pending = getBlob(0);
   for (let i = 0; i < chunks.length; i++) {
     const blob = await pending;

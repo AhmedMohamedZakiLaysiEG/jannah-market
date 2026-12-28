@@ -622,7 +622,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     const token = ++speakTokenRef.current;
     // نطق على دفعات بجمل كاملة: الأساسي صوت «سلمى» البشري عبر البروكسي،
     // وعند أي تعذّر (لا إنترنت مثلاً) يُكمل صوت الجهاز من نفس نقطة التوقف
-    const chunks = chunkForSpeech(clean, (voice || speechVoiceRef.current).startsWith('gemini-') ? 450 : 200);
+    const chunks = chunkForSpeech(clean, (voice || speechVoiceRef.current).startsWith('gemini-') ? 700 : 200);
     let finished = false;
     const finish = () => {
       if (finished) return;
