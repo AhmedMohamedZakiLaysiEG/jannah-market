@@ -15,7 +15,11 @@ a{color:var(--green)}
 .app-shell{display:flex;min-height:100vh}
 .sidebar{width:262px;flex:0 0 262px;background:linear-gradient(180deg,var(--green-dark),var(--green) 55%,#0d7a42);color:#eafff1;position:sticky;top:0;height:100vh;height:100dvh;display:flex;flex-direction:column;padding:18px 14px;overflow-y:auto}
 .brand{display:flex;align-items:center;gap:10px;padding:6px 8px 16px;border-bottom:1px solid rgba(255,255,255,.18);margin-bottom:14px}
-.brand .logo{width:52px;height:52px;border-radius:14px;background:#fffdf6;display:grid;place-items:center;font-size:27px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.brand .logo{width:52px;height:52px;border-radius:14px;background:#fffdf6;display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden}
+.brand .logo img{width:100%;height:100%;object-fit:contain;display:block}
+.receipt-logo{width:64px;height:64px;object-fit:contain}
+.invoice-logo{width:58px;height:58px;object-fit:contain;display:block;margin-bottom:6px}
+.report-logo{width:52px;height:52px;object-fit:contain;display:block;margin-bottom:6px}
 .brand h1{font-size:21px;margin:0;line-height:1.15;color:#fff}
 .brand small{color:#b7e4c7;font-size:12px}
 .nav{display:flex;flex-direction:column;gap:3px}
@@ -166,7 +170,7 @@ tr:hover td{background:#faf6ec}
   .app-shell{flex-direction:column}
   .sidebar{width:100%;height:auto;position:sticky;top:0;z-index:50;padding:10px 12px}
   .brand{border:0;padding:0 2px 8px;margin-bottom:6px}
-  .brand .logo{width:40px;height:40px;font-size:21px}
+  .brand .logo{width:40px;height:40px}
   .brand h1{font-size:17px}
   .nav{flex-direction:row;overflow-x:auto;padding-bottom:5px}
   .nav button{white-space:nowrap;width:auto;padding:8px 11px;font-size:13.5px}

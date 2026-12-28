@@ -298,7 +298,7 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="logo">🛒</div>
+          <div className="logo"><img src="./logo.png" alt="جنة ماركت" /></div>
           <div>
             <h1>{db.settings.storeName || 'جنة ماركت'}</h1>
             <small>نظام إدارة السوبر ماركت المتكامل</small>
@@ -362,6 +362,7 @@ export default function App() {
         {print?.kind === 'labels' && <LabelsSheet db={db} items={print.payload} />}
         {print?.kind === 'report' && (
           <div className="a4">
+            <img className="report-logo" src="./logo.png" alt="" />
             <h4>{print.payload.title}</h4>
             <div style={{ color: '#555', fontSize: 12, marginBottom: 10 }}>{db.settings.storeName} · {db.settings.phone}</div>
             <table>

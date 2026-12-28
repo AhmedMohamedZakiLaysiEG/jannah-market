@@ -98,7 +98,7 @@ export function Receipt({ db, sale }) {
   const included = taxIncludedOf(db, sale);
   return (
     <div className="receipt">
-      <div style={{ textAlign: 'center', fontSize: 26 }}>🛒</div>
+      <div style={{ textAlign: 'center' }}><img className="receipt-logo" src="./logo.png" alt="جنة ماركت" /></div>
       <h4>{s.storeName}</h4>
       {isReturn(sale) && <div style={{ textAlign: 'center', fontWeight: 900, color: '#b91c1c', border: '1.5px solid #b91c1c', borderRadius: 8, padding: '3px 8px', marginTop: 4 }}>⚠️ إيصال مرتجع بيع</div>}
       <div className="c">
@@ -151,6 +151,7 @@ export function InvoiceA4({ db, sale }) {
     <div className="a4">
       <div className="spread">
         <div>
+          <img className="invoice-logo" src="./logo.png" alt="" />
           <h4>{s.storeName} — {isReturn(sale) ? 'إشعار مرتجع بيع' : 'فاتورة ضريبية'}</h4>
           <div style={{ color: '#555', fontSize: 13 }}>{s.address} · تليفون: {s.phone}{s.taxId && ` · رقم ضريبي: ${s.taxId}`}</div>
         </div>
