@@ -1,5 +1,6 @@
 
 export const RTDB_URL = 'https://ahmed-planner-705c5-default-rtdb.europe-west1.firebasedatabase.app';
+export const SYNC_API_URL = 'https://jannah-market-api.vercel.app';
 export const SYNC_KEY = 'jannah-market-sync-v1';
 export const STORE_CODE_RE = /^jm-[0-9a-f]{32}$/i;
 
@@ -87,7 +88,7 @@ const parseNode = (json) => {
   return { db, rev, updatedAt, by: json.by || '', v: json.v || 1 };
 };
 
-export async function fetchRemote(storeId) {
+async function fetchRemoteDirect(storeId) {
   const res = await fetch(nodeUrl(storeId), { headers: { Accept: 'application/json' } });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`تعذّر الاتصال بالسحابة (HTTP ${res.status})`);
@@ -95,7 +96,7 @@ export async function fetchRemote(storeId) {
   return parseNode(json);
 }
 
-export async function pushRemote(storeId, dbObj, deviceId, baseRev) {
+async function pushRemoteDirect(storeId, dbObj, deviceId, baseRev) {
   const payload = {
     db: JSON.stringify(dbObj),
     rev: (Number(baseRev) || 0) + 1,
@@ -112,4 +113,63 @@ export async function pushRemote(storeId, dbObj, deviceId, baseRev) {
   const echoed = await res.json().catch(() => payload);
   const node = parseNode(echoed);
   return node || { db: dbObj, rev: payload.rev, updatedAt: payload.updatedAt, by: payload.by };
+}
+
+const apiHeaders = (code) => ({ Accept: 'application/json', ...(code ? { 'x-pairing-code': code } : {}) });
+
+export async function fetchSyncHealth() {
+  const res = await fetch(`${SYNC_API_URL}/api/health`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fetchRemoteMeta(storeId) {
+  const res = await fetch(`${SYNC_API_URL}/api/sync?meta=1`, { headers: apiHeaders(storeId) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json().catch(() => null);
+  if (!json || typeof json !== 'object') throw new Error('invalid meta');
+  return { rev: Number(json.rev) || 0, updatedAt: Number(json.updatedAt) || 0, by: json.by || '', v: json.v || 1, size: Number(json.size) || 0 };
+}
+
+export async function createPairingCode(dbObj, deviceId) {
+  const res = await fetch(`${SYNC_API_URL}/api/sync`, {
+    method: 'POST',
+    headers: { ...apiHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ db: JSON.stringify(dbObj), by: deviceId || '' }),
+  });
+  if (!res.ok) throw new Error(`تعذّر إنشاء كود الربط عبر الخادم (HTTP ${res.status})`);
+  const json = await res.json().catch(() => null);
+  const code = normalizeStoreCode(json?.code || '');
+  if (!isValidStoreCode(code)) throw new Error('استجابة غير صالحة من خادم الربط');
+  return code;
+}
+
+export async function fetchRemote(storeId) {
+  try {
+    const res = await fetch(`${SYNC_API_URL}/api/sync`, { headers: apiHeaders(storeId) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const node = parseNode(await res.json().catch(() => null));
+    if (!node) throw new Error('invalid node');
+    return node;
+  } catch {
+    return fetchRemoteDirect(storeId);
+  }
+}
+
+export async function pushRemote(storeId, dbObj, deviceId, baseRev) {
+  try {
+    const res = await fetch(`${SYNC_API_URL}/api/sync`, {
+      method: 'PUT',
+      headers: { ...apiHeaders(storeId), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ db: JSON.stringify(dbObj), rev: (Number(baseRev) || 0) + 1, updatedAt: Date.now(), by: deviceId || '' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const node = parseNode(await res.json().catch(() => null));
+    if (!node) throw new Error('invalid node');
+    return node;
+  } catch {
+    return pushRemoteDirect(storeId, dbObj, deviceId, baseRev);
+  }
 }

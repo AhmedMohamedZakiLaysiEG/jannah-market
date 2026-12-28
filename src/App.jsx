@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import { seedDB, normalizeDB, EXISTING_KEY } from './lib/data.js';
-import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote } from './lib/sync.js';
+import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
 import { productAlerts } from './lib/utils.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -171,9 +171,19 @@ export default function App() {
     syncInFlightRef.current = true;
     setSyncStatus('syncing');
     try {
-      const remote = await fetchRemote(st.storeId);
       const serNow = JSON.stringify(dbRef.current);
       const dirty = st.hash ? fingerprint(serNow) !== st.hash : (lastSyncedRef.current !== null && serNow !== lastSyncedRef.current);
+      if (!dirty && (st.rev || 0) > 0) {
+        try {
+          const meta = await fetchRemoteMeta(st.storeId);
+          if (meta && meta.rev === (st.rev || 0)) {
+            lastSyncedRef.current = serNow;
+            setSyncStatus('synced');
+            return true;
+          }
+        } catch { /* fall through to the full fetch */ }
+      }
+      const remote = await fetchRemote(st.storeId);
       if (remote && remote.rev > (st.rev || 0)) {
         const localNewer = dirty && lastLocalEditRef.current > remote.updatedAt;
         if (!localNewer) {
@@ -210,9 +220,13 @@ export default function App() {
     syncInFlightRef.current = true;
     setSyncStatus('syncing');
     try {
-      let storeId = genStoreId();
-      for (let i = 0; i < 3; i++) { const ex = await fetchRemote(storeId); if (!ex) break; storeId = genStoreId(); }
       const deviceId = syncInfoRef.current.deviceId || genDeviceId();
+      let storeId = '';
+      try { storeId = await createPairingCode(cloneDB(dbRef.current), deviceId); }
+      catch {
+        storeId = genStoreId();
+        for (let i = 0; i < 3; i++) { const ex = await fetchRemote(storeId); if (!ex) break; storeId = genStoreId(); }
+      }
       updateSyncInfo({ storeId, deviceId, enabled: true, rev: 0, updatedAt: 0, hash: '' });
       const snapshot = cloneDB(dbRef.current);
       const node = await pushRemote(storeId, snapshot, deviceId, 0);

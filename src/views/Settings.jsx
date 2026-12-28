@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
 import { seedDB } from '../lib/data.js';
+import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 
@@ -10,6 +11,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
   const importRef = useRef(null);
   const [pairCode, setPairCode] = useState(sync?.pendingCode || '');
   const [syncBusy, setSyncBusy] = useState(false);
+  const [apiHealth, setApiHealth] = useState('checking');
+
+  useEffect(() => {
+    let alive = true;
+    fetchSyncHealth()
+      .then(() => { if (alive) setApiHealth('online'); })
+      .catch(() => { if (alive) setApiHealth('offline'); });
+    return () => { alive = false; };
+  }, []);
 
   const syncStateText = !sync?.info?.storeId
     ? 'غير مفعّلة بعد'
@@ -132,6 +142,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
               وبدون إنترنت تُحفظ البيانات محلياً ثم تُزامَن تلقائياً عند عودة الاتصال.
             </p>
             <div className="alertbox ok">الحالة: <b>{syncStateText}</b> · آخر مزامنة: {lastSyncText}</div>
+            <p style={{ fontSize: 13, color: 'var(--muted)', margin: '8px 0 0' }}>
+              ☁️ خدمة المزامنة عبر Vercel:{' '}
+              {apiHealth === 'online'
+                ? <b style={{ color: 'var(--ok)' }}>متصلة ✓</b>
+                : apiHealth === 'offline'
+                  ? <b style={{ color: 'var(--warn)' }}>غير متاحة حالياً — المزامنة المباشرة تعمل كاحتياطي</b>
+                  : 'جارٍ التحقق…'}
+            </p>
 
             {sync?.info?.storeId ? (
               <>
@@ -181,7 +199,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync }) {
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>1.2.2</b></li>
+              <li>إصدار جنة ماركت: <b>1.2.3</b></li>
             </ul>
           </div>
         </div>
