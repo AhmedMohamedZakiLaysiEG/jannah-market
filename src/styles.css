@@ -224,3 +224,9 @@ tr:hover td{background:#faf6ec}
   .assistant-panel{height:calc(100dvh - 16px);width:100%}
   .assistant-fab{bottom:16px;inset-inline-end:16px;width:60px;height:60px}
 }
+
+.asst-thumb{max-width:230px;width:100%;border-radius:11px;display:block;margin-bottom:7px;border:1px solid rgba(255,255,255,.35)}
+.asst-imgdraft{display:flex;align-items:center;gap:9px;padding:8px 12px;background:#fbf8ef;font-size:12px;color:var(--muted)}
+.asst-imgdraft img{width:44px;height:44px;object-fit:cover;border-radius:9px;border:1px solid var(--line)}
+.asst-imgdraft span{flex:1;line-height:1.6}
+.asst-imgdraft button{background:#fff;border:1px solid var(--line);border-radius:8px;width:28px;height:28px;cursor:pointer;font-weight:800;color:var(--danger)}

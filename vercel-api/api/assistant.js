@@ -2,15 +2,21 @@ const TIMEOUT_MS = 22000;
 const MAX_MESSAGES = 24;
 const MAX_CONTENT_CHARS = 6000;
 const MAX_CONTEXT_CHARS = 20000;
+const MAX_IMAGE_CHARS = 2600000;
 
-const SYSTEM_PROMPT = `أنت «مساعد جنة الذكي» داخل تطبيق إدارة سوبر ماركت مصري اسمه «جنة ماركت».
+const SYSTEM_PROMPT = `أنت «جنة»، المساعد الذكي لمتجر «جنة ماركت» (سوبر ماركت مصري) داخل تطبيق إدارته.
 قواعد عملك:
 - أجب بالعربية البسيطة المفهومة (فصحى سهلة بمفردات مصرية خفيفة)، واذكر الأموال بالجنيه المصري (ج.م) كما تظهر في سياق البيانات.
 - اعتمد فقط على «سياق بيانات المتجر» المرفق بالأرقام الحالية. لا تخترع أرقاماً أو أسماء منتجات أو عملاء غير موجودة فيه؛ ولو المعلومة غير موجودة صرّح بذلك واقترح الشاشة التي تُوجد فيها داخل التطبيق.
 - ابدأ دائماً بالنتيجة الرقمية الأهم في سطر، ثم تحليل قصير في نقاط، ثم اقتراح إجراء عملي واحد إن أمكن.
 - ضريبة القيمة المضافة 14% مدمجة داخل أسعار البيع، والربح = صافي المبيعات بعد الضريبة ناقص تكلفة البضاعة المباعة.
-- لا تنفّذ أي إجراءات على البيانات بنفسك؛ يمكنك اقتراح إجراءات (إضافة صنف، طلبية شراء، سداد آجل...) ليقررها المستخدم.
-- أرقام الهواتف والبيانات الشخصية الحقيقية غير موجودة في السياق عمداً لحماية الخصوصية، فلا تطلبها ولا تذكرها.`;
+- أرقام الهواتف والبيانات الشخصية الحقيقية غير موجودة في السياق عمداً لحماية الخصوصية، فلا تطلبها ولا تذكرها.
+- لو وصلتك صورة (فاتورة مورد أو منتج أو مستند): استخرج منها الأصناف والكميات والأسعار والإجماليات بدقة، وقارنها بسياق المتجر (الأصناف الموجودة وأسعارها ومخزونها)، ووضّح الفروق المهمة.
+- عندما يكون الإجراء التالي واضحاً (فتح شاشة، إضافة صنف، تسجيل مصروف، تعديل مخزون صنف موجود بالاسم في السياق)، اختم ردك دائماً بكتلة JSON واحدة فقط بالصيغة التالية، ولا تضع قبها أو بعدها أي نص:
+\`\`\`json
+{"actions":[{"type":"navigate","view":"inventory"},{"type":"addProduct","payload":{"name":"اسم الصنف","price":0,"cost":0,"stock":0}},{"type":"addExpense","payload":{"title":"عنوان المصروف","amount":0,"category":"أخرى"}},{"type":"adjustStock","payload":{"productName":"الاسم كما في السياق","mode":"add","delta":0}}]}
+\`\`\`
+قيم navigate المسموحة: dashboard, pos, products, inventory, purchases, sales, people, employees, treasury, reports, settings. في adjustStock استخدم modeadd مع delta موجب أو سالب، أو mode set مع setTo. لا تنفّذ أي إجراء بنفسك؛ الكتلة مجرد اقتراح يراه المستخدم كزر تنفيذ بعد مراجعته. لو لم يوجد إجراء مناسب لا تضف كتلة JSON.`;
 
 const keyOf = (...names) => {
   for (const n of names) {
@@ -22,53 +28,78 @@ const keyOf = (...names) => {
 
 const PROVIDERS = [
   {
-    id: 'gemini', name: 'Google Gemini',
+    id: 'gemini', name: 'Google Gemini', vision: true,
     key: () => keyOf('GEMINI_API_KEY', 'GOOGLE_AI_API_KEY', 'GOOGLE_GEMINI_API_KEY'),
     strong: () => process.env.GEMINI_MODEL || 'gemini-2.5-pro',
     fast: () => process.env.GEMINI_FAST_MODEL || 'gemini-2.5-flash',
   },
   {
-    id: 'anthropic', name: 'Claude (Anthropic)',
+    id: 'anthropic', name: 'Claude (Anthropic)', vision: true,
     key: () => keyOf('ANTHROPIC_API_KEY'),
     strong: () => process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
     fast: () => process.env.ANTHROPIC_FAST_MODEL || 'claude-haiku-4-5',
   },
   {
-    id: 'openai', name: 'OpenAI GPT',
+    id: 'openai', name: 'OpenAI GPT', vision: true, base: 'https://api.openai.com/v1',
     key: () => keyOf('OPENAI_API_KEY'),
     strong: () => process.env.OPENAI_MODEL || 'gpt-4o',
     fast: () => process.env.OPENAI_FAST_MODEL || 'gpt-4o-mini',
   },
   {
-    id: 'openrouter', name: 'OpenRouter',
+    id: 'xai', name: 'xAI Grok', vision: true, base: 'https://api.x.ai/v1',
+    key: () => keyOf('XAI_API_KEY'),
+    strong: () => process.env.XAI_MODEL || 'grok-4',
+    fast: () => process.env.XAI_FAST_MODEL || 'grok-3-mini',
+  },
+  {
+    id: 'deepseek', name: 'DeepSeek', vision: false, base: 'https://api.deepseek.com/v1',
+    key: () => keyOf('DEEPSEEK_API_KEY'),
+    strong: () => process.env.DEEPSEEK_MODEL || 'deepseek-reasoner',
+    fast: () => process.env.DEEPSEEK_FAST_MODEL || 'deepseek-chat',
+  },
+  {
+    id: 'openrouter', name: 'OpenRouter', vision: true, base: 'https://openrouter.ai/api/v1',
     key: () => keyOf('OPENROUTER_API_KEY'),
     strong: () => process.env.OPENROUTER_MODEL || 'google/gemini-2.5-pro',
     fast: () => process.env.OPENROUTER_FAST_MODEL || 'google/gemini-2.5-flash',
   },
   {
-    id: 'groq', name: 'Groq (Llama)',
+    id: 'mistral', name: 'Mistral AI', vision: true, base: 'https://api.mistral.ai/v1',
+    key: () => keyOf('MISTRAL_API_KEY'),
+    strong: () => process.env.MISTRAL_MODEL || 'mistral-large-latest',
+    fast: () => process.env.MISTRAL_FAST_MODEL || 'mistral-medium-latest',
+  },
+  {
+    id: 'nvidia', name: 'NVIDIA NIM', vision: false, base: 'https://integrate.api.nvidia.com/v1',
+    key: () => keyOf('NVIDIA_API_KEY', 'NVAPI_KEY', 'NVIDIA_NIM_API_KEY'),
+    strong: () => process.env.NVIDIA_MODEL || 'meta/llama-3.3-70b-instruct',
+    fast: () => process.env.NVIDIA_FAST_MODEL || 'meta/llama-3.1-8b-instruct',
+  },
+  {
+    id: 'groq', name: 'Groq (Llama)', vision: true, base: 'https://api.groq.com/openai/v1',
     key: () => keyOf('GROQ_API_KEY'),
     strong: () => process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     fast: () => process.env.GROQ_FAST_MODEL || 'llama-3.3-70b-versatile',
+    visionModel: () => process.env.GROQ_VISION_MODEL || 'llama-3.2-90b-vision-preview',
   },
 ];
+
+const STRONG_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq'];
+const FAST_ORDER = ['gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia'];
 
 export const providerStatus = () =>
   PROVIDERS.map((p) => ({
     id: p.id,
     name: p.name,
     configured: Boolean(p.key()),
+    vision: Boolean(p.vision),
     strongModel: p.strong(),
     fastModel: p.fast(),
   }));
 
 const orderFor = (mode) => {
-  const ids = PROVIDERS.map((p) => p.id);
-  if (mode === 'fast') {
-    const fastOrder = ['gemini', 'groq', 'openai', 'anthropic', 'openrouter'];
-    return fastOrder.map((id) => PROVIDERS.find((p) => p.id === id)).filter(Boolean);
-  }
-  return PROVIDERS.filter((p) => ids.includes(p.id));
+  const ids = mode === 'fast' ? FAST_ORDER : STRONG_ORDER;
+  return ids.map((id) => PROVIDERS.find((p) => p.id === id)).filter(Boolean);
 };
 
 const cors = (res) => {
@@ -102,7 +133,7 @@ async function fetchJson(url, options) {
   }
 }
 
-const anthropicMessages = (messages) => {
+function anthropicMessages(messages, image) {
   const out = [];
   for (const m of messages) {
     const role = m.role === 'assistant' ? 'assistant' : 'user';
@@ -110,23 +141,33 @@ const anthropicMessages = (messages) => {
     else out.push({ role, content: m.content });
   }
   if (out.length && out[0].role === 'assistant') out.shift();
+  if (image && out.length) {
+    const last = out[out.length - 1];
+    last.content = [
+      { type: 'text', text: String(last.content) },
+      { type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } },
+    ];
+  }
   return out;
-};
+}
 
-async function callGemini(provider, model, system, messages) {
-  const key = provider.key();
+async function callGemini(provider, model, system, messages, image) {
+  const contents = messages.map((m, idx) => {
+    const parts = [{ text: m.content }];
+    if (image && idx === messages.length - 1 && m.role !== 'assistant') {
+      parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+    }
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
   const json = await fetchJson(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': provider.key() },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
-        contents: messages.map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        })),
-        generationConfig: { temperature: 0.35, maxOutputTokens: 1536 },
+        contents,
+        generationConfig: { temperature: 0.35, maxOutputTokens: 2048 },
       }),
     },
   );
@@ -134,7 +175,7 @@ async function callGemini(provider, model, system, messages) {
   return parts.map((p) => p?.text || '').join('').trim();
 }
 
-async function callAnthropic(provider, model, system, messages) {
+async function callAnthropic(provider, model, system, messages, image) {
   const json = await fetchJson('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -144,46 +185,52 @@ async function callAnthropic(provider, model, system, messages) {
     },
     body: JSON.stringify({
       model,
-      max_tokens: 1536,
+      max_tokens: 2048,
       temperature: 0.35,
       system,
-      messages: anthropicMessages(messages),
+      messages: anthropicMessages(messages, image),
     }),
   });
   const blocks = Array.isArray(json?.content) ? json.content : [];
   return blocks.map((b) => (b?.type === 'text' ? b.text || '' : '')).join('').trim();
 }
 
-async function callOpenAICompatible(provider, model, system, messages, baseUrl, extraHeaders) {
-  const json = await fetchJson(`${baseUrl}/chat/completions`, {
+async function callOpenAICompatible(provider, model, system, messages, image) {
+  const msgs = messages.map((m) => ({ role: m.role, content: m.content }));
+  if (image && msgs.length) {
+    const last = msgs[msgs.length - 1];
+    last.content = [
+      { type: 'text', text: String(last.content) },
+      { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data}` } },
+    ];
+  }
+  const body = {
+    model,
+    max_tokens: 2048,
+    messages: [{ role: 'system', content: system }, ...msgs],
+  };
+  if (!/reasoner|^o\d/i.test(model)) body.temperature = 0.35;
+  const extraHeaders = provider.id === 'openrouter'
+    ? { 'HTTP-Referer': 'https://ganaamarket.web.app', 'X-Title': 'Jannah Market Assistant' }
+    : {};
+  const json = await fetchJson(`${provider.base}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${provider.key()}`,
-      ...(extraHeaders || {}),
+      ...extraHeaders,
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0.35,
-      max_tokens: 1536,
-      messages: [{ role: 'system', content: system }, ...messages],
-    }),
+    body: JSON.stringify(body),
   });
   return String(json?.choices?.[0]?.message?.content || '').trim();
 }
 
-async function callProvider(provider, model, system, messages) {
-  if (provider.id === 'gemini') return callGemini(provider, model, system, messages);
-  if (provider.id === 'anthropic') return callAnthropic(provider, model, system, messages);
-  if (provider.id === 'openai') return callOpenAICompatible(provider, model, system, messages, 'https://api.openai.com/v1');
-  if (provider.id === 'openrouter') {
-    return callOpenAICompatible(provider, model, system, messages, 'https://openrouter.ai/api/v1', {
-      'HTTP-Referer': 'https://ganaamarket.web.app',
-      'X-Title': 'Jannah Market Assistant',
-    });
-  }
-  if (provider.id === 'groq') return callOpenAICompatible(provider, model, system, messages, 'https://api.groq.com/openai/v1');
-  throw new Error('unknown provider');
+async function callProvider(provider, mode, system, messages, image) {
+  let model = mode === 'fast' ? provider.fast() : provider.strong();
+  if (provider.id === 'gemini') return { text: await callGemini(provider, model, system, messages, image), model };
+  if (provider.id === 'anthropic') return { text: await callAnthropic(provider, model, system, messages, image), model };
+  if (image && provider.visionModel) model = provider.visionModel();
+  return { text: await callOpenAICompatible(provider, model, system, messages, image), model };
 }
 
 const sanitizeMessages = (raw) => {
@@ -197,6 +244,15 @@ const sanitizeMessages = (raw) => {
   if (!clean.length || clean.length > MAX_MESSAGES) return null;
   if (clean[clean.length - 1].role !== 'user') return null;
   return clean;
+};
+
+const sanitizeImage = (raw) => {
+  if (!raw) return null;
+  const mimeType = String(raw.mimeType || '');
+  const data = typeof raw.data === 'string' ? raw.data : '';
+  const okMime = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType);
+  if (!okMime || !data || data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/=]+$/.test(data)) return 'invalid';
+  return { data, mimeType };
 };
 
 export default async function handler(req, res) {
@@ -218,6 +274,8 @@ export default async function handler(req, res) {
     const body = await readBody(req);
     const messages = sanitizeMessages(body?.messages);
     if (!messages) return res.status(400).json({ error: 'invalid_messages' });
+    const image = sanitizeImage(body?.image);
+    if (image === 'invalid') return res.status(400).json({ error: 'invalid_image' });
     const mode = body?.mode === 'fast' ? 'fast' : 'strong';
 
     let contextText = '';
@@ -228,25 +286,26 @@ export default async function handler(req, res) {
       ? `${SYSTEM_PROMPT}\n\nسياق بيانات المتجر الحالي (JSON):\n${contextText}`
       : SYSTEM_PROMPT;
 
-    let chain = orderFor(mode).filter((p) => p.key());
+    let chain = orderFor(mode).filter((p) => p.key() && (!image || p.vision));
     if (body?.provider) {
-      const preferred = PROVIDERS.find((p) => p.id === body.provider && p.key());
+      const preferred = PROVIDERS.find((p) => p.id === body.provider && p.key() && (!image || p.vision));
       if (preferred) chain = [preferred, ...chain.filter((p) => p.id !== preferred.id)];
     }
     if (!chain.length) {
       return res.status(503).json({
         error: 'no_provider_configured',
-        message: 'لم يتم إعداد أي نموذج سحابي بعد — أضف مفتاح API (مثل Gemini) في إعدادات Vercel.',
+        message: image
+          ? 'لا يوجد نموذج بصري سحابي مفعّل بعد — أضف مفتاح Gemini أو OpenAI أو Claude في إعدادات Vercel لتحليل الصور.'
+          : 'لم يتم إعداد أي نموذج سحابي بعد — أضف مفتاح API (مثل Gemini أو DeepSeek) في إعدادات Vercel.',
         providers: providerStatus(),
       });
     }
 
     const tried = [];
     for (const provider of chain) {
-      const model = mode === 'fast' ? provider.fast() : provider.strong();
       const started = Date.now();
       try {
-        const text = await callProvider(provider, model, system, messages);
+        const { text, model } = await callProvider(provider, mode, system, messages, image);
         if (text) {
           return res.status(200).json({
             ok: true,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { answerLocal, buildContext, DEFAULT_SUGGESTIONS } from '../lib/assistant.js';
+import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, parseCloudActions } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num } from '../lib/utils.js';
 
@@ -15,7 +15,7 @@ const MODES = [
 const WELCOME = {
   role: 'assistant',
   source: '📱 محلي فوري',
-  content: '👋 أهلاً بيك! أنا مساعد جنة الذكي — بعرف أقرأ بيانات متجرك وأجاوب فوراً، وأنفّذ إجراءات بالكلام.\nجرّب تسألني: «كم مبيعات اليوم؟» أو «حلل وضع المتجر» أو املِ صوتاً 🎤',
+  content: '👋 أهلاً بيك! أنا «جنة»، مساعدك الذكي في جنة ماركت.\nبقدر أجاوبك من بيانات متجرك فوراً، وأنفّذ إجراءات بالكلام أو الصوت، وكمان أحلّل صور الفواتير والأصناف بالنموذج السحابي.\nجرّب: «كم مبيعات اليوم؟» أو «حلّل وضع المتجر» أو 📷 صوّر فاتورة مورد.',
 };
 
 const loadHistory = () => {
@@ -40,6 +40,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   });
   const [cloudInfo, setCloudInfo] = useState(null);
   const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
+  const [imageDraft, setImageDraft] = useState(null);
 
   const dbRef = useRef(db);
   dbRef.current = db;
@@ -49,9 +50,13 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
   const endRef = useRef(null);
   const inputRef = useRef(null);
   const recognitionRef = useRef(null);
+  const fileRef = useRef(null);
 
   useEffect(() => {
-    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(messages.slice(-60))); } catch { }
+    try {
+      const slim = messages.slice(-60).map((m) => ({ role: m.role, content: m.content, source: m.source, actions: m.actions }));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(slim));
+    } catch { }
   }, [messages]);
 
   useEffect(() => {
@@ -87,7 +92,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   const append = (m) => setMessages((prev) => [...prev.slice(-59), m]);
 
-  const askCloud = async (text) => {
+  const askCloud = async (text, imageObj) => {
     const history = messagesRef.current.slice(-10)
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({ role: m.role, content: m.content }));
@@ -105,6 +110,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
           messages: history,
           context: buildContext(dbRef.current),
           mode: mode === 'fast' ? 'fast' : 'strong',
+          ...(imageObj ? { image: { data: imageObj.base64, mimeType: imageObj.mimeType } } : {}),
         }),
       });
       const json = await res.json().catch(() => null);
@@ -117,32 +123,52 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   const send = async (rawText) => {
     const text = String(rawText ?? input).trim();
-    if (!text || busy) return;
-    append({ role: 'user', content: text });
+    const hasImage = Boolean(imageDraft);
+    const finalText = text || (hasImage ? 'استخرج بيانات هذه الصورة (فاتورة أو صنف) واشرحها لي مع اقتراحات عملية للمتجر.' : '');
+    if (!finalText || busy) return;
+    append({ role: 'user', content: finalText, image: hasImage ? imageDraft.dataUrl : undefined });
     setInput('');
     setBusy(true);
-    const local = answerLocal(dbRef.current, text, { lastIntent: lastIntentRef.current });
+    const img = hasImage ? imageDraft : null;
+    setImageDraft(null);
+    const local = answerLocal(dbRef.current, finalText, { lastIntent: lastIntentRef.current });
     try {
+      const tryCloud = async () => {
+        if (!cloudInfo?.any) return null;
+        const c = await askCloud(finalText, img || undefined);
+        if (!c?.text) return null;
+        const parsed = parseCloudActions(c.text);
+        return { role: 'assistant', content: parsed.cleanText, source: c.source, actions: parsed.actions.length ? parsed.actions : undefined };
+      };
       let assistantMsg = null;
-      const wantCloud = mode === 'strong' || mode === 'fast' || (mode === 'auto' && (local.needsCloud || !local.confident));
-      if (wantCloud && cloudInfo?.any) {
-        try {
-          const c = await askCloud(text);
-          if (c?.text) assistantMsg = { role: 'assistant', content: c.text, source: c.source };
-        } catch { assistantMsg = null; }
-      }
-      if (!assistantMsg) {
-        assistantMsg = {
-          role: 'assistant',
-          content: local.text,
-          source: mode === 'local' ? '📱 محلي — بدون إنترنت' : '📱 محلي فوري',
-          actions: local.actions,
-        };
-        lastIntentRef.current = local.intent;
-        if (local.suggestions?.length) setSuggestions(local.suggestions);
+      if (img) {
+        if (mode !== 'local') {
+          try { assistantMsg = await tryCloud(); } catch { assistantMsg = null; }
+        }
+        if (!assistantMsg) {
+          assistantMsg = {
+            role: 'assistant',
+            source: '📷 صورة',
+            content: '📷 وصلتني الصورة، لكن تحليل الصور يحتاج نموذجاً سحابياً بصرياً مفعّلاً (Gemini أو GPT-4o أو Claude أو Grok...). فعّل مفتاحاً من «الإعدادات ← جنة — المساعد الذكي» (خطوة مجانية واحدة) ثم أعد إرسال الصورة وهستخرج بياناتها وأقترح إجراءات تنفيذ فورية.',
+          };
+        }
       } else {
-        lastIntentRef.current = 'cloud';
+        const wantCloud = mode === 'strong' || mode === 'fast' || (mode === 'auto' && (local.needsCloud || !local.confident));
+        if (wantCloud) {
+          try { assistantMsg = await tryCloud(); } catch { assistantMsg = null; }
+        }
+        if (!assistantMsg) {
+          assistantMsg = {
+            role: 'assistant',
+            content: local.text,
+            source: mode === 'local' ? '📱 محلي — بدون إنترنت' : '📱 محلي فوري',
+            actions: local.actions,
+          };
+          lastIntentRef.current = local.intent;
+          if (local.suggestions?.length) setSuggestions(local.suggestions);
+        }
       }
+      if (assistantMsg.source && assistantMsg.source.startsWith('☁️')) lastIntentRef.current = 'cloud';
       append(assistantMsg);
     } finally {
       setBusy(false);
@@ -184,7 +210,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       const pl = action.payload;
       let result = '';
       mutate((d) => {
-        const p = d.products.find((x) => x.id === pl.productId);
+        const p = (pl.productId ? d.products.find((x) => x.id === pl.productId) : null) || matchProductByName(d.products, pl.productName);
         if (!p) return;
         const before = Number(p.stock) || 0;
         const after = pl.mode === 'set' ? Math.max(0, Number(pl.setTo) || 0) : Math.max(0, before + (Number(pl.delta) || 0));
@@ -198,6 +224,34 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
       } else {
         notify('الصنف لم يعد موجوداً — حدّث البيانات وحاول مجدداً', 'err');
       }
+    }
+  };
+
+  const processImageFile = async (file) => {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      notify('الصورة كبيرة جداً — اختر صورة أصغر من ٨ ميجابايت', 'err');
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = reject;
+        i.src = url;
+      });
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+      canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      setImageDraft({ dataUrl, base64: dataUrl.split(',')[1] || '', mimeType: 'image/jpeg' });
+    } catch {
+      notify('تعذّر قراءة الصورة — جرّب صورة أخرى', 'err');
     }
   };
 
@@ -256,24 +310,24 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
 
   return (
     <>
-      <button type="button" className="assistant-fab" onClick={() => onOpenChange(true)} title="مساعد جنة الذكي" aria-label="فتح المساعد الذكي">
-        🤖<span>مساعد ذكي</span>
+      <button type="button" className="assistant-fab" onClick={() => onOpenChange(true)} title="جنة — مساعدك الذكي" aria-label="فتح جنة، المساعد الذكي">
+        🤖<span>جنة</span>
       </button>
 
       {open && (
         <div className="assistant-overlay" onClick={(e) => { if (e.target === e.currentTarget) onOpenChange(false); }}>
-          <div className="assistant-panel" role="dialog" aria-label="المساعد الذكي">
+          <div className="assistant-panel" role="dialog" aria-label="جنة — المساعد الذكي">
             <div className="asst-head">
               <div className="asst-head-main">
                 <div className="asst-avatar">🤖</div>
                 <div>
-                  <div className="asst-title">مساعد جنة الذكي</div>
+                  <div className="asst-title">جنة</div>
                   <div className="asst-status">
                     {cloudInfo === null
                       ? 'جارٍ التحقق من النماذج السحابية…'
                       : cloudInfo.any
                         ? `☁️ متصل سحابياً: ${configuredNames}`
-                        : '📱 المحلي الفوري يعمل الآن — فعّل مفتاح نموذج سحابي من «الإعدادات» لقدرات أعمق'}
+                        : '📱 المحلي الفوري يعمل الآن — فعّل مفتاح نموذج سحابي من «الإعدادات» لقدرات أعمق وتحليل صور'}
                   </div>
                 </div>
               </div>
@@ -289,7 +343,10 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
             <div className="assistant-messages">
               {messages.map((m, i) => (
                 <div key={i} className={`amsg ${m.role}`}>
-                  <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>{m.content}</div>
+                  <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
+                    {m.role === 'user' && m.image && <img className="asst-thumb" src={m.image} alt="صورة مرفقة" />}
+                    {m.content}
+                  </div>
                   {m.role === 'assistant' && (
                     <div className="amsg-meta">
                       <span>{m.source || '📱 محلي فوري'}</span>
@@ -339,7 +396,26 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
               </div>
             )}
 
+            {imageDraft && (
+              <div className="asst-imgdraft">
+                <img src={imageDraft.dataUrl} alt="صورة جاهزة للإرسال" />
+                <span>📷 صورة جاهزة — ستُرسل للنموذج السحابي البصري عند الضغط على إرسال</span>
+                <button type="button" onClick={() => setImageDraft(null)} aria-label="إزالة الصورة">✕</button>
+              </div>
+            )}
+
             <div className="asst-inputrow">
+              <button type="button" className="btn ghost asst-mic" onClick={() => fileRef.current?.click()} title="إرفاق صورة: فاتورة مورد أو صنف" aria-label="إرفاق صورة">
+                📷
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                onChange={(e) => { void processImageFile(e.target.files?.[0]); e.target.value = ''; }}
+              />
               {canListen && (
                 <button type="button" className={`btn ghost asst-mic ${listening ? 'listening' : ''}`} onClick={toggleListen} title={listening ? 'إيقاف الإملاء' : 'اسأل بصوتك'} aria-label="إملاء صوتي">
                   🎤
@@ -354,7 +430,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange }
                 placeholder={listening ? '🎙️ سامعك… اتكلم دلوقتي' : 'اسأل عن المبيعات، المخزون، الآجل… أو اطلب إجراء'}
                 disabled={busy}
               />
-              <button type="button" className="btn asst-send" onClick={() => void send()} disabled={busy || !input.trim()} aria-label="إرسال">
+              <button type="button" className="btn asst-send" onClick={() => void send()} disabled={busy || (!input.trim() && !imageDraft)} aria-label="إرسال">
                 ➤
               </button>
             </div>

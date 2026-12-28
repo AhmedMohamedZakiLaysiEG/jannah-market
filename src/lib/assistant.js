@@ -27,8 +27,67 @@ export const DEFAULT_SUGGESTIONS = [
   'حلل وضع المتجر',
   'ايه قرب يخلص في المخزون؟',
   'مين عليه آجل؟',
-  'الأكثر مبيعاً هذا الشهر',
+  '📷 صوّر فاتورة مورد',
 ];
+
+const VALID_VIEWS = ['dashboard', 'pos', 'products', 'inventory', 'purchases', 'sales', 'people', 'employees', 'treasury', 'reports', 'settings'];
+
+export function matchProductByName(products, name) {
+  const list = (products || []).filter((p) => p.active !== false);
+  const exact = list.find((p) => normalizeArabic(p.name) === normalizeArabic(name));
+  if (exact) return exact;
+  return findEntities(list, String(name || ''), 'name', 0.5)[0]?.e || null;
+}
+
+export function parseCloudActions(text) {
+  const src = String(text || '');
+  const m = /```(?:json)?\s*([\s\S]*?)```\s*$/.exec(src);
+  if (!m) return { cleanText: src, actions: [] };
+  let parsed = null;
+  try { parsed = JSON.parse(m[1]); } catch { return { cleanText: src, actions: [] }; }
+  const cleanText = src.slice(0, m.index).trim() || src;
+  const rawActions = Array.isArray(parsed?.actions) ? parsed.actions : [];
+  const actions = [];
+  for (const a of rawActions.slice(0, 4)) {
+    if (!a || typeof a !== 'object') continue;
+    if (a.type === 'navigate' && VALID_VIEWS.includes(a.view)) {
+      actions.push({ type: 'navigate', view: a.view, label: 'فتح الشاشة ←' });
+    } else if (a.type === 'addProduct') {
+      const p = a.payload || {};
+      if (String(p.name || '').trim().length >= 2 && Number(p.price) > 0) {
+        actions.push({
+          type: 'addProduct', label: 'تنفيذ: إضافة الصنف ✓',
+          payload: {
+            name: String(p.name).trim(), price: round2(Number(p.price)), cost: round2(Number(p.cost) || 0),
+            stock: Math.max(0, Number(p.stock) || 0), unit: String(p.unit || 'قطعة'), categoryId: '', category: '',
+          },
+        });
+      }
+    } else if (a.type === 'addExpense') {
+      const p = a.payload || {};
+      if (Number(p.amount) > 0) {
+        actions.push({
+          type: 'addExpense', label: 'تنفيذ: تسجيل المصروف ✓',
+          payload: {
+            title: String(p.title || 'مصروف').trim(), amount: round2(Number(p.amount)),
+            category: String(p.category || 'أخرى'), kind: 'مصروف', method: 'من الخزنة',
+            date: todayStr(), notes: 'سُجّل عبر جنة (المساعد الذكي)',
+          },
+        });
+      }
+    } else if (a.type === 'adjustStock') {
+      const p = a.payload || {};
+      const name = String(p.productName || p.name || '').trim();
+      if (!name) continue;
+      if (p.mode === 'set' && Number.isFinite(Number(p.setTo))) {
+        actions.push({ type: 'adjustStock', label: 'تنفيذ: ضبط المخزون ✓', payload: { productName: name, mode: 'set', setTo: Number(p.setTo) } });
+      } else if (Number.isFinite(Number(p.delta)) && Number(p.delta) !== 0) {
+        actions.push({ type: 'adjustStock', label: 'تنفيذ: تعديل المخزون ✓', payload: { productName: name, mode: 'add', delta: Number(p.delta) } });
+      }
+    }
+  }
+  return { cleanText, actions };
+}
 
 const tokensOf = (text) => normalizeArabic(text).split(' ').filter((t) => t.length > 1);
 
@@ -372,13 +431,14 @@ export function answerLocal(db, question, opts = {}) {
 
   if (/(^|\s)(السلام عليكم|السلام|سلام|اهلا|هاي|مرحبا|صباح الخير|مساء الخير|hello|hi)(\s|$)/.test(q) || /(تقدر تعمل|ايه اللي تقدر|ساعدني|مساعده|ازاي تساعدني)/.test(q)) {
     return reply([
-      `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا مساعدك الذكي، وأقدر أساعدك في:`,
+      `👋 أهلاً بيك في ${db?.settings?.storeName || 'جنة ماركت'}! أنا «جنة» مساعدك الذكي، وأقدر أساعدك في:`,
       '• 📊 المبيعات والأرباح لأي فترة: «كم مبيعات اليوم؟» «ربح الشهر كام؟»',
       '• 📦 حالة صنف: «سعر اللبن كام؟» «المخزون قرب يخلص؟» «صلاحية الجبن؟»',
       '• 👥 الآجل والموردون: «مين عليه فلوس؟» «علينا كام للموردين؟»',
       '• 💰 الخزنة والمصروفات: «معايا كام في الخزنة؟» «مصروفات الشهر»',
       '• 🧭 التنقل والإجراءات: «افتح شاشة المخزون» «ضيف صنف اسمه كذا سعره 25» «زود مخزون كذا بـ 10»',
       '• 🧠 تحليل شامل: «حلل وضع المتجر»',
+      '📷 وصوّر فاتورة مورد أو صنف بزر الكاميرا في المحادثة وهستخرج بياناته (مع نموذج سحابي مفعّل).',
       'اكتب أو املِ صوتاً 🎤 — ولو النموذج السحابي مفعّل هجاوبك بأسلوب أذكى على الأسئلة العامة كمان.',
     ].join('\n'), 'help');
   }
@@ -389,6 +449,15 @@ export function answerLocal(db, question, opts = {}) {
         return reply(`🧭 تمام، بنقلك لشاشة ${view === 'pos' ? 'الكاشير' : 'المطلوبة'}…`, 'navigate', { actions: [{ type: 'navigate', view, label: 'فتح الشاشة ←' }] });
       }
     }
+  }
+
+  if (/صور|كاميرا|التقط|صوره/.test(q)) {
+    return reply([
+      '📷 تمام! اضغط زر الكاميرا 📷 في نافذة المحادثة وابعت الصورة:',
+      '• صورة فاتورة مورد → هستخرج الأصناف والكميات والأسعار وأقترح عليك إضافتها أو تحديث مخزونها بأزرار تنفيذ.',
+      '• صورة منتج → أحدد الصنف من كتالوجك وأقولك سعره ومخزونه.',
+      'ملحوظة: تحليل الصور بيتم بالنموذج السحابي (Gemini/GPT-4o/Claude...) — لو مش مفعّل لسه، فعّل مفتاحه من الإعدادات (خطوة مجانية واحدة).',
+    ].join('\n'), 'photo.help');
   }
 
   if (/(ضيف|اضف|سجل|دخل).{0,20}(منتج|صنف)/.test(q) || /(منتج|صنف) جديد/.test(q)) {
@@ -620,7 +689,7 @@ export function answerLocal(db, question, opts = {}) {
   if (productHit) return reply(productCard(productHit.e), 'product.card');
 
   return reply([
-    '🤔 دي محتاجة تحليل أعمق من البيانات المحلية.',
+    '🤔 أنا جنة، ودي محتاجة تحليل أعمق من البيانات المحلية.',
     'أنا أقدر أجاوب فوراً عن: المبيعات والأرباح لأي فترة، سعر ومخزون أي صنف، قرب النفاد والصلاحية، الآجل والموردين، الخزنة والمصروفات، المشتريات والحضور، وكمان أنفّذ إضافات وتعديلات بالكلام.',
     'فعّل نموذجاً سحابياً من الإعدادات (خطوة مجانية واحدة) عشان أجاوب على الأسئلة العامة والحسابات المركبة بأسلوب أذكى، أو جرّب صياغة تانية لسؤالك.',
   ].join('\n'), 'unknown', { confident: false, needsCloud: true });
