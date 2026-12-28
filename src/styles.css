@@ -446,3 +446,57 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 [data-theme="dark"] a,[data-theme="dark"] .asst-suggest button{color:#63d68c}
 [data-theme="dark"] .receipt,[data-theme="dark"] .a4,[data-theme="dark"] .blabel{background:#fff}
 @media (max-width:860px){.mobile-brand{padding-top:calc(10px + env(safe-area-inset-top))}}
+
+/* ═══════════ 2.1.0 — الساعة الحيّة المتزامنة (توقيت القاهرة، 12 ساعة) ═══════════ */
+.live-clock-chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--green-dark);border-radius:99px;padding:7px 13px;font-weight:800;font-size:13px;white-space:nowrap;box-shadow:0 2px 8px rgba(6,63,34,.06)}
+.lc-dot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex:0 0 8px;box-shadow:0 0 0 0 rgba(22,163,74,.45);animation:lcPulse 2s infinite}
+@keyframes lcPulse{70%{box-shadow:0 0 0 7px rgba(22,163,74,0)}100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}}
+.lc-time{font-variant-numeric:tabular-nums;letter-spacing:.3px}
+.lc-secnum{color:var(--gold)}
+.lc-period{background:var(--gold-soft);color:#8a6d00;border-radius:99px;padding:1px 8px;font-size:11px;font-weight:900}
+.lc-weekday{color:var(--muted);font-weight:700}
+.mobile-brand .live-clock-chip{margin-inline-start:auto;background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25);color:#eafff1}
+.mobile-brand .lc-weekday{display:none}
+.mobile-brand-txt{min-width:0}
+.mobile-brand-txt h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-theme="dark"] .live-clock-chip{color:#9fe8bb}
+[data-theme="dark"] .lc-weekday{color:#7fae8e}
+[data-theme="dark"] .lc-period{color:#ecc65c}
+
+.live-clock-hero{position:relative;overflow:hidden;border-radius:22px;margin-bottom:16px;padding:22px;color:#eafff1;background:linear-gradient(135deg,#063f22,#0b6b3a 55%,#0d7a42);box-shadow:var(--shadow-lg);display:grid;grid-template-columns:minmax(320px,1.05fr) minmax(300px,1fr);gap:22px;align-items:center}
+.live-clock-hero::before{content:"";position:absolute;inset:0;background:radial-gradient(520px 260px at 82% -30%,rgba(236,198,92,.25),transparent 60%),radial-gradient(420px 220px at 8% 115%,rgba(255,255,255,.10),transparent 60%);pointer-events:none}
+.live-clock-hero>*{position:relative}
+.lc-greet{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:15px}
+.lc-greet-icon{font-size:21px;line-height:1}
+.lc-sync{margin-inline-start:auto;display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:700;color:#b7e4c7;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:99px;padding:4px 11px}
+.lc-weekdaybig{margin-top:10px;font-size:21px;font-weight:900;color:#ecc65c}
+.lc-timebig{display:flex;align-items:center;gap:10px;margin-top:6px;font-variant-numeric:tabular-nums;line-height:1}
+.lc-hm{font-size:clamp(52px,8vw,78px);font-weight:900;letter-spacing:-2px;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.25)}
+.lc-colon{font-size:clamp(44px,7vw,66px);font-weight:900;color:#ecc65c;transition:opacity .25s}
+.lc-colon.off{opacity:.25}
+.lc-secs{position:relative;width:clamp(64px,9vw,88px);height:clamp(64px,9vw,88px);flex:0 0 auto;margin-inline-start:2px}
+.lc-ring{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.lc-ring circle{fill:none;stroke-width:6}
+.lc-ringbg{stroke:rgba(255,255,255,.16)}
+.lc-ringfg{stroke:#ecc65c;stroke-linecap:round;transition:stroke-dashoffset .9s linear}
+.lc-seccol{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.lc-secpop{font-size:clamp(24px,3.4vw,34px);font-weight:900;color:#fff;animation:lcPop .35s ease}
+.lc-seccol small{font-size:10.5px;font-weight:800;color:#b7e4c7}
+@keyframes lcPop{0%{transform:scale(.72);opacity:.35}100%{transform:scale(1);opacity:1}}
+.lc-ampm{font-size:clamp(19px,3vw,27px);font-weight:900;color:#ecc65c;background:rgba(201,162,39,.16);border:1.5px solid rgba(236,198,92,.45);border-radius:14px;padding:7px 13px}
+.lc-hourbar{height:7px;border-radius:99px;background:rgba(255,255,255,.14);margin-top:16px;overflow:hidden}
+.lc-hourbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ecc65c,#c9a227);transition:width .9s linear}
+.lc-hourlbl{display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#9fd3b2;margin-top:5px}
+.lc-dates{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lc-datecard{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:17px;padding:15px 16px;backdrop-filter:blur(4px)}
+.lc-datecard.hijri{border-color:rgba(236,198,92,.4);background:rgba(201,162,39,.10)}
+.lc-dlabel{font-size:12.5px;font-weight:800;color:#b7e4c7}
+.lc-datecard.hijri .lc-dlabel{color:#ecc65c}
+.lc-dwritten{font-size:clamp(17px,2.4vw,22px);font-weight:900;color:#fff;margin-top:7px;line-height:1.5}
+.lc-dnumeric{display:inline-block;margin-top:9px;font-variant-numeric:tabular-nums;font-weight:800;font-size:14px;color:#f3d67b;background:rgba(201,162,39,.16);border:1px solid rgba(236,198,92,.35);border-radius:9px;padding:3px 10px;letter-spacing:.6px}
+@media (max-width:1080px){.live-clock-hero{grid-template-columns:1fr}}
+@media (max-width:860px){
+  .topbar .live-clock-chip{display:none}
+  .live-clock-hero{padding:17px 15px;gap:16px}
+}
+@media (max-width:520px){.lc-dates{grid-template-columns:1fr}}

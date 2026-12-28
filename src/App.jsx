@@ -16,6 +16,7 @@ import Finance from './views/Finance.jsx';
 import Reports from './views/Reports.jsx';
 import Settings from './views/Settings.jsx';
 import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
+import LiveClock from './components/LiveClock.jsx';
 import Assistant from './components/Assistant.jsx';
 
 const cloneDB = (v) => (typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)));
@@ -428,10 +429,11 @@ export default function App() {
       <main className="main">
         <div className="mobile-brand">
           <div className="logo"><img src="./logo.png" alt="" /></div>
-          <div>
+          <div className="mobile-brand-txt">
             <h1>{db.settings.storeName || 'جنة ماركت'}</h1>
             <small>إدارة السوبر ماركت المتكاملة</small>
           </div>
+          <LiveClock compact />
         </div>
         <div className="topbar">
           <div>
@@ -439,6 +441,7 @@ export default function App() {
             <div className="sub">{TITLES[view][1]}</div>
           </div>
           <div className="row">
+            <LiveClock compact />
             {syncInfo.storeId && (
               <button type="button" className="sync-chip" title="المزامنة السحابية بين الموبايل والموقع — اضغط للمزامنة الآن" onClick={() => void syncNow()}>
                 {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? '☁️ متزامن ✓' : '☁️ المزامنة متوقفة'}

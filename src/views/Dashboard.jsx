@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { money, num, todayStr, addDays, fmtDate, productAlerts } from '../lib/utils.js';
 import { Stat, Empty } from '../components/ui.jsx';
+import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
 
 const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok: '✅' };
@@ -49,6 +50,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
   return (
     <div>
+      <LiveClock />
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
