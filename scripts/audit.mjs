@@ -60,5 +60,11 @@ check('هيكل 2.40: الهيرو والبينتو والجلد والميدا�
 
 check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read('src/App.jsx').includes('ripple') && read('src/components/ui.jsx').includes('stat-spark') && read('src/styles.css').includes('viewFwd'));
 
+{
+  const wfPath = '.github/workflows/auto-merge-main.yml';
+  const wf = fs.existsSync(path.join(root, wfPath)) ? read(wfPath) : '';
+  check('خط الدمج التلقائي الدائم موجود ومُصلّب', wf.includes("arena/**") && wf.includes('concurrency:') && wf.includes('auto-merge-main'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
