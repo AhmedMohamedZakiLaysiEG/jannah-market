@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV } from '../lib/utils.js';
+import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV, todayStr } from '../lib/utils.js';
 import { Modal, Empty, Stat, Field, ConfirmButton } from '../components/ui.jsx';
 import { computeReplenishment, groupSuggestedOrders } from '../lib/replenish.js';
 
@@ -16,6 +16,22 @@ export default function Inventory({ db, mutate, notify }) {
   const [replShown, setReplShown] = useState(150);
   const repl = useMemo(() => computeReplenishment(db), [db]);
   const replRows = useMemo(() => repl.rows.filter((r) => r.suggestedQty > 0).sort((a, b) => (a.daysCover ?? 1e9) - (b.daysCover ?? 1e9)), [repl]);
+  // جرد دوري مجدول حسب ABC: ‏A كل ٧ أيام — B كل ٣٠ — C كل ٩٠ (حتمي ببصمة الصنف فلا يتغير بأرشفة البيانات)
+  const dueCounts = useMemo(() => {
+    const abcMap = new Map(repl.rows.map((r) => [r.productId, r.abc]));
+    const dayKey = todayStr();
+    const doy = Math.floor((Date.parse(dayKey) - Date.parse(`${dayKey.slice(0, 4)}-01-01`)) / 86400000);
+    const period = { A: 7, B: 30, C: 90 };
+    return db.products.filter((p) => p.active !== false).filter((p) => {
+      let h = 0; const s = String(p.id); for (let i = 0; i < s.length; i++) h += s.charCodeAt(i);
+      const per = period[abcMap.get(p.id) || 'C'] || 90;
+      return ((doy + h) % per) === 0;
+    }).slice(0, 40);
+  }, [db.products, repl.rows]);
+  const batches = useMemo(() => db.purchases.flatMap((po) => (po.items || []).filter((it) => it.expiry).map((it) => {
+    const got = (po.receivedItems || []).find((r) => r.productId === it.productId);
+    return { name: it.name, supplierId: po.supplierId, poNo: po.poNo, receivedAt: po.receivedAt || po.date || '', expiry: it.expiry, qty: got ? got.qty : it.qty, status: po.status };
+  })).sort((a, b) => String(a.expiry).localeCompare(String(b.expiry))).slice(0, 100), [db.purchases]);
   const createSuggestedOrders = () => {
     const { groups, skipped } = groupSuggestedOrders(repl.rows);
     if (!groups.length) return notify(skipped.length ? `الأصناف المقترحة (${skipped.length}) بلا مورد سابق — حدّد موردها من استلامات سابقة أو أضفها يدوياً` : 'لا توصيات شراء حالياً — المخزون يكفي فوق نقطة إعادة الطلب', 'err');
@@ -156,6 +172,13 @@ export default function Inventory({ db, mutate, notify }) {
 
       {tab === 'take' && (
         <div className="card">
+          {dueCounts.length ? (
+            <div className="alertbox warn" style={{ marginBottom: 12 }}>
+              📅 <b>جرد دوري مجدول مستحق اليوم ({num(dueCounts.length, 0)} صنف حسب فئات ABC: ‏A أسبوعي · B شهري · C ربع سنوي):</b>{' '}
+              {dueCounts.slice(0, 25).map((p) => p.name).join('، ')}{dueCounts.length > 25 ? ` … و${num(dueCounts.length - 25, 0)} أخرى` : ''}
+              <div style={{ fontSize: 12.5, marginTop: 4 }}>عدّ هذه الأصناف واكتب أعدادها الفعلية بالجدول بالأسفل أولاً — الجرد الدوري المستمر يكشف الانكماش (Shrinkage) أولاً بأول.</div>
+            </div>
+          ) : <div className="alertbox ok" style={{ marginBottom: 12 }}>📅 لا جرد دوري مجدول مستحق اليوم ضمن قائمة الأصناف — انتهز الفرصة لأي عدّ عشوائي للأصناف مرتفعة القيمة.</div>}
           <div className="alertbox ok">🧮 عدّ الأصناف على الطبيعة واكتب «العدد الفعلي» — سيحسب النظام الفرق تلقائياً ويوثّقه كحركة جرد. اترك الخانة فارغة لتجاهل الصنف.</div>
           <div className="tbl-wrap">
             <table>
@@ -205,6 +228,27 @@ export default function Inventory({ db, mutate, notify }) {
                 })}
               </tbody>
             </table></div>
+          )}
+          <h3 style={{ marginTop: 16 }}>🧾 تتبع دفعات الشراء بالصلاحية (منشأ كل دفعة ومورّدها)</h3>
+          {batches.length === 0 ? <Empty icon="🧾" text="لا دفعات موثقة بصلاحية بعد — ستظهر هنا من أوامر الشراء ذات تواريخ الصلاحية" /> : (
+            <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>الصنف</th><th>المورد</th><th>أمر الشراء</th><th>الاستلام</th><th>صلاحية الدفعة</th><th>الكمية المستلمة</th><th>الحالة</th></tr></thead>
+                <tbody>
+                  {batches.map((b, i) => (
+                    <tr key={i}>
+                      <td><b>{b.name}</b></td>
+                      <td>{db.suppliers.find((s) => s.id === b.supplierId)?.name || '—'}</td>
+                      <td>{b.poNo}</td>
+                      <td style={{ fontSize: 12.5 }}>{b.receivedAt ? fmtDate(b.receivedAt) : '—'}</td>
+                      <td>{fmtDate(b.expiry)} <span className={`badge ${daysUntil(b.expiry) < 0 ? 'red' : daysUntil(b.expiry) <= 30 ? 'warn' : 'grey'}`}>{daysUntil(b.expiry) < 0 ? 'منتهية' : `بعد ${num(daysUntil(b.expiry), 0)} يوم`}</span></td>
+                      <td>{num(b.qty, 1)}</td>
+                      <td>{b.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

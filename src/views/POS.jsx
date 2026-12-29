@@ -5,6 +5,7 @@ import { Modal, Receipt, Empty, InvoiceShareButtons } from '../components/ui.jsx
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 import { catalogByBarcode } from '../lib/catalog.js';
 import { openShiftFor, shiftTotals } from '../lib/shifts.js';
+import { promoPriceOf, isPromoActive, decodeScaleBarcode, basketPairs, suggestForCartIds } from '../lib/science.js';
 
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
 function fireConfetti(power = 1) {
@@ -158,7 +159,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     if (nextQty > stock) { notify(`المخزون المتاح من «${p.name}» هو ${num(stock, 1)} فقط`, 'err'); return false; }
     applyCart(ex
       ? cartRef.current.map((c) => c.productId === p.id ? { ...c, qty: nextQty } : c)
-      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: p.price, cost: p.cost || 0 }]);
+      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: promoPriceOf(p), cost: p.cost || 0, ...(isPromoActive(p) ? { promo: true } : {}) }]);
     return true;
   };
 
@@ -187,8 +188,10 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       scanBuffer.current.last = now;
       if (e.key === 'Enter' && scanBuffer.current.text.length >= 3) {
         const code = scanBuffer.current.text; scanBuffer.current.text = '';
-        const p = resolveProductByCode(code, db.products);
-        if (p) { scanFeedback(); if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
+        const sc = decodeScaleBarcode(code, db.products);
+        const p = sc?.product || resolveProductByCode(code, db.products);
+        if (sc) { scanFeedback(); if (addToCart(sc.product, sc.qty)) notify(`⚖️ باركود ميزان: ${sc.product.name} × ${sc.qty} (المدمج ${money(sc.embeddedPrice)})`); }
+        else if (p) { scanFeedback(); if (addToCart(p)) notify(`تمت إضافة: ${p.name}`); }
         else {
           const tlv = decodeEgyptianInvoiceQR(code);
           if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م · الضريبة ${tlv.vat} ج.م`);
@@ -201,6 +204,13 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [db.products]);
+
+  const basketMemo = useMemo(() => basketPairs(db), [db.sales]);
+  const cartSuggestions = useMemo(() => {
+    if (!cart.length) return [];
+    const ids = suggestForCartIds(basketMemo.pairs, cart.map((c) => c.productId), 4);
+    return ids.map((s) => ({ ...s, product: db.products.find((x) => x.id === s.productId) })).filter((s) => s.product && s.product.active !== false);
+  }, [basketMemo, cart, db.products]);
 
   const subtotal = cart.reduce((a, c) => a + c.qty * c.price, 0);
   const cogs = cart.reduce((a, c) => a + c.qty * c.cost, 0);
@@ -332,8 +342,10 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                     const pq = parseQtyPrefix(rawV);
                     const code = pq ? pq.rest.trim() : rawV;
                     const qtyN = pq ? pq.qty : 1;
-                    const p = resolveProductByCode(code, db.products) || filtered[0];
-                    if (p && addToCart(p, qtyN)) { flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || '🛒'); setQuery(''); }
+                    const sc2 = decodeScaleBarcode(code, db.products);
+                    const p = sc2?.product || resolveProductByCode(code, db.products) || filtered[0];
+                    if (sc2 && addToCart(sc2.product, sc2.qty)) { flyToCart(e.currentTarget.getBoundingClientRect(), sc2.product.icon || '⚖️'); setQuery(''); notify(`⚖️ باركود ميزان: ${sc2.product.name} × ${sc2.qty} (المدمج ${money(sc2.embeddedPrice)})`); }
+                    else if (p && addToCart(p, qtyN)) { flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || '🛒'); setQuery(''); }
                     else if (code) {
                       const tlv = decodeEgyptianInvoiceQR(code);
                       if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`);
@@ -361,7 +373,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
                     {inCart && <span key={inCart.qty} className="pos-count" title="في السلة الآن">×{inCart.qty}</span>}
                     <div className="ic" aria-hidden="true">{p.icon || cat?.icon || '📦'}</div>
                     <div className="nm">{p.name}</div>
-                    <div className="pr">{money(p.price)}</div>
+                    {isPromoActive(p) ? <div className="pr"><s style={{ color: 'var(--muted)', fontSize: 12 }}>{money(p.price)}</s> <b style={{ color: 'var(--danger)' }}>{money(p.promoPrice)}</b> <span className="badge red">عرض 🏷️</span></div> : <div className="pr">{money(p.price)}</div>}
                     <div className="st">{p.unit} · مخزون {num(p.stock, 1)}{p.barcode ? ` · ${p.barcode}` : ''}</div>
                   </button>
                 );
@@ -418,6 +430,19 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
             </div>
           </div>
 
+          {cartSuggestions.length > 0 && (
+            <div style={{ marginTop: 10, background: 'var(--green-light)', borderRadius: 12, padding: '8px 10px' }}>
+              <div style={{ fontSize: 12.5, fontWeight: 800, marginBottom: 6 }}>🛒 غالباً يُشترى معها — أكمل السلة:</div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {cartSuggestions.map((s) => (
+                  <button key={s.productId} type="button" className="btn ghost sm" onClick={() => addToCart(s.product)} title={`يظهر معاً في ${s.count} فاتورة`}>
+                    ➕ {s.product.icon || '📦'} {s.product.name} · {money(promoPriceOf(s.product))}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div style={{ maxHeight: 290, overflowY: 'auto', marginTop: 8 }}>
             {cart.length === 0 && <Empty icon="🛒" text="السلة فارغة — اضغط على أي صنف أو امسح باركود" />}
             {cart.map((c) => {
@@ -425,7 +450,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               return (
                 <div className="cart-row" key={c.productId}>
                   <div>
-                    <div className="nm">{c.name}</div>
+                    <div className="nm">{c.promo && <span className="badge red" style={{ marginInlineEnd: 4 }}>🏷️ عرض</span>}{c.name}</div>
                     <div className="meta">
                       <input type="number" step="0.01" min="0" value={c.price} style={{ width: 72, padding: '2px 6px' }}
                         onChange={(e) => applyCart(cartRef.current.map((x) => x.productId === c.productId ? { ...x, price: Math.max(0, parseFloat(e.target.value) || 0) } : x))} aria-label="السعر" /> ج.م
@@ -538,7 +563,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
-      {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p) => { scanFeedback(); addToCart(p); notify(`تم مسح: ${p.name}`); }} notify={notify} />}
+      {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p, qty = 1) => { scanFeedback(); addToCart(p, qty); notify(qty !== 1 ? `⚖️ باركود ميزان: ${p.name} × ${qty}` : `تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );
 }
@@ -621,6 +646,8 @@ function CameraScan({ db, onClose, onFound, notify }) {
       const now = Date.now();
       if (code === lastCodeRef.current.raw && now - lastCodeRef.current.at < 3000) return;
       lastCodeRef.current = { raw: code, at: now };
+      const sc3 = decodeScaleBarcode(code, db.products);
+      if (sc3) { onFound(sc3.product, sc3.qty); onClose(); return; }
       const p = resolveProductByCode(code, db.products);
       if (p) { onFound(p); onClose(); return; }
       const tlv = decodeEgyptianInvoiceQR(code);

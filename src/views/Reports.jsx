@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
+import { categoryProductivity, deadStockList, forecastSales } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
 const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
@@ -46,6 +47,9 @@ function Section({ title, headers, rows, printDoc, rangeLabel, notify, storeName
 export default function Reports({ db, printDoc, notify }) {
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const kpis = analysis.kpis || {};
+  const catProd = useMemo(() => categoryProductivity(db), [db]);
+  const deadStock = useMemo(() => deadStockList(db, 90), [db]);
+  const salesFc = useMemo(() => forecastSales(db), [db]);
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
   const [to, setTo] = useState(todayStr());
@@ -171,6 +175,51 @@ export default function Reports({ db, printDoc, notify }) {
         <div className="alertbox warn" style={{ marginBottom: 0 }}>
           🔁 منهجية التطوير المستمر (PDCA): <b>خطّط</b> من المؤشرات دي ← <b>نفّذ</b> خطوة واحدة محددة ← <b>قيّم</b> أثرها بالأرقام أسبوعياً ← <b>حسّن</b> وكرّر. «جنة» بتطبق الدورة دي معاك في تحليلها الدوري.
         </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🏭 إنتاجية المخزون حسب القسم (GMROI) + البضاعة الراكدة</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          <b>GMROI</b> = هامش ربح آخر ٩٠ يوماً ÷ قيمة مخزون القسم بالتكلفة — يقيس كم جنيهاً ربحاً يولّده كل جنيه مجمّد بالمخزون.
+          القسم تحت ٠٫٧ يستنزف سيولتك، وفوق ١٫٥ نجم يستحق مساحة أكبر. والراكد = أصناف بلا أي بيع منذ ٩٠ يوماً (نقّها بعروض أو أوقف طلبها).
+        </p>
+        <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          <table>
+            <thead><tr><th>القسم</th><th>مبيعات ٩٠ يوم</th><th>هامش ٩٠ يوم</th><th>مخزون بالتكلفة</th><th>GMROI</th></tr></thead>
+            <tbody>
+              {catProd.slice(0, 14).map((c) => (
+                <tr key={c.categoryId || 'none'}>
+                  <td><b>{c.name}</b></td><td>{money(c.revenue90)}</td><td>{money(c.margin90)}</td><td>{money(c.inventoryCost)}</td>
+                  <td>{c.gmroi90 == null ? <span className="badge grey">—</span> : <span className={`badge ${c.gmroi90 >= 1.5 ? 'ok' : c.gmroi90 >= 0.7 ? 'warn' : 'red'}`}>{num(c.gmroi90, 2)}</span>}</td>
+                </tr>
+              ))}
+              {catProd.length === 0 && <tr><td colSpan={5}><Empty text="لا بيانات مخزون أو مبيعات بعد" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {deadStock.rows.length ? (
+          <div className="alertbox warn" style={{ marginTop: 12 }}>
+            🐌 <b>بضاعة راكدة:</b> {num(deadStock.rows.length, 0)} صنف بقيمة <b>{money(deadStock.totalValue)}</b> ج.م مجمّدة بلا بيع منذ ٩٠ يوماً — صفِّها بخصومات (من «المخزون ← الصلاحية») أو أعدها للمورد.
+            <div style={{ marginTop: 6, fontSize: 12.5 }}>{deadStock.rows.slice(0, 8).map((r) => `${r.icon} ${r.name} (${money(r.value)})`).join(' · ')}</div>
+          </div>
+        ) : <div className="alertbox ok" style={{ marginTop: 12 }}>✅ لا بضاعة راكدة منذ ٩٠ يوماً — المخزون دوّار وسليم.</div>}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔮 توقع مبيعات الأسبوع القادم (متوسط متحرك + اتجاه)</h3>
+        {salesFc.hasData ? (
+          <>
+            <div className="spread" style={{ flexWrap: 'wrap', gap: 10, fontSize: 14 }}>
+              <span>المتوقع: <b style={{ fontSize: 19 }}>{money(salesFc.expected)}</b> ج.م</span>
+              <span style={{ color: 'var(--muted)' }}>النطاق المحتمل: {money(salesFc.low)} — {money(salesFc.high)}</span>
+              <span>متوسط اليوم (١٤ يوم): <b>{money(salesFc.dailyAvg)}</b></span>
+              <span className={`badge ${salesFc.trendPct >= 0 ? 'ok' : 'red'}`}>{salesFc.trendPct >= 0 ? 'اتجاه صاعد ▲' : 'اتجاه هابط ▼'} {num(Math.abs(salesFc.trendPct), 1)}٪</span>
+            </div>
+            <p style={{ color: 'var(--muted)', fontSize: 12.5, margin: '8px 0 0', lineHeight: 1.9 }}>
+              المنهجية: مبيعات آخر ٧ أيام معدّلة باتجاه آخر ١٤ يوم (مقصوص عند ±٣٠٪) — خطّط مشترياتك وتسعيرك العروضي حول هذا النطاق، وراجع الفرق الفعلي أسبوعياً لمعايرة توقعك (PDCA).
+            </p>
+          </>
+        ) : <Empty icon="🔮" text="لا مبيعات كافية بعد لبناء توقع — سيظهر فوراً مع أول أسبوع مبيعات" />}
       </div>
 
       <div className="grid g4" style={{ marginBottom: 16 }}>

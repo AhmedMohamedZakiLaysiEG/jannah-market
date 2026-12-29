@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
+import { rfmSegmentation, RFM_SEGMENTS } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
@@ -7,6 +8,8 @@ import { waLinkForPhone } from '../lib/invoiceImage.js';
 
 export default function People({ db, mutate, notify }) {
   const [tab, setTab] = useState('customers');
+  const rfm = useMemo(() => rfmSegmentation(db), [db]);
+  const segBadge = { champions: 'gold', loyal: 'ok', bigSpenders: 'gold', new: 'warn', atRisk: 'red', hibernating: 'grey', regular: 'grey' };
   const [q, setQ] = useState('');
   const [custForm, setCustForm] = useState(null);
   const [supForm, setSupForm] = useState(null);
@@ -158,6 +161,38 @@ export default function People({ db, mutate, notify }) {
               {f(db.customers).length === 0 && <tr><td colSpan={8}><Empty icon="👥" text="لا عملاء بعد — أضف أول عميل" /></td></tr>}
             </tbody>
           </table></div>
+          <h3 style={{ margin: '18px 0 4px' }}>🎯 شرائح العملاء العلمية (RFM) — الحداثة × التكرار × القيمة</h3>
+          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
+            درجات رتبية من ١ إلى ٥ لكل بُعد تُحتسب من توزيع عملائك أنفسهم، ثم تُصنّف الشريحة مع إجراء تسويقي مقترح.
+            «في خطر» تعني: كانوا أوفياء ثم ابتعدوا — استرجعهم الآن قبل أن ينسوك. «أبطال» يستحقون المكافأة لا الخصومات العشوائية.
+          </p>
+          <div className="row" style={{ marginBottom: 10 }}>
+            {Object.entries(RFM_SEGMENTS).map(([k, v]) => (
+              <span key={k} className={`badge ${segBadge[k] || 'grey'}`}>{v.label}: {num(rfm.counts[k] || 0, 0)}</span>
+            ))}
+          </div>
+          {rfm.rows.length === 0 ? <Empty icon="🎯" text="لا مبيعات مسجلة لعملاء بعد — ستظهر الشرائح فور تسجيل مبيعات موثقة بعملاء" /> : (
+            <div className="tbl-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>العميل</th><th>الشريحة</th><th>RFM</th><th>آخر شراء</th><th>مرات</th><th>إجمالي المُشترى</th><th>الإجراء المقترح</th></tr></thead>
+                <tbody>
+                  {rfm.rows.slice(0, 60).map((r) => (
+                    <tr key={r.id}>
+                      <td><b>{r.name}</b></td>
+                      <td><span className={`badge ${segBadge[r.segment] || 'grey'}`}>{RFM_SEGMENTS[r.segment]?.label}</span></td>
+                      <td dir="ltr" style={{ textAlign: 'right' }}>{r.R}{r.F}{r.M}</td>
+                      <td>{r.last ? fmtDate(r.last) : '—'} <span style={{ color: 'var(--muted)', fontSize: 12 }}>({num(r.recencyDays, 0)} يوم)</span></td>
+                      <td>{num(r.freq, 0)}</td>
+                      <td>{money(r.monetary)}</td>
+                      <td style={{ fontSize: 12.5 }}>{RFM_SEGMENTS[r.segment]?.action}
+                        {r.segment === 'atRisk' && r.phone ? <> {' '}<a className="btn ghost sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={waLinkForPhone(r.phone, `مرحباً ${r.name}، وحشتنا في ${db.settings.storeName || 'جنة ماركت'} 🌿 ليك عندنا عرض خاص لأحلى العملاء — نورنا قريباً!`)}>💬 استرجاع بواتساب</a></> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       ) : (
         <div className="card">

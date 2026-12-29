@@ -67,7 +67,7 @@ export const normalizeDB = (raw) => {
     name: String(p?.name ?? 'بدون اسم'),
     barcode: p?.barcode != null ? String(p.barcode) : '',
     sku: p?.sku != null ? String(p.sku) : '',
-    stock: n2(p?.stock), cost: n2(p?.cost), price: n2(p?.price),
+    stock: n2(p?.stock), cost: n2(p?.cost), price: n2(p?.price), promoPrice: n2(p?.promoPrice), promoFrom: String(p?.promoFrom ?? ''), promoTo: String(p?.promoTo ?? ''),
     wholesale: n2(p?.wholesale), minStock: n2(p?.minStock),
   }));
   db.sales = db.sales.map((s) => ({

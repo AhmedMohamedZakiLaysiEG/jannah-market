@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
+import { cashierKpis } from '../lib/science.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -33,6 +34,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
     [...mine, ...rets].forEach((s) => { byPay[s.payment] = (byPay[s.payment] || 0) + (s.type === 'return' ? -s.total : s.total); });
     return { mine, rets, byPay, total: mine.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0) };
   }, [db.sales, shiftEmp, shiftDate]);
+  const ckKpis = useMemo(() => cashierKpis(db), [db]);
 
   const printShift = () => {
     const emp = db.employees.find((e) => e.id === shiftEmp);
@@ -106,6 +108,26 @@ export default function Employees({ db, mutate, notify, printDoc }) {
               </div>
             </div>
           ))}
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <h3>📊 أداء الكاشيرات المقارن (كل الفترة)</h3>
+          <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0 }}>قياس علمي للمسؤولية: مبيعات وربح ومرتجعات ومتوسط فاتورة لكل كاشير — راجع الأنماط المتكررة (مرتجعات عالية أو متوسطات منخفضة باستمرار) لا حدثاً واحداً.</p>
+          <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الكاشير</th><th>فواتير</th><th>مرتجعات</th><th>صافي المبيعات</th><th>الربح التقديري</th><th>متوسط الفاتورة</th><th>أصناف مباعة</th></tr></thead>
+              <tbody>
+                {ckKpis.map((k) => (
+                  <tr key={k.cashierId || 'none'}>
+                    <td><b>{k.cashierName}</b></td><td>{num(k.sales, 0)}</td>
+                    <td>{k.returns ? <span className="badge warn">{num(k.returns, 0)}</span> : num(0, 0)}</td>
+                    <td>{money(k.net)}</td><td>{money(k.profit)}</td><td>{money(k.avgBasket)}</td><td>{num(k.items, 0)}</td>
+                  </tr>
+                ))}
+                {ckKpis.length === 0 && <tr><td colSpan={7}><Empty text="لا مبيعات بعد" /></td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>

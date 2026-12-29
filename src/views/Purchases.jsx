@@ -3,6 +3,7 @@ import { money, num, uid, fmtDate, productAlerts, addDays, todayStr, resolveProd
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal } from '../components/ui.jsx';
 import { smartFilter, lastPurchaseCost, weightedAvgCost, findExactProductByName, genUniqueBarcode } from '../lib/smartEntry.js';
 import { smartIcon } from '../lib/smart.js';
+import { supplierScorecards } from '../lib/science.js';
 
 export default function Purchases({ db, mutate, notify }) {
   const [showForm, setShowForm] = useState(null);
@@ -174,6 +175,7 @@ export default function Purchases({ db, mutate, notify }) {
   };
 
   const receiveInto = (d, po, paidNow = 0) => {
+    if (!po.receivedAt) po.receivedAt = new Date().toISOString(); // زمن الاستلام الفعلي — أساس قياس أداء المورّد
     po.items.forEach((it) => {
       const p = d.products.find((x) => x.id === it.productId);
       if (p) {
@@ -255,6 +257,7 @@ export default function Purchases({ db, mutate, notify }) {
 
   const sorted = useMemo(() => [...db.purchases].sort((a, b) => b.date.localeCompare(a.date)), [db.purchases]);
   const supName = (id) => db.suppliers.find((s) => s.id === id)?.name || '—';
+  const scorecards = useMemo(() => supplierScorecards(db), [db]);
 
   return (
     <div>
@@ -262,6 +265,29 @@ export default function Purchases({ db, mutate, notify }) {
         <div className="stat"><div className="lbl">إجمالي أوامر الشراء</div><div className="val">{num(db.purchases.length, 0)}</div><div className="hint">بانتظار الاستلام: {db.purchases.filter((p) => p.status === 'قيد الانتظار').length}</div></div>
         <div className="stat gold"><div className="lbl">المتبقي للموردين (مستلم ولم يُسدد)</div><div className="val">{money(totalPayable)}</div><div className="big-ic">🚚</div></div>
         <div className="stat red"><div className="lbl">أصناف تحتاج إعادة طلب</div><div className="val">{num(lowProducts.length, 0)}</div><div className="hint">منخفضة أو نافدة بالمتجر</div></div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🏅 بطاقة أداء المورّدين — التوريد الفعلي والاستيفاء</h3>
+        <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
+          متوسط زمن التوريد الفعلي يُقاس من تاريخ الأمر حتى الاستلام الفعلي المسجّل، ونسبة الاستيفاء = الكميات المستلمة ÷ المطلوبة بالأوامر المستلمة — المورّد المتأخر أو الناقص المتكرر يستحق التفاوض أو الاستبدال.
+        </p>
+        <div className="tbl-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
+          <table>
+            <thead><tr><th>المورد</th><th>أوامر</th><th>مستلمة</th><th>بانتظار</th><th>متوسط التوريد الفعلي</th><th>نسبة الاستيفاء</th><th>إجمالي المشتريات</th></tr></thead>
+            <tbody>
+              {scorecards.map((s) => (
+                <tr key={s.supplierId}>
+                  <td><b>{s.name}</b></td><td>{num(s.orders, 0)}</td><td>{num(s.received, 0)}</td><td>{s.pending ? <span className="badge gold">{num(s.pending, 0)}</span> : num(0, 0)}</td>
+                  <td>{s.avgLeadDays == null ? '—' : `${num(s.avgLeadDays, 1)} يوم`}</td>
+                  <td>{s.fillRate == null ? '—' : <span className={`badge ${s.fillRate >= 98 ? 'ok' : s.fillRate >= 90 ? 'warn' : 'red'}`}>{num(s.fillRate, 1)}٪</span>}</td>
+                  <td>{money(s.total)}</td>
+                </tr>
+              ))}
+              {scorecards.length === 0 && <tr><td colSpan={7}><Empty text="لا موردين بعد — ستظهر بطاقات أدائهم مع أول أوامر شراء" /></td></tr>}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="card">

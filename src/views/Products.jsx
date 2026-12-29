@@ -10,7 +10,7 @@ import { searchCatalog, CATALOG, CATALOG_CATEGORIES, normalizeCatalogText, catal
 const UNITS = ['قطعة', 'علبة', 'كيس', 'زجاجة', 'كانز', 'كجم', 'لتر', 'طبق', 'ربطة', 'برطمان'];
 const ICONS = ['📦', '🥛', '🧀', '🍚', '🫒', '🥤', '🍫', '🧹', '🧴', '🥦', '🍅', '🥩', '🍗', '🥖', '🥚', '🍯', '☕', '🍵', '🧼', '🥔'];
 
-const emptyForm = (cats) => ({ name: '', barcode: '', sku: '', categoryId: cats[0]?.id || '', brand: '', unit: 'قطعة', cost: '', price: '', wholesale: '', stock: '', minStock: 5, expiry: '', supplierId: '', icon: '📦', active: true });
+const emptyForm = (cats) => ({ name: '', barcode: '', sku: '', categoryId: cats[0]?.id || '', brand: '', unit: 'قطعة', cost: '', price: '', wholesale: '', stock: '', minStock: 5, expiry: '', supplierId: '', icon: '📦', active: true, promoPrice: '', promoFrom: '', promoTo: '' });
 
 export default function Products({ db, mutate, notify, printDoc }) {
   const [tab, setTab] = useState('products');
@@ -92,6 +92,10 @@ export default function Products({ db, mutate, notify, printDoc }) {
     const minStock = parseFloat(form.minStock) || 0;
     if (cost < 0 || wholesale < 0 || stock < 0 || minStock < 0) return notify('الأسعار والكميات لا يمكن أن تكون سالبة', 'err');
     if (wholesale > 0 && wholesale > price) return notify('سعر الجملة أكبر من سعر البيع — راجع الأسعار', 'err');
+    const promoP = parseFloat(form.promoPrice) || 0;
+    if (promoP < 0) return notify('سعر العرض لا يمكن أن يكون سالباً', 'err');
+    if (promoP > 0 && promoP >= price) return notify('سعر العرض يجب أن يكون أقل من سعر البيع — أو امسحه لتعطيل العرض', 'err');
+    if (form.promoFrom && form.promoTo && form.promoFrom > form.promoTo) return notify('تاريخ بداية العرض بعد تاريخ نهايته — راجع التواريخ', 'err');
     const barcode = String(form.barcode || '').trim();
     if (barcode && db.products.some((x) => x.barcode === barcode && x.id !== form.id)) return notify('هذا الباركود مسجل لصنف آخر بالفعل', 'err');
     const sku = String(form.sku || '').trim();
@@ -554,6 +558,9 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <Field label="الوحدة"><select className="select" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>
             <Field label="سعر الشراء (ج.م)"><input className="input" type="number" step="0.01" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} /></Field>
             <Field label="سعر البيع (ج.م) *"><input className="input" type="number" step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></Field>
+            <Field label="🏷️ سعر العرض الترويجي (ج.م) — فارغ = بلا عرض"><input className="input" type="number" step="0.01" value={form.promoPrice ?? ''} onChange={(e) => setForm({ ...form, promoPrice: e.target.value })} /></Field>
+            <Field label="بداية العرض"><input className="input" type="date" value={form.promoFrom ?? ''} onChange={(e) => setForm({ ...form, promoFrom: e.target.value })} /></Field>
+            <Field label="نهاية العرض"><input className="input" type="date" value={form.promoTo ?? ''} onChange={(e) => setForm({ ...form, promoTo: e.target.value })} /></Field>
             <Field label="سعر الجملة (اختياري)"><input className="input" type="number" step="0.01" value={form.wholesale} onChange={(e) => setForm({ ...form, wholesale: e.target.value })} /></Field>
             <Field label="الكمية الحالية (المخزون)"><input className="input" type="number" step="0.25" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></Field>
             <Field label="حد إعادة الطلب (تنبيه)"><input className="input" type="number" value={form.minStock} onChange={(e) => setForm({ ...form, minStock: e.target.value })} /></Field>
