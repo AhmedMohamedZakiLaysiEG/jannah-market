@@ -48,5 +48,9 @@ check('reduced-motion حاضر بشيت الأنماط', read('src/styles.css').
 check('رحلة الإعداد والمعاينة الحية موجودتان', read('src/views/Settings.jsx').includes('set-journey') && read('src/views/Settings.jsx').includes('receipt-preview'));
 check('Settings: تلوين البحث hlTitle موصول', read('src/views/Settings.jsx').includes('hlTitle'));
 
+const cssAll = read('src/styles.css');
+check('كبسولة الترقيم سليمة (لا كتابة فوق ::after)', !/\.set-card>h3::after\{content:""/.test(cssAll) && cssAll.includes('content:counter(setsec'));
+check('الوضع الأمني وتقدم التبويب وتصدير الملخص موصولة', read('src/views/Settings.jsx').includes('set-posture') && read('src/views/Settings.jsx').includes('set-index-prog') && read('src/views/Settings.jsx').includes('exportSettingsSummary'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

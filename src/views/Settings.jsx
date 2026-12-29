@@ -216,6 +216,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   };
   const sameVal = (a, b) => String(a ?? '') === String(b ?? '');
   const storeDirty = ['storeName', 'owner', 'phone', 'address', 'taxId', 'taxRate', 'taxIncluded', 'openingBalance', 'receiptMsg', 'pointsPer100', 'pointValue'].some((k) => !sameVal(form[k], db.settings[k]));
+  const roleCustom = JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions)) !== JSON.stringify(normalizeRoleMatrix(null));
   const previewTaxRate = Math.min(100, Math.max(0, Number(form.taxRate) || 0));
   const previewSubtotal = 200;
   const previewTax = form.taxIncluded ? previewSubtotal - previewSubtotal / (1 + previewTaxRate / 100) : previewSubtotal * previewTaxRate / 100;
@@ -290,6 +291,31 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     else if (r?.upToDate) notify(`أنت على أحدث نسخة (${r.activeVersion}) — لا تحديثات جديدة ✅`);
     else if (r?.webOnly) notify(`أحدث نسخة ويب هي ${r.latestVersion} — نسخة المتصفح تحدّث نفسها تلقائياً، وتطبيق APK يلتقطها لاسلكياً في الخلفية`);
     setOtaStatus(getOtaStatus(r?.latestVersion ? { latestVersion: r.latestVersion } : {}));
+  };
+  // تصدير ملخص إعدادات رسمي (جاهزية + بيانات + أمان) — وثيقة مؤسسية قابلة للمشاركة والأرشفة
+  const exportSettingsSummary = () => {
+    const s = db.settings;
+    const lines = [
+      '═════════════════════════════════════════════',
+      `   ملخص إعدادات «${s.storeName || 'جنة ماركت'}»`,
+      `   أُنشئ: ${fmtDateTime(new Date().toISOString())} · الإصدار ${APP_VERSION}`,
+      '═════════════════════════════════════════════', '',
+      '── بيانات المتجر والضريبة ──',
+      `الاسم: ${s.storeName || '—'}`, `المالك / الإدارة: ${s.owner || '—'}`, `التليفون: ${s.phone || '—'}`, `العنوان: ${s.address || '—'}`,
+      `الرقم الضريبي: ${s.taxId || '—'}`, `ضريبة القيمة المضافة: ${s.taxRate ?? '—'}٪ (${s.taxIncluded ? 'شاملة بالأسعار' : 'تُضاف على الإجمالي'})`, '',
+      '── المزامنة والنسخ التلقائي ──',
+      `المزامنة السحابية: ${sync?.info?.enabled ? 'مفعّلة وتلقائية دائمة' : 'غير مفعّلة'}`, `حجم البيانات المحلي: ${num(dbSizeMB, 2)} MB`,
+      `آخر نقطة استعادة: ${lastSnapAt ? fmtDateTime(new Date(lastSnapAt).toISOString()) : 'لا توجد بعد'}`, '',
+      '── الأمان والحوكمة ──',
+      `قفل التطبيق برقم سري: ${pinActive ? 'مفعّل' : 'معطّل'}`, `اعتماد المدير (Maker-Checker): ${managerPinActive ? 'مفعّل' : 'معطّل'}`,
+      `صلاحيات الأدوار: ${roleCustom ? 'مصفوفة مخصّصة' : 'افتراضية'}`, `أحداث سجل التدقيق الموثّقة: ${num((db.auditLog || []).length, 0)}`, '',
+      '── جاهزية الإعدادات الأساسية ──',
+      ...readinessItems.map((it) => `${it.done === true ? '[✓]' : '[ ]'} ${it.label}`),
+      '', `نسبة اكتمال الجاهزية: ${num(readinessPct, 0)}٪`, '',
+      '— تقرير تلقائي من مركز تحكم جنة ماركت —',
+    ];
+    download(`settings-summary-${todayStr()}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
+    notify('تم تصدير ملخص الإعدادات الرسمي ✅');
   };
   const runOtaRollback = async () => {
     try { await rollbackOtaNow(); notify('تمت العودة لنسخة التطبيق الأصلية المدمجة — سيُعاد تحميل الواجهة الآن'); }
@@ -523,6 +549,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <button type="button" className={`set-chip${pinActive ? ' warn' : ''}`} onClick={() => jumpToSection('appLock')}>{pinActive ? '🔒 قفل التطبيق مفعّل' : '🔓 قفل التطبيق معطّل'}</button>
               <button type="button" className={`set-chip${managerPinActive ? ' warn' : ''}`} onClick={() => jumpToSection('managerSec')}>{managerPinActive ? '👨‍💼 اعتماد المدير مفعّل' : '👨‍💼 اعتماد المدير معطّل'}</button>
               <span className="set-chip">💾 حجم البيانات {num(dbSizeMB, 1)} MB</span>
+              <button type="button" className="set-chip" onClick={exportSettingsSummary}>🖨️ تصدير ملخص الإعدادات</button>
               <button type="button" className="set-chip" onClick={() => jumpToSection('backupSec')}>{lastSnapAt ? `🕘 آخر نسخة احتياطية ${fmtDateTime(new Date(lastSnapAt).toISOString())}` : '🕘 لا نسخ احتياط محلي بعد'}</button>
             </div>
           </div>
@@ -590,6 +617,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       <div className="set-layout">
         <aside className="set-index" aria-label="فهرس أقسام الإعدادات">
           <div className="set-index-h">{setQuery.trim() ? '🔍 نتائج البحث' : `📑 ${SET_TABS.find((tb) => tb.key === setTab)?.label || ''}`}</div>
+          {!setQuery.trim() && (() => { const secs = Object.entries(SET_SECTIONS).filter(([, m]) => m.tab === setTab); const pct = Math.round((secs.filter(([k]) => sectionState(k).done === true).length / Math.max(1, secs.length)) * 100); return (<><div className="set-index-prog" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="اكتمال إعدادات هذا التبويب"><i style={{ width: pct + '%' }} /></div><div className="set-index-prog-tx">اكتمال هذا التبويب: {num(pct, 0)}٪</div></>); })()}
           {Object.entries(SET_SECTIONS).filter(([k, m]) => (setQuery.trim() ? searchMatches.includes(k) : m.tab === setTab)).map(([k, m], idx) => {
             const st = sectionState(k);
             const dirty = k === 'storeData' || k === 'loyalty' ? storeDirty : k === 'planningSec' ? planDirty : k === 'managerSec' ? sensDirty : k === 'driveSec' ? driveDirty : k === 'roleSec' ? roleDirty : false;
@@ -848,6 +876,20 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       {secVisible('appLock') && (
 <div id={"setsec-appLock"} data-set-section="appLock" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🔒 قفل التطبيق برقم سري</h3>
+            <div className="set-posture" aria-label="الوضع الأمني الحالي للمتجر">
+              {[
+                { icon: '🔒', label: 'قفل التطبيق', val: pinActive ? 'مفعّل' : 'معطّل', ok: pinActive, sec: 'appLock' },
+                { icon: '👨‍💼', label: 'اعتماد المدير', val: managerPinActive ? 'مفعّل' : 'معطّل', ok: managerPinActive, sec: 'managerSec' },
+                { icon: '🛡️', label: 'صلاحيات الأدوار', val: roleCustom ? 'مصفوفة مخصّصة' : 'افتراضية', ok: roleCustom, sec: 'roleSec' },
+                { icon: '📋', label: 'سجل التدقيق', val: `${num((db.auditLog || []).length, 0)} حدث موثّق`, ok: (db.auditLog || []).length > 0, sec: 'auditSec' },
+              ].map((t) => (
+                <button key={t.label} type="button" className={`posture-tile${t.ok ? ' ok' : ' warn'}`} onClick={() => jumpToSection(t.sec)} title={`${t.label}: ${t.val} — اضغط للانتقال`}>
+                  <span className="posture-ic" aria-hidden="true">{t.icon}</span>
+                  <span className="posture-tx"><b>{t.label}</b><small>{t.val}</small></span>
+                  <span className={`posture-dot${t.ok ? '' : ' todo'}`} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               {pinActive
                 ? 'القفل <b>مفعّل</b> — يُطلب الرقم السري عند فتح التطبيق في نافذة/جلسة جديدة، ويوجد زر «قفل التطبيق» بالقائمة الجانبية. يُخزَّن الرقم كهاش فقط ولا يظهر نصه في أي نسخة احتياطية.'
