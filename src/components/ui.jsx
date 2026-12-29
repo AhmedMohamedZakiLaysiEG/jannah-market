@@ -4,6 +4,7 @@ import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { renderInvoiceImageBlob, shareInvoiceImage, downloadInvoiceImage, copyInvoiceText, whatsappInvoiceLink } from '../lib/invoiceImage.js';
+import { parseCloudActions } from '../lib/assistant.js';
 
 // مكدّس المودالات: Escape يغلق الأعلى فقط — المودالات المتداخلة (صنف جديد داخل أمر الشراء، مسح داخل نموذج) لا تُغلق معاً
 const modalStack = [];
@@ -609,7 +610,6 @@ export function LiveScanModal({ title, sub, prompt, context, onClose, onResult, 
         const json = await res.json().catch(() => null);
         if (!alive || stoppedRef.current) return;
         if (!res.ok || !json?.text) { const errObj = new Error(json?.error || 'no_vision'); errObj.code = json?.error || ''; throw errObj; }
-        const { parseCloudActions } = await import('../lib/assistant.js');
         const parsed = parseCloudActions(json.text);
         const text = String(parsed.cleanText || json.text || '');
         if (/غير واضح/.test(text) && !parsed.actions.length) {
