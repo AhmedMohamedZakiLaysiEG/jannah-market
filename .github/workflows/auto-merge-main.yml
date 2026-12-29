@@ -55,18 +55,20 @@ jobs:
             *) echo "تخطّي: $BRANCH ليس فرع تطوير (arena/*)"; exit 0 ;;
           esac
 
-          # جلب أحدث نسخة من الفرع وmain معاً
-          git fetch origin "$BRANCH" main --quiet
+          # جلب الفرع أولاً وحفظ طرَفه صراحةً (منعاً لكتابة أي جلب لاحق فوق FETCH_HEAD)
+          git fetch origin "$BRANCH" --quiet
+          BRANCH_TIP="$(git rev-parse FETCH_HEAD)"
+          git fetch origin main --quiet
 
           # حماية الخط نفسه: لا يُحذف ملف الدمج التلقائي أبداً عبر دمج فرع
-          MB="$(git merge-base origin/main FETCH_HEAD)"
-          if git diff --name-status "$MB" FETCH_HEAD -- .github/workflows/auto-merge-main.yml | grep -q '^D'; then
+          MB="$(git merge-base origin/main "$BRANCH_TIP")"
+          if git diff --name-status "$MB" "$BRANCH_TIP" -- .github/workflows/auto-merge-main.yml | grep -q '^D'; then
             echo "⛔ رُفض الدمج: الفرع يحذف ملف الدمج التلقائي — الخط محمي من الانقطاع الذاتي."
             exit 1
           fi
 
           # إذا كان الفرع محدثاً بالفعل مع main — لا شيء جديد للدمج
-          if git merge-base --is-ancestor FETCH_HEAD origin/main; then
+          if git merge-base --is-ancestor "$BRANCH_TIP" origin/main; then
             echo "تخطّي: $BRANCH محدث بالفعل مع main."
             exit 0
           fi
@@ -76,7 +78,7 @@ jobs:
           for attempt in 1 2 3; do
             git fetch origin main --quiet
             git checkout -B main origin/main
-            if ! git merge --no-ff FETCH_HEAD --no-edit -m "دمج تلقائي: $BRANCH → main"; then
+            if ! git merge --no-ff "$BRANCH_TIP" --no-edit -m "دمج تلقائي: $BRANCH → main"; then
               echo "⛔ تعارض دمج مع main — توقفنا بأمان دون أي تغيير على main. حُلّ التعارض في الفرع ثم ادفع من جديد."
               exit 1
             fi
