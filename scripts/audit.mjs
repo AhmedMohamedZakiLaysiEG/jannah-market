@@ -1,0 +1,49 @@
+// حارس جودة 2.35: يتحقق من سلامة المعمارية والنسخ والاستبعادات — أي فشل يوقف البناء/النشر
+import fs from 'node:fs';
+import path from 'node:path';
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const fails = [];
+const check = (name, cond, detail = '') => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); if (!cond) fails.push(name); };
+
+// ١) ثوابت النسخة متطابقة في كل المواضع
+const pkg = JSON.parse(read('package.json'));
+const gradle = read('android/app/build.gradle');
+const sw = read('public/sw.js');
+const landing = read('public/download/index.html');
+const gName = gradle.match(/versionName "([^"]+)"/)?.[1];
+const gCode = Number(gradle.match(/versionCode (\d+)/)?.[1]);
+const swV = Number(sw.match(/jannah-market-v(\d+)/)?.[1]);
+const landV = landing.match(/الإصدار ([0-9.]+)/)?.[1];
+check('نسخة package.json = gradle versionName', pkg.version === gName, `${pkg.version} / ${gName}`);
+check('SW cache v = versionCode', swV === gCode, `v${swV} / code ${gCode}`);
+check('نص صفحة الهبوط = النسخة الحالية', landV === pkg.version, landV);
+
+// ٢) نظافة الكود: بلا alert/console.log/علامات TODO
+const srcFiles = [];
+(function walk(d) { for (const e of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(jsx?|css)$/.test(e.name)) srcFiles.push(p); } })('src');
+const allSrc = srcFiles.map((f) => read(f)).join('\n');
+check('لا alert() في src', !/\balert\(/.test(allSrc));
+check('لا console.log متبقي في src', !allSrc.includes('console.log'));
+check('لا علامات TODO:/FIXME: معلّقة', !/\b(TODO|FIXME):/.test(allSrc));
+
+// ٣) البوابة حسب المنصة + حارس ضد سلوك 2.33 المرفوض
+const app = read('src/App.jsx');
+check('isEmbeddedApp موجود (بوابة المنصات)', app.includes('isEmbeddedApp'));
+check('لا أثر لسلوك فتح المتصفح الخارجي المرفوض', !app.includes('openLandingExternal') && !app.includes('WaitingLanding'));
+check('اختصارات رقمية موصولة', app.includes('VIEW_BY_KEY'));
+
+// ٤) استبعاد صفحة التنزيل من الحزمتين
+check('electron-builder يستبعد download/**', read('desktop/electron-builder.yml').includes('!download/**'));
+check('CI الـAPK يحذف dist/download', read('.github/workflows/build-apk.yml').includes('rm -rf dist/download'));
+
+// ٥) التحديث التلقائي موصول
+const main = read('desktop/main.cjs');
+check('ويندوز: electron-updater مفعّل', main.includes('electron-updater') && main.includes('autoDownload = true'));
+check('ويندوز: نشر GitHub موصول', read('desktop/electron-builder.yml').includes('provider: github'));
+
+// ٦) إتاحة: احترام تقليل الحركة
+check('reduced-motion حاضر بشيت الأنماط', read('src/styles.css').includes('prefers-reduced-motion'));
+
+console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
+process.exit(fails.length ? 1 : 0);

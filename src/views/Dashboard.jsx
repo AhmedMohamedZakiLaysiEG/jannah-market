@@ -141,7 +141,7 @@ export default function Dashboard({ db, go, askJanna }) {
           <h3>🏆 الأكثر مبيعاً</h3>
           {data.top.length === 0 ? <Empty icon="🛒" text="لا توجد مبيعات بعد — ابدأ من شاشة الكاشير" /> : data.top.map((t, i) => (
             <div className="leader" key={i}>
-              <div className="rk">{i + 1}</div>
+              <div className={'rk' + (i === 0 ? ' medal1' : i === 1 ? ' medal2' : i === 2 ? ' medal3' : '')}>{i + 1}</div>
               <div style={{ fontSize: 22 }}>{t.icon}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.name}</div>

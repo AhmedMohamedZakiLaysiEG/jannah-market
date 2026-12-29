@@ -1617,3 +1617,52 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .set-preset-chip{background:color-mix(in srgb,var(--card) 85%,transparent);border:1.5px solid var(--line);color:var(--ink);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:transform .14s ease,border-color .14s ease,background .14s ease}
 .set-preset-chip:hover{transform:translateY(-1px);border-color:var(--gold);background:var(--green-light)}
 .set-preset-chip:active{transform:scale(.96)}
+
+/* ═══════════ 2.35.0 نظام التصميم الموحّد (الطبقة الحاكمة الأخيرة) ═══════════ */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--dur-fast:.15s;--dur-med:.28s}
+/* انتقال الشاشات: انسيابية أحدث + تدرّج دخول يغطي حتى ١٠ عناصر */
+.view-anim{animation:viewIn35 .38s var(--ease-out) backwards}
+@keyframes viewIn35{from{opacity:0;transform:translateY(14px) scale(.996)}to{opacity:1;transform:none}}
+.view-anim>div>*:nth-child(7){animation-delay:.3s}
+.view-anim>div>*:nth-child(8){animation-delay:.35s}
+.view-anim>div>*:nth-child(9){animation-delay:.4s}
+.view-anim>div>*:nth-child(10){animation-delay:.45s}
+/* أعمدة الرسم البياني: نموّ متدرّج + نبض خفيف لعمود اليوم */
+.chart .col:nth-child(1) .bar{animation-delay:.05s}.chart .col:nth-child(2) .bar{animation-delay:.12s}
+.chart .col:nth-child(3) .bar{animation-delay:.19s}.chart .col:nth-child(4) .bar{animation-delay:.26s}
+.chart .col:nth-child(5) .bar{animation-delay:.33s}.chart .col:nth-child(6) .bar{animation-delay:.4s}
+.chart .col:nth-child(7) .bar{animation-delay:.47s}
+.chart .bar.today{animation:barGrow .75s cubic-bezier(.25,1,.35,1.12) backwards,todayPulse 2.6s ease-in-out .8s infinite}
+@keyframes todayPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.18)}}
+/* ميداليات الأوائل */
+.leader .rk.medal1{background:var(--grad-gold);color:#4a3803;box-shadow:0 4px 12px rgba(201,162,39,.45)}
+.leader .rk.medal2{background:linear-gradient(145deg,#f2f5f8,#aeb9c6);color:#33404f;box-shadow:0 4px 12px rgba(120,140,160,.4)}
+.leader .rk.medal3{background:linear-gradient(145deg,#f0c297,#b0793f);color:#4c2f12;box-shadow:0 4px 12px rgba(176,121,63,.4)}
+.leader .rk{animation:rkPop .45s cubic-bezier(.3,1.5,.4,1) backwards}
+@keyframes rkPop{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+/* صفوف حية: دخول ناعم + انزلاق عند التمرير */
+.alert-row,.insight-row,.leader{animation:riseIn .35s var(--ease-out) backwards}
+.alert-row,.insight-row{transition:transform .18s ease,box-shadow .18s ease}
+@media (hover:hover){.alert-row:hover,.insight-row:hover{transform:translateX(-3px);box-shadow:0 8px 20px rgba(6,63,34,.12)}.leader:hover{background:var(--green-light)}}
+/* مؤشر الشريط السفلي ينمو بانسيابية */
+.bb-btn::after{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%) scaleX(0);width:26px;height:3.5px;border-radius:0 0 99px 99px;background:var(--green);transition:transform var(--dur-med) var(--ease-out)}
+.bb-btn.on::after{transform:translateX(-50%) scaleX(1)}
+/* خط ذهبي جانبي لزر القسم النشط بالسايدبار */
+.nav button{position:relative}
+.nav button.active::before{content:"";position:absolute;inset-inline-start:0;top:22%;height:56%;width:3.5px;border-radius:99px;background:var(--gold)}
+/* رفع الأزرار عند التمرير مع بقاء ضغطة اللمس أعمق */
+@media (hover:hover){.btn:hover{transform:translateY(-1px)}}
+.btn:active{transform:translateY(0) scale(.965)}
+/* حلقة تركيز موحّدة بلون القسم الحالي */
+:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 65%,transparent);outline-offset:2px}
+/* مفتاح احترام تقليل الحركة — يبطئ كل شيء مهما كان مصدره */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+/* الطباعة: محتوى نقي بلا تنقّل أو زخارف */
+@media print{
+  .sidebar,.bottombar,.to-top,.toast-wrap,.overlay,.asst-chatopen{display:none!important}
+  body{background:#fff!important}
+  .card,.stat,.modal{box-shadow:none!important;border:1px solid #ccc!important}
+  .topbar.glass-top{position:static!important;backdrop-filter:none!important}
+}

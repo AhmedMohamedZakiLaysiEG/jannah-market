@@ -1,7 +1,7 @@
 {
   "name": "jannah-market",
   "private": true,
-  "version": "2.34.0",
+  "version": "2.35.0",
   "description": "جنة ماركت — نظام إدارة سوبر ماركت متكامل: كاشير POS، مخزون، مشتريات، موردون، عملاء، موظفون، خزينة، وتقارير",
   "type": "module",
   "scripts": {
@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "pack:ota": "node scripts/ota-pack.mjs",
-    "build:ota": "npm run build && npm run pack:ota"
+    "build:ota": "npm run build && npm run pack:ota",
+    "audit": "node scripts/audit.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",

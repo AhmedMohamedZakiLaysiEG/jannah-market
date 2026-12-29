@@ -90,6 +90,9 @@ class ErrorBoundary extends Component {
   }
 }
 
+// مفاتيح رقمية للتنقل السريع (١-٩ و٠ = التقارير) — Alt+رقم يبقى كما هو تاريخياً (١-٦)
+const VIEW_KEYS = { dashboard: '1', pos: '2', products: '3', inventory: '4', purchases: '5', reports: '6', sales: '7', people: '8', employees: '9', treasury: '0' };
+const VIEW_BY_KEY = Object.fromEntries(Object.entries(VIEW_KEYS).map(([v, k]) => [k, v]));
 const NAV = [
   { id: 'dashboard', icon: '🏠', label: 'لوحة التحكم', grp: 'الرئيسية' },
   { id: 'assistant', icon: '👩‍💼', label: 'جنة — مستشارتك الذكية' },
@@ -482,6 +485,7 @@ export default function App() {
     if (v === 'assistant') { setAssistantOpen(true); return; }
     if (!TITLES[v]) return;
     if (!canView(v)) { notify(`⛔ صلاحيات دورك «${currentEmp.role}» لا تسمح بفتح هذا القسم — راجع الإدارة إن لزم`, 'err'); return; }
+    try { if (navigator.vibrate) navigator.vibrate(6); } catch { }
     setView(v); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -821,6 +825,8 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k') { e.preventDefault(); setMenuOpen(false); setAssistantOpen(true); return; }
       if (e.key === 'Escape') { setMenuOpen(false); setPaletteOpen(false); return; }
       if (e.altKey && /^[1-6]$/.test(k)) { e.preventDefault(); go(['dashboard', 'pos', 'products', 'inventory', 'purchases', 'reports'][Number(k) - 1]); return; }
+      // تنقّل رقمي مباشر ١-٩/٠ عند عدم الكتابة بأي حقل وعدم وجود نوافذ مفتوحة
+      if (!typing() && !e.ctrlKey && !e.metaKey && !e.altKey && VIEW_BY_KEY[k] && !document.querySelector('.overlay, [role="dialog"]')) { e.preventDefault(); go(VIEW_BY_KEY[k]); return; }
       if ((k === '/' || k === '÷') && !typing() && viewRef.current !== 'pos') { e.preventDefault(); setPaletteOpen(true); }
     };
     window.addEventListener('keydown', onKey);
@@ -930,7 +936,7 @@ export default function App() {
           {NAV.filter((n) => canView(n.id)).map((n) => (
             <Fragment key={n.id}>
               {n.grp && <div className="nav-grp">{n.grp}</div>}
-              <button className={view === n.id ? 'active' : ''} aria-current={view === n.id ? 'page' : undefined} title={n.label} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
+              <button className={view === n.id ? 'active' : ''} aria-current={view === n.id ? 'page' : undefined} title={VIEW_KEYS[n.id] ? `${n.label} — مفتاح سريع ${VIEW_KEYS[n.id]}` : n.label} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
                 <span className="ic">{n.icon}</span>
                 <span className="nav-lbl">{n.label}</span>
                 {badges[n.id] > 0 && <span className="badge">{badges[n.id]}</span>}
@@ -961,7 +967,7 @@ export default function App() {
           {db.settings.address && <>{db.settings.address}<br /></>}
           {db.settings.phone && <>📞 <span dir="ltr">{db.settings.phone}</span><br /></>}
           ضريبة القيمة المضافة: {db.settings.taxRate}٪<br />
-          يعمل بدون إنترنت 📴 ويتزامن سحابياً مع الموقع عند توفر الاتصال ☁️<br />⌨️ دوس <kbd dir="ltr">Ctrl+K</kbd> لفتح «جنة» بسرعة
+          يعمل بدون إنترنت 📴 ويتزامن سحابياً مع الموقع عند توفر الاتصال ☁️<br />⌨️ دوس <kbd dir="ltr">Ctrl+K</kbd> لفتح «جنة» بسرعة<br />⌨️ مفاتيح <kbd dir="ltr">1–9</kbd> و<kbd dir="ltr">0</kbd> تنقّل سريع — <kbd dir="ltr">/</kbd> بحث شامل
         </div>
       </aside>
 
