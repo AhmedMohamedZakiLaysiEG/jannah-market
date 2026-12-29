@@ -61,6 +61,27 @@
             "value": "*"
           }
         ]
+      },
+      {
+        "source": "/download/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=300, must-revalidate"
+          }
+        ]
+      }
+    ],
+    "redirects": [
+      {
+        "source": "/start",
+        "destination": "/download/",
+        "type": 301
+      },
+      {
+        "source": "/get",
+        "destination": "/download/",
+        "type": 301
       }
     ]
   },

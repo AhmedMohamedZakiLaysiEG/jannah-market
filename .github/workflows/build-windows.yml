@@ -1,0 +1,59 @@
+name: Build Windows App
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+        env:
+          VITE_GEMINI_KEY: ${{ secrets.VITE_GEMINI_KEY }}
+          VITE_GEMINI_KEY_2: ${{ secrets.VITE_GEMINI_KEY_2 }}
+          VITE_GEMINI_KEY_3: ${{ secrets.VITE_GEMINI_KEY_3 }}
+
+      - name: Stamp desktop version from package.json
+        run: node -e "const fs=require('fs');const v=require('./package.json').version;const p='desktop/package.json';const d=JSON.parse(fs.readFileSync(p,'utf8'));d.version=v;fs.writeFileSync(p,JSON.stringify(d,null,2)+'\n')"
+        shell: bash
+
+      - name: Install desktop dependencies
+        run: npm ci
+        working-directory: desktop
+
+      - name: Build Windows installers (NSIS + Portable)
+        run: npx electron-builder --win --x64 --publish never
+        working-directory: desktop
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jannah-market-windows
+          path: desktop/release-win/*.exe
+          if-no-files-found: error
+
+      # عند وسم إصدار: تُرفق ملفات EXE بنفس إصدار GitHub مع الـAPK
+      - name: Publish GitHub release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: جنة ماركت ${{ github.ref_name }}
+          files: desktop/release-win/*.exe

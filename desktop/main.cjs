@@ -1,0 +1,108 @@
+// ─── جنة ماركت — نسخة ويندوز (Electron) ───
+// تُقدّم بناء الويب نفسه (dist) داخل نافذة تطبيق سطح مكتب عبر بروتوكول app://
+// آمن: عزل كامل (لا Node في الصفحة)، والروابط الخارجية تُفتح في المتصفح الافتراضي.
+const { app, BrowserWindow, protocol, shell, session } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+// مخطط app:// كسياق آمن قياسي (يدعم Service Worker والكاميرا والتخزين كأي موقع HTTPS)
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+]);
+
+const distDir = app.isPackaged
+  ? path.join(process.resourcesPath, 'app-dist')
+  : path.join(__dirname, '..', 'dist');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
+  '.webmanifest': 'application/manifest+json',
+  '.map': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+async function serveAppFile(request) {
+  const url = new URL(request.url);
+  let pathname = decodeURIComponent(url.pathname);
+  if (pathname === '/' || !path.extname(pathname)) pathname = '/index.html';
+  const filePath = path.join(distDir, pathname);
+  if (!filePath.startsWith(distDir)) return new Response('Forbidden', { status: 403 });
+  try {
+    const data = await fs.promises.readFile(filePath);
+    return new Response(data, {
+      headers: { 'content-type': MIME[path.extname(filePath).toLowerCase()] || 'application/octet-stream' },
+    });
+  } catch {
+    // مسار SPA غير معروف ← الصفحة الرئيسية دائماً
+    try {
+      const data = await fs.promises.readFile(path.join(distDir, 'index.html'));
+      return new Response(data, { headers: { 'content-type': MIME['.html'] } });
+    } catch {
+      return new Response('dist not found', { status: 500 });
+    }
+  }
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1320,
+    height: 880,
+    minWidth: 400,
+    minHeight: 600,
+    title: 'جنة ماركت',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#faf6ee',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  // الروابط الخارجية (واتساب/خرائط/…) تُفتح في متصفح النظام لا داخل التطبيق
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) { shell.openExternal(url); return { action: 'deny' }; }
+    return { action: 'allow' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('app://')) { e.preventDefault(); shell.openExternal(url); }
+  });
+  win.loadURL('app://jannah-market/');
+  return win;
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+
+app.whenReady().then(() => {
+  protocol.handle('app', serveAppFile);
+  // الكاميرا (باركود) والإشعارات مسموحة داخل التطبيق فقط
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    callback(['media', 'camera', 'microphone', 'notifications', 'display-capture'].includes(permission));
+  });
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('second-instance', () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

@@ -1,0 +1,40 @@
+appId: com.jannahmarket.app
+productName: Jannah Market
+copyright: Copyright © 2026 Jannah Market
+
+directories:
+  output: release-win
+
+# كود التطبيق الصغير فقط — ملفات الويب (dist) تُسلَّم كموارد إضافية خارج الـasar
+files:
+  - main.cjs
+  - package.json
+  - build/icon.png
+
+extraResources:
+  - from: ../dist
+    to: app-dist
+    filter:
+      - "**/*"
+      - "!ota/**"
+      - "!ota.json"
+      - "!download/**"
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: جنة ماركت
+  artifactName: JannahMarket-Setup.${ext}
+
+portable:
+  artifactName: JannahMarket-Portable.${ext}

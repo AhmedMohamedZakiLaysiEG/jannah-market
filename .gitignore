@@ -11,3 +11,5 @@ android/local.properties
 .vercel
 .env*
 .firebase/
+desktop/release-win/
+desktop/node_modules/

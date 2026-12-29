@@ -1,0 +1,16 @@
+{
+  "name": "jannah-market-desktop",
+  "version": "2.30.0",
+  "description": "جنة ماركت — نسخة ويندوز لسطح المكتب (Electron)",
+  "main": "main.cjs",
+  "private": true,
+  "author": "Jannah Market",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  }
+}
