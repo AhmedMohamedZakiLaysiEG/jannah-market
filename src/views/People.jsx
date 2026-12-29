@@ -240,8 +240,8 @@ export default function People({ db, mutate, notify }) {
               <table>
                 <thead><tr><th>العميل</th><th>الخطر</th><th>آخر شراء</th><th>فاصل معتاد</th><th>مشتريات</th><th>الإجراء</th></tr></thead>
                 <tbody>
-                  {churnThreats.slice(0, 15).map((c) => (
-                    <tr key={c.id}>
+                  {churnThreats.slice(0, 15).map((c, i) => (
+                    <tr key={c.id} style={{ animation: `riseIn .4s var(--ease-out) ${0.03 * i}s backwards` }}>
                       <td><b>{c.name}</b></td>
                       <td><span className={`badge ${CHURN_LEVELS[c.level]?.cls || 'grey'}`}>{CHURN_LEVELS[c.level]?.label}{c.ratio != null ? ` ×${num(c.ratio, 1)}` : ''}</span></td>
                       <td>منذ {num(c.recencyDays, 0)} يوم</td>

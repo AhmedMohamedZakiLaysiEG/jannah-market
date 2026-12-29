@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts } from '../lib/utils.js';
-import { Stat, Empty } from '../components/ui.jsx';
+import { Stat, Empty, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
 import { buildAlerts } from '../lib/alerts.js';
@@ -107,24 +107,27 @@ export default function Dashboard({ db, go, askJanna }) {
             : <button type="button" className="btn ghost sm" onClick={() => go('settings')}>حدّد هدف مبيعات شهري من الإعدادات ←</button>}
         </div>
         {data.monthlyTarget > 0 && (
-          <div style={{ height: 12, borderRadius: 999, background: 'var(--line)', overflow: 'hidden', marginTop: 10 }} role="progressbar" aria-valuenow={data.targetPct} aria-valuemin={0} aria-valuemax={100}>
-            <div style={{ width: `${Math.min(100, data.targetPct)}%`, height: '100%', background: 'var(--green)', borderRadius: 999, transition: 'width .6s ease' }} />
+          <div className="spread" style={{ marginTop: 12, flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+            <ProgressRing value={data.monthNet} max={data.monthlyTarget} size={84} thickness={9} label={`${num(data.targetPct, 0)}٪`} sub="من الهدف" color="var(--green)" icon="🎯" />
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <AnimatedBar value={data.monthNet} max={data.monthlyTarget} height={12} />
+              <div className="spread" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
+                <span>مبيعات هذا الشهر (صافي): <b style={{ color: 'var(--ink)' }}>{money(data.monthNet)}</b></span>
+                <span>ربح الشهر: <b style={{ color: 'var(--ink)' }}>{money(data.monthProfit)}</b></span>
+                <span>هامش الربح: <b style={{ color: 'var(--ink)' }}>{num(data.monthMarginPct, 1)}٪</b></span>
+                <span>قيمة المخزون: <b style={{ color: 'var(--ink)' }}>{money(data.stockValueCost)}</b></span>
+              </div>
+            </div>
           </div>
         )}
-        <div className="spread" style={{ marginTop: 10, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
-          <span>مبيعات هذا الشهر (صافي): <b style={{ color: 'var(--ink)' }}>{money(data.monthNet)}</b></span>
-          <span>ربح الشهر: <b style={{ color: 'var(--ink)' }}>{money(data.monthProfit)}</b></span>
-          <span>هامش الربح هذا الشهر: <b style={{ color: 'var(--ink)' }}>{num(data.monthMarginPct, 1)}٪</b></span>
-          <span>قيمة المخزون بالتكلفة: <b style={{ color: 'var(--ink)' }}>{money(data.stockValueCost)}</b></span>
-        </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
         <div className="card" style={{ marginBottom: 0 }}>
           <h3><span className="acc-ic" aria-hidden="true">📊</span> <span>مبيعات آخر ٧ أيام</span></h3>
           <div className="chart">
-            {data.days.map((d) => (
-              <div className="col" key={d.day} title={`${fmtDate(d.day)}: ${money(d.v)}`}>
+            {data.days.map((d, i) => (
+              <div className="col" key={d.day} title={`${fmtDate(d.day)}: ${money(d.v)}`} style={{ animation: `riseIn .5s var(--ease-out) ${0.04 * i}s backwards` }}>
                 <div className="v">{d.v >= 1000 ? `${num(d.v / 1000, 1)}K` : num(d.v, 0)}</div>
                 <div className={`bar ${d.day === today ? 'today' : ''}`} style={{ height: `${Math.max(3, (d.v / maxDay) * 118)}px` }} />
                 <div className="d">{d.label}</div>
@@ -139,7 +142,9 @@ export default function Dashboard({ db, go, askJanna }) {
 
         <div className="card" style={{ marginBottom: 0 }}>
           <h3><span className="acc-ic" aria-hidden="true">🏆</span> <span>الأكثر مبيعاً</span></h3>
-          {data.top.length === 0 ? <Empty icon="🛒" text="لا توجد مبيعات بعد — ابدأ من شاشة الكاشير" /> : data.top.map((t, i) => (
+          {data.top.length === 0 ? <Empty icon="🛒" text="لا توجد مبيعات بعد — ابدأ من شاشة الكاشير" /> : (
+            <div className="stagger">
+              {data.top.map((t, i) => (
             <div className="leader" key={i}>
               <div className={'rk' + (i === 0 ? ' medal1' : i === 1 ? ' medal2' : i === 2 ? ' medal3' : '')}>{i + 1}</div>
               <div style={{ fontSize: 22 }}>{t.icon}</div>
@@ -150,6 +155,8 @@ export default function Dashboard({ db, go, askJanna }) {
               <b>{money(t.rev)}</b>
             </div>
           ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -168,7 +175,7 @@ export default function Dashboard({ db, go, askJanna }) {
             </div>
           )}
           {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
-            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div className="stagger" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.low.slice(0, 8).map((p) => (
                 <div key={p.id} className="spread alert-row" style={{ background: 'var(--warn-bg)', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px' }}>
                   <span>{p.icon || '📦'} <b style={{ fontSize: 14 }}>{p.name}</b></span>
@@ -207,7 +214,7 @@ export default function Dashboard({ db, go, askJanna }) {
           <button type="button" className="btn ghost sm" onClick={() => (askJanna ? askJanna('حللي متجري كله: المبيعات والمخزون والآجل والسيولة، وقوليلي أهم أولويات التطوير وخطة عملية') : go('assistant'))}>💬 خطتي مع جنة ←</button>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>تحليل منظم بيتجدد مع كل حركة في بياناتك — مبيعات وأرباح، منتجات ومخزون وصلاحية، آجل عملاء، موردون وسيولة، وفريق — مرتب بالأولوية: 🔴 عاجل ثم 🟠 مهم ثم 💡 فرصة.</p>
-        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="stagger" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {analysis.topActions.map((pt, i) => (
             <div key={i} className="spread insight-row" style={{ background: pt.level === 'urgent' ? 'var(--danger-bg)' : 'var(--ok-bg)', border: '1px solid var(--line)', borderRadius: 11, padding: '9px 12px', alignItems: 'flex-start' }}>
               <span style={{ fontSize: 14, lineHeight: 1.7 }}><b>{LEVEL_ICON[pt.level]} {pt.title}</b> — {pt.detail}</span>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
-import { Empty, Stat, ConfirmButton, PinPromptModal } from '../components/ui.jsx';
+import { Empty, Stat, ConfirmButton, PinPromptModal, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
 import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport, invoiceSequenceAudit, periodCloseChecklist } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
@@ -196,6 +196,36 @@ export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
           <Stat label="أيام تحصيل الآجل" value={kpis.collectDays != null ? `${num(kpis.collectDays, 0)} يوم` : '—'} hint="مستحقات العملاء ÷ متوسط مبيعات اليوم · الأقل أفضل للسيولة" icon="⏳" />
           <Stat label="نقطة التعادل الشهرية (تقريبي)" value={kpis.breakEvenMonth ? money(kpis.breakEvenMonth) : '—'} hint="مصروفات الشهر ÷ هامش الربح · المبيعات الصافية اللازمة شهرياً لتغطيتها" icon="⚖️" cls="gold" />
         </div>
+        {(() => {
+          // درجة صحة مبنية على المؤشرات: هامش الربح، نسبة الراكد، دوران المخزون
+          let score = 60;
+          if (kpis.marginPct30 != null) score += (kpis.marginPct30 - 15) * 3;
+          if (kpis.deadRatioPct != null) score -= (kpis.deadRatioPct - 10) * 4;
+          if (kpis.turnover != null) score += (kpis.turnover - 8) * 4;
+          score = Math.max(0, Math.min(100, Math.round(score)));
+          const label = score >= 80 ? 'ممتاز' : score >= 60 ? 'جيد' : score >= 40 ? 'يحتاج تحسين' : 'ضعيف';
+          const color = score >= 80 ? 'var(--green)' : score >= 60 ? 'var(--gold)' : 'var(--danger)';
+          return (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <div className="spread">
+                <h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">💚</span> <span>مؤشر الصحة الشامل للمتجر</span></h3>
+                <span className="badge gold" style={{ fontSize: 13 }}>آخر ٣٠ يوم</span>
+              </div>
+              <div className="spread" style={{ marginTop: 12, flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+                <ProgressRing value={score} max={100} size={92} thickness={10} label={`${score}`} sub={`من ١٠٠ · ${label}`} color={color} icon="💚" />
+                <div style={{ flex: 1, minWidth: 240 }}>
+                  <AnimatedBar value={score} max={100} height={12} color={color} label="الصحة العامة" />
+                  <div className="spread" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
+                    <span>هامش الربح: <b style={{ color: 'var(--ink)' }}>{kpis.marginPct30 != null ? `${num(kpis.marginPct30, 1)}٪` : '—'}</b></span>
+                    <span>الراكد: <b style={{ color: 'var(--ink)' }}>{num(kpis.deadRatioPct || 0, 1)}٪</b></span>
+                    <span>دوران المخزون: <b style={{ color: 'var(--ink)' }}>{kpis.turnover != null ? `${num(kpis.turnover, 1)}×` : '—'}</b></span>
+                  </div>
+                  <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>النتيجة الموزونة تجمع أهم مؤشرات التسعير والمخزون — اعمل على رفعها بالخطة مع «جنة».</p>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         <div className="alertbox ok" style={{ marginBottom: 10 }}>
           🏅 <b>تصنيف ABC</b> لآخر ٣٠ يوم بحسب الربح: فئة <b>A</b> (نجوم الربح — عينك ومخزون الأمان عليهم دايماً): {analysis.abc?.A?.length ? analysis.abc.A.join('، ') : 'لا يوجد بعد'} · فئة B: {num(analysis.abc?.B?.length || 0, 0)} صنف · فئة C: {num(analysis.abc?.Ccount || 0, 0)} صنف (راجِعهم: يا يتحركوا بعروض يا يتشالوا من الطلبات).
         </div>

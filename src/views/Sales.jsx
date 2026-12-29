@@ -120,8 +120,8 @@ export default function Sales({ db, mutate, notify, printDoc }) {
           <table>
             <thead><tr><th>الفاتورة</th><th>التاريخ</th><th>العميل</th><th>الكاشير</th><th>الأصناف</th><th>الدفع</th><th>الإجمالي</th><th>الحالة</th><th>إجراءات</th></tr></thead>
             <tbody>
-              {filtered.slice(0, shown).map((s) => (
-                <tr key={s.id} style={s.type === 'return' ? { background: 'var(--danger-bg)' } : undefined}>
+              {filtered.slice(0, shown).map((s, i) => (
+                <tr key={s.id} style={{ animation: i < 12 ? `riseIn .35s var(--ease-out) ${0.025 * i}s backwards` : undefined, ...(s.type === 'return' ? { background: 'var(--danger-bg)' } : {}) }}>
                   <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}</td>
                   <td style={{ fontSize: 13 }}>{fmtDateTime(s.date)}</td>
                   <td>{custName(s.customerId)}</td><td>{cashierName(s.cashierId)}</td>

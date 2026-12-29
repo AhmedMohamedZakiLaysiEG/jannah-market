@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV, todayStr } from '../lib/utils.js';
-import { Modal, Empty, Stat, Field, ConfirmButton } from '../components/ui.jsx';
+import { Modal, Empty, Stat, Field, ConfirmButton, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import { computeReplenishment, groupSuggestedOrders } from '../lib/replenish.js';
 
 const REASONS = ['تسوية جرد', 'هالك / تالف', 'كسر', 'انتهاء صلاحية', 'تصحيح إدخال', 'تحويل فرع', 'أخرى'];
@@ -128,6 +128,33 @@ export default function Inventory({ db, mutate, notify }) {
         <Stat label="قيمة المخزون بالتكلفة" value={money(stats.valueCost)} icon="🏭" cls="blue" />
         <Stat label="أصناف نافدة / منخفضة" value={`${stats.out} / ${stats.low}`} hint="تحتاج إعادة طلب من المورد" icon="🚨" cls="red" />
         <Stat label="قرب انتهاء / منتهي" value={`${stats.expSoon} / ${stats.expired}`} hint="خلال ٣٠ يوماً أو منتهي فعلاً" icon="⏰" cls="gold" />
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="spread">
+          <h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">📦</span> <span>حالة المخزون</span></h3>
+          <span style={{ fontSize: 13.5 }}>نسبة الأصناف السليمة مقابل التنبيهات</span>
+        </div>
+        {(() => {
+          const total = db.products.filter((p) => p.active !== false).length;
+          const issueCount = stats.out + stats.low + stats.expSoon + stats.expired;
+          const healthy = total > 0 ? Math.max(0, Math.min(100, Math.round(((total - issueCount) / total) * 100))) : 100;
+          const color = healthy >= 80 ? 'var(--green)' : healthy >= 60 ? 'var(--gold)' : 'var(--danger)';
+          return (
+            <div className="spread" style={{ marginTop: 12, flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+              <ProgressRing value={healthy} max={100} size={88} thickness={10} label={`${healthy}٪`} sub="سليم" color={color} icon="📦" />
+              <div style={{ flex: 1, minWidth: 220 }}>
+                <AnimatedBar value={healthy} max={100} height={12} color={color} label="المخزون السليم" />
+                <div className="spread" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
+                  <span>الأصناف النشطة: <b style={{ color: 'var(--ink)' }}>{total}</b></span>
+                  <span>نافدة / منخفضة: <b style={{ color: 'var(--ink)' }}>{stats.out + stats.low}</b></span>
+                  <span>صلاحية: <b style={{ color: 'var(--ink)' }}>{stats.expSoon + stats.expired}</b></span>
+                </div>
+                <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '6px 0 0' }}>كلما اقتربت النسبة من ١٠٠٪، المخزون بأمان — راجع التنبيهات وخطط الشراء للحفاظ عليها.</p>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="tabs">

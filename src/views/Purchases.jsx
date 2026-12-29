@@ -294,8 +294,8 @@ export default function Purchases({ db, mutate, notify }) {
           <table>
             <thead><tr><th>المورد</th><th>أوامر</th><th>مستلمة</th><th>بانتظار</th><th>متوسط التوريد الفعلي</th><th>نسبة الاستيفاء</th><th>إجمالي المشتريات</th></tr></thead>
             <tbody>
-              {scorecards.map((s) => (
-                <tr key={s.supplierId}>
+              {scorecards.map((s, i) => (
+                <tr key={s.supplierId} style={{ animation: `riseIn .4s var(--ease-out) ${0.04 * i}s backwards` }}>
                   <td><b>{s.name}</b></td><td>{num(s.orders, 0)}</td><td>{num(s.received, 0)}</td><td>{s.pending ? <span className="badge gold">{num(s.pending, 0)}</span> : num(0, 0)}</td>
                   <td>{s.avgLeadDays == null ? '—' : `${num(s.avgLeadDays, 1)} يوم`}</td>
                   <td>{s.fillRate == null ? '—' : <span className={`badge ${s.fillRate >= 98 ? 'ok' : s.fillRate >= 90 ? 'warn' : 'red'}`}>{num(s.fillRate, 1)}٪</span>}</td>

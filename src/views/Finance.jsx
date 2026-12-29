@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, todayStr, addDays, dayStrOf } from '../lib/utils.js';
 import { dailyClose, dailyCloseText, isPeriodClosed } from '../lib/science.js';
-import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import { parseSmartExpense } from '../lib/smart.js';
 import { shiftTotals, varianceOf, cashierVarianceTrend, isOpenShift } from '../lib/shifts.js';
 
@@ -130,6 +130,32 @@ export default function Finance({ db, mutate, notify }) {
         <Stat label="دفعات واردة من العملاء" value={money(stats.custIn)} hint="سداد آجل سابق" icon="👥" cls="blue" />
         <Stat label="مدفوعات للموردين" value={money(stats.supOut)} hint="من الخزنة" icon="🚚" />
         <Stat label="مصروفات هذا الشهر" value={money(stats.expMonth)} hint={`إيرادات أخرى: ${money(stats.incMonth)}`} icon="🧾" cls="red" />
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="spread">
+          <h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">💧</span> <span>مؤشر سيولة الخزنة</span></h3>
+          <span style={{ fontSize: 13.5 }}>الرصيد مقابل المصروفات الشهرية</span>
+        </div>
+        <div className="spread" style={{ marginTop: 12, flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
+          <ProgressRing
+            value={stats.balance}
+            max={Math.max(stats.balance, stats.expMonth, 1)}
+            size={88} thickness={10}
+            label={`${Math.round(stats.balance / Math.max(stats.balance, stats.expMonth, 1) * 100)}٪`}
+            sub="سيولة"
+            color={stats.balance >= stats.expMonth ? 'var(--green)' : 'var(--gold)'}
+            icon="💧"
+          />
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <AnimatedBar value={stats.balance} max={Math.max(stats.balance, stats.expMonth, 1)} height={12} color={stats.balance >= stats.expMonth ? 'var(--green)' : 'var(--gold)'} label="نسبة السيولة" />
+            <div className="spread" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
+              <span>الرصيد النقدي: <b style={{ color: 'var(--ink)' }}>{money(stats.balance)}</b></span>
+              <span>المصروفات الشهرية: <b style={{ color: 'var(--ink)' }}>{money(stats.expMonth)}</b></span>
+              <span>السيولة أعلى من المصروفات: <b style={{ color: stats.balance >= stats.expMonth ? 'var(--green)' : 'var(--warn)' }}>{stats.balance >= stats.expMonth ? 'نعم ✓' : 'لا'}</b></span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="tabs">

@@ -434,8 +434,8 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <table>
               <thead><tr><th>الصنف</th><th>الإجراء المقترح</th><th>الحالي</th><th>المقترح</th><th>البيانات</th><th>السبب</th><th></th></tr></thead>
               <tbody>
-                {pricing.map((s) => (
-                  <tr key={s.productId}>
+                {pricing.map((s, i) => (
+                  <tr key={s.productId} style={{ animation: `riseIn .4s var(--ease-out) ${0.04 * i}s backwards` }}>
                     <td><b>{s.icon} {s.name}</b></td>
                     <td><span className={`badge ${s.type === 'raise' ? 'gold' : 'red'}`}>{s.type === 'raise' ? 'رفع السعر' : 'عرض مؤقت ١٤ يوم'}</span></td>
                     <td>{money(s.current)}</td><td><b>{money(s.suggested)}</b></td>

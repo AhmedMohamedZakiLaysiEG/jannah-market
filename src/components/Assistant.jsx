@@ -759,7 +759,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                 </div>
               ) : (<>
               {messages.map((m, i) => (
-                <div key={i} className={`amsg ${m.role}`}>
+                <div key={i} className={`amsg ${m.role}`} style={{ animation: `riseIn .35s var(--ease-out) ${Math.min(0.04 * i, 0.4)}s backwards` }}>
                   <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
                     {m.role === 'user' && m.image && <img className="asst-thumb" src={m.image} alt="صورة مرفقة" />}
                     {m.content}
