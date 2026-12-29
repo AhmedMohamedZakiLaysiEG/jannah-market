@@ -395,13 +395,13 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
               <button type="button" className={catId === 'all' ? 'on' : ''} onClick={() => setCatId('all')}>الكل</button>
               {db.categories.map((c) => <button key={c.id} className={catId === c.id ? 'on' : ''} onClick={() => setCatId(c.id)}>{c.icon} {c.name}</button>)}
             </div>
-            <div className="pos-products">
-              {filtered.slice(0, posShown).map((p) => {
+            <div className="pos-products stagger">
+              {filtered.slice(0, posShown).map((p, i) => {
                 const cat = db.categories.find((c) => c.id === p.categoryId);
                 const low = p.stock <= (p.minStock || 5);
                 const inCart = cart.find((c) => c.productId === p.id);
                 return (
-                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} style={cat?.color ? { '--catc': cat.color } : undefined} onClick={(e) => { buzz(8); if (addToCart(p)) flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || cat?.icon || '📦'); }} aria-label={`إضافة ${p.name} للسلة`}>
+                  <button key={p.id} disabled={p.stock <= 0} className={`pos-item riseIn ${p.stock <= 0 ? 'out' : low ? 'low' : ''}${inCart ? ' in-cart' : ''}`} style={{ animationDelay: `${Math.min(0.035 * i, 0.45)}s`, ...(cat?.color ? { '--catc': cat.color } : {}) }} onClick={(e) => { buzz(8); if (addToCart(p)) flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || cat?.icon || '📦'); }} aria-label={`إضافة ${p.name} للسلة`}>
                     {p.stock <= 0 && <span className="tag">نافد</span>}
                     {low && p.stock > 0 && <span className="tag" style={{ background: 'var(--warn)' }}>قرب النفاد</span>}
                     {inCart && <span key={inCart.qty} className="pos-count" title="في السلة الآن">×{inCart.qty}</span>}
@@ -477,12 +477,12 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
             </div>
           )}
 
-          <div style={{ maxHeight: 290, overflowY: 'auto', marginTop: 8 }}>
+          <div className="stagger" style={{ maxHeight: 290, overflowY: 'auto', marginTop: 8 }}>
             {cart.length === 0 && <Empty icon="🛒" text="السلة فارغة — اضغط على أي صنف أو امسح باركود" />}
-            {cart.map((c) => {
+            {cart.map((c, i) => {
               const step = isWeightUnit(c.unit) ? 0.5 : 1;
               return (
-                <div className="cart-row" key={c.productId}>
+                <div className="cart-row riseIn" key={c.productId} style={{ animationDelay: `${Math.min(0.03 * i, 0.4)}s` }}>
                   <div>
                     <div className="nm">{c.promo && <span className="badge red" style={{ marginInlineEnd: 4 }}>🏷️ عرض</span>}{c.name}</div>
                     <div className="meta">
