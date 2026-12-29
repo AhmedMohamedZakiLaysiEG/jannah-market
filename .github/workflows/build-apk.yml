@@ -43,6 +43,9 @@ jobs:
           VITE_GEMINI_KEY_2: ${{ secrets.VITE_GEMINI_KEY_2 }}
           VITE_GEMINI_KEY_3: ${{ secrets.VITE_GEMINI_KEY_3 }}
 
+      - name: Exclude browser landing page from the APK bundle
+        run: rm -rf dist/download
+
       - name: Sync Capacitor (Android)
         run: |
           npx cap sync android

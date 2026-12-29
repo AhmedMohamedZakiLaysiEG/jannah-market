@@ -1606,3 +1606,9 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .welcome-hint{margin:6px 0 0;font-size:13px;color:#a9d8bd;animation:welcomeIn .7s .35s ease both}
 @keyframes welcomeIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes welcomeFill{from{width:0}to{width:100%}}
+
+.welcome-waiting{cursor:default}
+.welcome-wait-note{max-width:520px;margin:0;color:#d9efe1;font-size:15px;line-height:1.9}
+.welcome-open-btn{margin-top:10px;background:linear-gradient(135deg,var(--gold),#b9822e);color:#2c1e04;border:0;border-radius:16px;padding:14px 28px;font-size:16px;font-weight:800;cursor:pointer;box-shadow:0 14px 30px rgba(0,0,0,.25);font-family:inherit;transition:transform .15s ease}
+.welcome-open-btn:hover{transform:translateY(-2px)}
+.welcome-open-btn:focus-visible{outline:3px solid #fff;outline-offset:3px}
