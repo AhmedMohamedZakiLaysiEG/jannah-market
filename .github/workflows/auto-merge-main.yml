@@ -1,8 +1,8 @@
 name: Auto-merge to main
 
 # يضمن دمج كل دفع من فروع التطوير (arena/*) إلى main تلقائياً وبشكل مستمر ومستدام.
-#  يُشغَّل على كل دفع للفرع التطويري: يتحقق أن الدفع يمكن دمجه كـ fast-forward،
-#  ثم يدفع الـ HEAD مباشرة إلى main. لا حاجة لفعل يدوي في كل مرة.
+#  يُشغَّل على كل دفع للفرع التطويري: ينشئ دمج (merge commit) للفرع في main ويدفعه.
+#  يعمل مع أي بنية فروع (fast-forward أو diverged) — لا حاجة لفعل يدوي في كل مرة.
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Merge branch into main (fast-forward)
+      - name: Merge branch into main
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -44,19 +44,16 @@ jobs:
           # تحديث المرجع المحليّ لـ main من origin
           git fetch origin main --quiet
 
-          # التحقق من أن main يمكن تحديثه كـ fast-forward (الفرع منبثق من main أو متوازٍ معه):
-          # إذا كان main ancestor لـ HEAD، فالدمج تلقائي سليم.
-          if ! git merge-base --is-ancestor origin/main HEAD; then
-            echo "تخطّي: $BRANCH ليس منبثقاً من main (لا يمكن fast-forward)."
-            exit 0
-          fi
-
-          # إذا كان الفرع محدثاً بالفعل مع main — لا شيء جديد
+          # إذا كان الفرع محدثاً بالفعل مع main — لا شيء جديد للدمج
           if git merge-base --is-ancestor HEAD origin/main; then
             echo "تخطّي: $BRANCH محدث بالفعل مع main."
             exit 0
           fi
 
-          # دفع fast-forward مباشر إلى main
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" HEAD:main
-          echo "✅ تم دمج $BRANCH في main تلقائياً (fast-forward)."
+          # إنشاء بيئة عمل على main ودمج الفرع بـ merge commit
+          git checkout -B main origin/main
+          git merge --no-ff "$BRANCH" --no-edit -m "دمج تلقائي: $BRANCH → main"
+
+          # دفع الدمج إلى main
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" main
+          echo "✅ تم دمج $BRANCH في main تلقائياً."
