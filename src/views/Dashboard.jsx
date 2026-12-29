@@ -30,8 +30,9 @@ export default function Dashboard({ db, go, askJanna }) {
       days.push({ day, v, label: d === 0 ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(day + 'T12:00:00')) });
     }
     const agg = new Map();
+    const iconById = new Map(db.products.map((p) => [p.id, p.icon || '📦']));
     const addTop = (s, sign) => s.items.forEach((it) => {
-      const cur = agg.get(it.productId) || { name: it.name, qty: 0, rev: 0, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦' };
+      const cur = agg.get(it.productId) || { name: it.name, qty: 0, rev: 0, icon: iconById.get(it.productId) || '📦' };
       cur.qty += sign * (Number(it.qty) || 0); cur.rev += sign * (it.qty || 0) * (it.price || 0);
       agg.set(it.productId, cur);
     });

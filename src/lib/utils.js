@@ -117,6 +117,8 @@ const numField = (v) => {
 };
 
 export const parseCSVProducts = (text) => {
+  // سقف أمان: ملفات الاستيراد العملاقة قد تجمّد الجهاز — تُرفض قبل التحليل/الاستيراد
+  if (String(text ?? '').length > 15000000) return [];
   const rows = tokenizeCSV(text);
   if (rows.length < 2) return [];
   const head = rows[0].map((h) => String(h).replace(/^\ufeff/, '').trim().toLowerCase());
@@ -151,7 +153,7 @@ export const parseCSVProducts = (text) => {
     stock: numField(get(r, col.stock)),
     minStock: numField(get(r, col.minStock)),
     expiry: get(r, col.expiry).slice(0, 10),
-  })).filter((r) => r.name);
+  })).filter((r) => r.name).slice(0, 5000);
 };
 
 export const sumBy = (arr, fn) => arr.reduce((a, x) => a + (Number(fn(x)) || 0), 0);

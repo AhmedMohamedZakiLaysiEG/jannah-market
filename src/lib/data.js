@@ -24,6 +24,18 @@ const SETTING_DEFAULTS = {
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
+// حماية من تلوث النموذج الأولي (Prototype Pollution) في الملفات المستوردة:
+// أي مفاتيح خطرة في أي سجل قادم من JSON خارجي تُنزع قبل أي دمج/تعيين لاحق.
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const cleanRecord = (rec) => {
+  if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return rec;
+  let out = null;
+  for (const k of Object.keys(rec)) {
+    if (DANGEROUS_KEYS.has(k)) { if (!out) out = { ...rec }; delete out[k]; }
+  }
+  return out || rec;
+};
+
 export const normalizeDB = (raw) => {
   const src = raw && typeof raw === 'object' ? raw : {};
   const rawSettings = src.settings && typeof src.settings === 'object' ? src.settings : {};
@@ -43,10 +55,14 @@ export const normalizeDB = (raw) => {
   settings.driveAuto = true; // النسخ الاحتياطي التلقائي مفعّل دائماً بلا إيقاف
   const db = { settings, attendance: {} };
   for (const k of ARRAY_KEYS) db[k] = Array.isArray(src[k]) ? src[k] : [];
-  if (src.attendance && typeof src.attendance === 'object' && !Array.isArray(src.attendance)) db.attendance = src.attendance;
+  if (src.attendance && typeof src.attendance === 'object' && !Array.isArray(src.attendance)) {
+    db.attendance = {};
+    for (const [k, v] of Object.entries(src.attendance)) if (!DANGEROUS_KEYS.has(k)) db.attendance[k] = v;
+  }
+  for (const k of ['categories', 'employees', 'coupons', 'movements']) db[k] = db[k].map(cleanRecord);
 
   db.products = db.products.map((p) => ({
-    ...p,
+    ...cleanRecord(p),
     name: String(p?.name ?? 'بدون اسم'),
     barcode: p?.barcode != null ? String(p.barcode) : '',
     sku: p?.sku != null ? String(p.sku) : '',
@@ -54,28 +70,28 @@ export const normalizeDB = (raw) => {
     wholesale: n2(p?.wholesale), minStock: n2(p?.minStock),
   }));
   db.sales = db.sales.map((s) => ({
-    ...s,
+    ...cleanRecord(s),
     invoiceNo: String(s?.invoiceNo ?? ''),
     date: String(s?.date ?? ''),
     items: (Array.isArray(s?.items) ? s.items : []).map((it) => ({
-      ...it, qty: n2(it?.qty), price: n2(it?.price), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
+      ...cleanRecord(it), qty: n2(it?.qty), price: n2(it?.price), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
     })),
     subtotal: n2(s?.subtotal), discount: n2(s?.discount), tax: n2(s?.tax), total: n2(s?.total), profit: n2(s?.profit),
   }));
   db.purchases = db.purchases.map((p) => ({
-    ...p,
+    ...cleanRecord(p),
     poNo: String(p?.poNo ?? ''),
     date: String(p?.date ?? ''),
     paid: n2(p?.paid), total: n2(p?.total),
     items: (Array.isArray(p?.items) ? p.items : []).map((it) => ({
-      ...it, qty: n2(it?.qty), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
+      ...cleanRecord(it), qty: n2(it?.qty), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
     })),
   }));
-  db.expenses = db.expenses.map((e) => ({ ...e, amount: n2(e?.amount), date: String(e?.date ?? '') }));
-  db.cashPayments = db.cashPayments.map((p) => ({ ...p, amount: n2(p?.amount), date: String(p?.date ?? '') }));
-  db.customers = db.customers.map((c) => ({ ...c, balance: n2(c?.balance), creditLimit: n2(c?.creditLimit), points: n2(c?.points), lifetime: n2(c?.lifetime) }));
-  db.suppliers = db.suppliers.map((s) => ({ ...s, balance: n2(s?.balance) }));
-  db.heldBills = db.heldBills.map((h) => ({ ...h, cart: Array.isArray(h?.cart) ? h.cart : [] }));
+  db.expenses = db.expenses.map((e) => ({ ...cleanRecord(e), amount: n2(e?.amount), date: String(e?.date ?? '') }));
+  db.cashPayments = db.cashPayments.map((p) => ({ ...cleanRecord(p), amount: n2(p?.amount), date: String(p?.date ?? '') }));
+  db.customers = db.customers.map((c) => ({ ...cleanRecord(c), balance: n2(c?.balance), creditLimit: n2(c?.creditLimit), points: n2(c?.points), lifetime: n2(c?.lifetime) }));
+  db.suppliers = db.suppliers.map((s) => ({ ...cleanRecord(s), balance: n2(s?.balance) }));
+  db.heldBills = db.heldBills.map((h) => ({ ...cleanRecord(h), cart: (Array.isArray(h?.cart) ? h.cart : []).map(cleanRecord) }));
 
   let maxInv = 0, maxPo = 0;
   db.sales.forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo); if (m) maxInv = Math.max(maxInv, Number(m[1])); });

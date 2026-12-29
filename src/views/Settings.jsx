@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
-import { seedDB } from '../lib/data.js';
+import { seedDB, EXISTING_KEY } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
 import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { idbGet } from '../lib/idb.js';
+import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode }) {
@@ -33,6 +34,27 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     setPwaPrompt(null);
   };
   const autoInfo = autoTheme || { sunriseLabel: '—', maghribLabel: '—' };
+  const [health, setHealth] = useState(null);
+  const [storageInfo, setStorageInfo] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    try { navigator.storage?.estimate?.().then((est) => { if (alive) setStorageInfo({ usage: Number(est?.usage) || 0, quota: Number(est?.quota) || 0 }); }).catch(() => { }); } catch { }
+    return () => { alive = false; };
+  }, []);
+  const localDbBytes = (() => { try { return (localStorage.getItem(EXISTING_KEY) || '').length * 2; } catch { return 0; } })();
+  const fmtMB = (b) => (!b ? '0MB' : b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
+  const runHealth = () => {
+    const r = integrityCheck(db);
+    setHealth(r);
+    if (r.errors > 0) notify(`اكتمل الفحص — توجد ${r.errors} مشاكل بنيوية تحتاج إصلاحاً (التفاصيل بالأسفل)`, 'err');
+    else if (r.warnings > 0) notify(`اكتمل الفحص — لا أخطاء بنيوية، ويوجد ${r.warnings} تحذير للمراجعة`);
+    else notify('اكتمل الفحص — بياناتك سليمة بالكامل ✅');
+  };
+  const downloadHealth = () => {
+    if (!health) return;
+    download(`integrity-report-${todayStr()}.txt`, integrityReportText(db, health), 'text/plain;charset=utf-8');
+    notify('تم تنزيل تقرير السلامة 🩺');
+  };
   const [idbInfo, setIdbInfo] = useState(null);
   useEffect(() => { idbGet('db').then((r) => { if (r?.savedAt) setIdbInfo({ at: r.savedAt }); }).catch(() => { }); }, []);
   const [driveForm, setDriveForm] = useState({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
@@ -99,6 +121,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
 
   const importBackup = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
+    if (file.size > 80 * 1024 * 1024) { notify('الملف أكبر من ٨٠MB — رُفض حمايةً للجهاز. صدّر نسخة أحدث من التطبيق نفسه فهي أصغر وأسلم.', 'err'); e.target.value = ''; return; }
     file.text().then((text) => {
       try {
         const parsed = JSON.parse(text);
@@ -177,6 +200,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   };
   const importChats = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
+    if (file.size > 25 * 1024 * 1024) { notify('ملف المحادثات أكبر من ٢٥MB — رُفض حمايةً للجهاز.', 'err'); e.target.value = ''; return; }
     file.text().then((text) => {
       try {
         const parsed = JSON.parse(text);
@@ -332,6 +356,41 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
             <button type="button" className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>🩺 سلامة البيانات وسعة التخزين</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              فحص شامل <b>للقراءة فقط</b> (لا يعدّل أي بيان): تكرار الباركودات وأرقام الفواتير والمعرّفات،
+              مخزون أو أسعار سالبة، إجماليات فواتير غير متسقة، مراجع لأشخاص/أصناف محذوفة،
+              وترقيم المستندات وحجم قاعدة البيانات وقربها من حدود المزامنة السحابية — حتى يظل التشغيل اليومي الشاق آمناً مهما كبرت البيانات.
+            </p>
+            <div className="row">
+              <button type="button" className="btn sm" onClick={runHealth}>🩺 تشغيل فحص السلامة الآن</button>
+              {health && <button type="button" className="btn ghost sm" onClick={downloadHealth}>⬇️ تنزيل التقرير (.txt)</button>}
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--ink)', background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '10px 0 0', lineHeight: 1.9 }}>
+              💾 قاعدة بياناتك الحالية على الجهاز ≈ <b>{fmtMB(localDbBytes)}</b>
+              {storageInfo && storageInfo.quota > 0 ? <> · سعة تخزين الجهاز المستخدمة: <b>{fmtMB(storageInfo.usage)}</b> من <b>{fmtMB(storageInfo.quota)}</b> ({Math.min(100, Math.round((storageInfo.usage / storageInfo.quota) * 100))}٪) — والمرآة الدائمة في التخزين الاحتياطي تعمل بجانبها مهما كبرت البيانات.</> : ' — والمرآة الدائمة في التخزين الاحتياطي تحفظ نسختك بجانبها مهما كبرت البيانات.'}
+            </p>
+            {health && (
+              <div style={{ marginTop: 12 }}>
+                <div className="alertbox warn" style={{ marginBottom: 12 }}>
+                  النتيجة: <b>أخطاء بنيوية {num(health.errors, 0)}</b> · تحذيرات {num(health.warnings, 0)} · ملاحظات {num(health.infos, 0)}
+                  {' '}— الحجم التقريبي لقاعدة البيانات <b>{fmtMB(health.approxBytes)}</b> · {num(health.stats.products, 0)} صنف · {num(health.stats.sales, 0)} فاتورة · {num(health.stats.movements, 0)} حركة مخزون
+                </div>
+                {health.errors === 0 && health.warnings === 0 && <div className="alertbox ok">✅ لا توجد أي مشاكل — البيانات سليمة ومتسقة وجاهزة للشغل اليومي الشاق.</div>}
+                {health.issues.map((i) => (
+                  <div key={i.type} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)', alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: 13 }}><b>{i.severity === 'error' ? '🔴' : i.severity === 'warn' ? '🟠' : 'ℹ️'} {i.label}</b>
+                      {i.examples.length > 0 && <><br /><span style={{ color: 'var(--muted)', fontSize: 12 }}>{i.examples.join('، ')}</span></>}
+                    </span>
+                    <span className={`badge ${i.severity === 'error' ? 'red' : i.severity === 'warn' ? 'warn' : 'grey'}`}>×{num(i.count, 0)}</span>
+                  </div>
+                ))}
+                <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '10px 0 0', lineHeight: 1.9 }}>تُصلح الأخطاء البنيوية من شاشاتها المختصة: تكرار باركود ← تعديل الصنف من «الأصناف» · مخزون سالب ← تسوية جرد من «المخزون» · إجماليات غير متسقة ← راجع الفاتورة من «المبيعات».</p>
+              </div>
+            )}
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>

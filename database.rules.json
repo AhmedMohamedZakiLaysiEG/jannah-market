@@ -4,7 +4,18 @@
       "$storeId": {
         ".read": true,
         ".write": true,
-        ".validate": "newData.hasChildren(['db', 'rev', 'updatedAt']) && newData.child('rev').isNumber() && newData.child('updatedAt').isNumber() && newData.child('db').isString()"
+        "db": {
+          ".validate": "newData.isString() && newData.val().length < 27000000"
+        },
+        "rev": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     }
   }

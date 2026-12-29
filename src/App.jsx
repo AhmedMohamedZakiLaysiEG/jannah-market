@@ -256,6 +256,25 @@ export default function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3800);
   };
 
+  // شبكة أمان أخيرة: أي خطأ غير ملتقط يُسجّل ويُنبّه مرة واحدة كل دقيقة بدل انهيار صامت —
+  // البيانات محفوظة دائماً (حفظ فوري + مرآة دائمة + لقطات)، فالتحذير هنا إعلام لا إنذار فقدان
+  useEffect(() => {
+    let lastWarn = 0;
+    const onErr = (e) => {
+      console.error('App caught error:', e?.message || e?.reason || e);
+      const now = Date.now();
+      if (now - lastWarn > 60000) {
+        lastWarn = now;
+        notify('⚠️ حدث خطأ غير متوقع وتم حفظ بياناتك بأمان — أكمل عملك، وإن تكرر أعد تحميل التطبيق', 'err');
+      }
+    };
+    const onRej = (ev) => onErr(ev);
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
+    return () => { window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const mutate = (recipe) => {
     const draft = cloneDB(dbRef.current);
     recipe(draft);

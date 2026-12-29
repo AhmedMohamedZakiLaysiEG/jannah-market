@@ -11,8 +11,10 @@ export default function Sales({ db, mutate, notify, printDoc }) {
   const [returnFor, setReturnFor] = useState(null);
   const [retMap, setRetMap] = useState({});
 
-  const custName = (id) => db.customers.find((c) => c.id === id)?.name || (id ? '—' : 'زبون عابر');
-  const cashierName = (id) => db.employees.find((e) => e.id === id)?.name || '—';
+  const custById = useMemo(() => new Map(db.customers.map((c) => [c.id, c.name])), [db.customers]);
+  const cashById = useMemo(() => new Map(db.employees.map((e) => [e.id, e.name])), [db.employees]);
+  const custName = (id) => custById.get(id) || (id ? '—' : 'زبون عابر');
+  const cashierName = (id) => cashById.get(id) || '—';
 
   const filtered = useMemo(() => db.sales.filter((s) => {
     if (payF !== 'all' && s.payment !== payF) return false;

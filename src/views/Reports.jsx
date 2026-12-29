@@ -91,11 +91,12 @@ export default function Reports({ db, printDoc, notify }) {
       };
     };
     const m = new Map();
+    const iconById = new Map(db.products.map((p) => [p.id, p.icon || '📦']));
     const add = (s, sign) => {
       const { revF, costF } = factors(s);
       s.items.forEach((it) => {
         let cur = m.get(it.productId);
-        if (!cur) { cur = { name: it.name, icon: db.products.find((p) => p.id === it.productId)?.icon || '📦', qty: 0, rev: 0, cost: 0 }; m.set(it.productId, cur); }
+        if (!cur) { cur = { name: it.name, icon: iconById.get(it.productId) || '📦', qty: 0, rev: 0, cost: 0 }; m.set(it.productId, cur); }
         cur.qty += sign * it.qty;
         cur.rev += sign * it.qty * it.price * revF;
         cur.cost += sign * it.qty * (it.cost || 0) * costF;

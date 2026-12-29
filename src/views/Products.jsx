@@ -348,6 +348,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
   const onImport = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { notify('الملف كبير جداً (أكبر من ١٥MB) — قسّمه أو قلّصه ثم حاول مجدداً', 'err'); e.target.value = ''; return; }
     file.text().then((text) => {
       const rows = parseCSVProducts(text);
       if (!rows.length) return notify('لم يتم العثور على صفوف صالحة في الملف', 'err');
