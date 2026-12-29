@@ -102,7 +102,7 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
   );
 }
 
-export function Stat({ label, value, hint, icon, cls = '', onClick }) {
+export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
   const str = String(value ?? '');
   const m = /-?[\d,]*\.?\d+/.exec(str);
   const target = m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
@@ -131,6 +131,23 @@ export function Stat({ label, value, hint, icon, cls = '', onClick }) {
     ? str.replace(m[0], (Math.round(disp * Math.pow(10, decimals)) / Math.pow(10, decimals)).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }))
     : str;
   const clickable = typeof onClick === 'function';
+  const sparkSvg = (() => {
+    if (!Array.isArray(spark) || spark.length < 2) return null;
+    const W = 100, H = 32, P = 3;
+    const vals = spark.map((v) => Number(v) || 0);
+    const min = Math.min(0, ...vals);
+    const max = Math.max(...vals, min + 1);
+    const pts = vals.map((v, i) => [Math.round((i / (vals.length - 1)) * W), Math.round(H - P - ((v - min) / (max - min)) * (H - P * 2))]);
+    const line = pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0]},${pt[1]}`).join(' ');
+    const last = pts[pts.length - 1];
+    return (
+      <svg className="stat-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+        <path className="spark-area" d={`${line} L${W},${H} L0,${H} Z`} />
+        <path className="spark-line" pathLength="100" d={line} />
+        <circle className="spark-dot" cx={last[0]} cy={last[1]} r="3.2" />
+      </svg>
+    );
+  })();
   return (
     <div
       className={`stat ${cls}${clickable ? ' clickable' : ''}`}
@@ -143,6 +160,7 @@ export function Stat({ label, value, hint, icon, cls = '', onClick }) {
       <div className="lbl">{label}</div>
       <div className="val">{shown}</div>
       {hint && <div className="hint">{hint}</div>}
+      {sparkSvg}
       {icon && <div className="big-ic">{icon}</div>}
     </div>
   );

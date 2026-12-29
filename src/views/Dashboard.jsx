@@ -28,7 +28,7 @@ export default function Dashboard({ db, go, askJanna }) {
     for (let d = 6; d >= 0; d--) {
       const day = addDays(today, -d);
       const v = netOf(db.sales.filter((s) => dayOf(s) === day));
-      days.push({ day, v, label: d === 0 ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(day + 'T12:00:00')) });
+      days.push({ day, v, pv: profitOf(db.sales.filter((s) => dayOf(s) === day)), label: d === 0 ? 'اليوم' : new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(day + 'T12:00:00')) });
     }
     const agg = new Map();
     const iconById = new Map(db.products.map((p) => [p.id, p.icon || '📦']));
@@ -49,7 +49,7 @@ export default function Dashboard({ db, go, askJanna }) {
     const monthProfitVal = profitOf([...monthSales, ...monthRets]);
     const targetPct = monthlyTarget > 0 ? Math.round((monthNetVal / monthlyTarget) * 100) : 0;
     const monthMarginPct = monthNetVal > 0 ? Math.round((monthProfitVal / monthNetVal) * 1000) / 10 : 0;
-    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf([...monthSales, ...monthRets]), monthProfit: profitOf([...monthSales, ...monthRets]), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, monthlyTarget, targetPct: Math.min(100, targetPct), monthMarginPct, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
+    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf([...monthSales, ...monthRets]), monthProfit: profitOf([...monthSales, ...monthRets]), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, monthlyTarget, targetPct: Math.min(100, targetPct), monthMarginPct, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6), sparkSales: days.map((d) => d.v), sparkProfit: days.map((d) => d.pv) };
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);
@@ -89,8 +89,8 @@ export default function Dashboard({ db, go, askJanna }) {
         </div>
       )}
       <div className="grid g4 dash-stats" style={{ marginBottom: 16 }}>
-        <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
-        <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />
+        <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" spark={data.sparkSales} />
+        <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" spark={data.sparkProfit} />
         <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
         <Stat onClick={() => go('products')} label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />
         <Stat onClick={() => go('inventory')} label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />

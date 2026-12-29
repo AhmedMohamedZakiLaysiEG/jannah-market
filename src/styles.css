@@ -1898,3 +1898,31 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .cat-chips button:hover{transform:translateY(-2px);border-color:var(--gold)}
 .cat-chips button:active{transform:scale(.94)}
 .cat-chips button.on,.cat-chips button.sel{background:var(--grad-green);color:#fff;border-color:transparent;box-shadow:0 10px 22px rgba(11,107,58,.34)}
+
+/* ═══════════ 2.41.0 تفاعل حقيقي: Ripple + اتجاهات + Sparklines + سحب ═══════════ */
+/* تموّج لمسي */
+.btn,.bb-btn,.nav button,.pos-item,.set-tab,.set-index-item,.stat.clickable,.qa-btn,.j-node{position:relative}
+.btn,.pos-item,.set-tab,.set-index-item{overflow:hidden}
+.nav button{overflow:hidden}
+.ripple{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.5) 0%,rgba(255,255,255,.18) 45%,transparent 68%);transform:scale(.35);opacity:.95;pointer-events:none;animation:rippleGo .62s var(--ease-out) forwards;z-index:1}
+@keyframes rippleGo{to{transform:scale(1);opacity:0}}
+/* انتقالات اتجاهية بين الأقسام */
+.view-anim.dir1{animation-name:viewFwd}
+.view-anim.dir-1{animation-name:viewBack}
+@keyframes viewFwd{from{opacity:0;transform:translateX(-26px) scale(.998)}to{opacity:1;transform:none}}
+@keyframes viewBack{from{opacity:0;transform:translateX(26px) scale(.998)}to{opacity:1;transform:none}}
+/* رسوم مصغرة حية ببطاقات الإحصاء */
+.stat-spark{position:absolute;bottom:9px;inset-inline-end:12px;width:98px;height:30px;color:var(--acc);overflow:visible;pointer-events:none}
+.stat.gold .stat-spark{color:#b8912a}
+.stat.blue .stat-spark{color:#0284c7}
+.stat.red .stat-spark{color:var(--danger)}
+.spark-line{fill:none;stroke:currentColor;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;animation:sparkIn 1s var(--ease-out) .2s forwards}
+.spark-area{fill:currentColor;opacity:0;animation:sparkFade .8s ease .35s forwards}
+.spark-dot{fill:currentColor;opacity:0;animation:sparkDot .4s ease 1s forwards}
+@keyframes sparkIn{to{stroke-dashoffset:0}}
+@keyframes sparkFade{to{opacity:.13}}
+@keyframes sparkDot{to{opacity:1}}
+/* رقائق عامة (تصنيفات الكاشير وغيرها): ملمس موحد وضغطة مرنة */
+.chips button{border-radius:99px;padding:7px 15px;font-weight:800;background:color-mix(in srgb,var(--card) 90%,transparent);border:1.5px solid var(--line);transition:transform .16s var(--ease-out),border-color .16s,box-shadow .16s,background .2s}
+.chips button:hover{transform:translateY(-2px);border-color:var(--gold)}
+.chips button:active{transform:scale(.93)}

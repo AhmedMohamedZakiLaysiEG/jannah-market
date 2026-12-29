@@ -233,6 +233,9 @@ export default function App() {
     });
   }, [view]);
   const viewRef = useRef(view);
+  const [viewDir, setViewDir] = useState(0);
+  const goRef = useRef(null);
+  const canViewRef = useRef(null);
   const [, setNowTick] = useState(0);
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -486,8 +489,14 @@ export default function App() {
     if (!TITLES[v]) return;
     if (!canView(v)) { notify(`⛔ صلاحيات دورك «${currentEmp.role}» لا تسمح بفتح هذا القسم — راجع الإدارة إن لزم`, 'err'); return; }
     try { if (navigator.vibrate) navigator.vibrate(6); } catch { }
+    const orderIdx = NAV.map((n) => n.id);
+    const fromI = orderIdx.indexOf(view);
+    const toI = orderIdx.indexOf(v);
+    if (fromI >= 0 && toI >= 0 && fromI !== toI) setViewDir(toI > fromI ? 1 : -1);
     setView(v); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  goRef.current = go;
+  canViewRef.current = canView;
 
   const updateSyncInfo = (patch) => {
     const next = { ...syncInfoRef.current, ...patch };
@@ -832,6 +841,48 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // تموّج لمسي (Ripple) على الأزرار والعناصر التفاعلية — إحساس مادي بكل ضغطة
+  useEffect(() => {
+    if (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const onDown = (e) => {
+      const el = e.target.closest?.('.btn, .bb-btn, .nav button, .pos-item, .set-tab, .set-index-item, .stat.clickable, .qa-btn, .j-node');
+      if (!el || el.disabled) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width) return;
+      const s = document.createElement('span');
+      s.className = 'ripple';
+      const d = Math.max(r.width, r.height) * 2.1;
+      s.style.width = `${d}px`; s.style.height = `${d}px`;
+      s.style.left = `${e.clientX - r.left - d / 2}px`;
+      s.style.top = `${e.clientY - r.top - d / 2}px`;
+      el.appendChild(s);
+      setTimeout(() => s.remove(), 680);
+    };
+    document.addEventListener('pointerdown', onDown, { passive: true });
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, []);
+  // تنقّل بالسحب الأفقي على الموبايل بين الأقسام المتتالية (RTL: يساراً = التالي)
+  useEffect(() => {
+    let sx = 0, sy = 0;
+    const start = (e) => { const t = e.touches?.[0]; if (t) { sx = t.clientX; sy = t.clientY; } };
+    const end = (e) => {
+      const t = e.changedTouches?.[0];
+      if (!t || !goRef.current) return;
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > 42) return;
+      if (viewRef.current === 'pos') return;
+      const tgt = e.target;
+      if (tgt.closest?.('input,textarea,select,.tbl-wrap,.chips,.set-tabs,.set-layout,.nav,.bottombar,.overlay,[role="dialog"],.pos-products,.cart,.chart,[class*="asst"]')) return;
+      const order = NAV.map((n) => n.id).filter((id) => id !== 'assistant' && (!canViewRef.current || canViewRef.current(id)));
+      const i = order.indexOf(viewRef.current);
+      if (i < 0) return;
+      const next = dx < 0 ? order[i + 1] : order[i - 1];
+      if (next) goRef.current(next);
+    };
+    window.addEventListener('touchstart', start, { passive: true });
+    window.addEventListener('touchend', end, { passive: true });
+    return () => { window.removeEventListener('touchstart', start); window.removeEventListener('touchend', end); };
+  }, []);
 
   const printDoc = (kind, payload) => {
     setPrint({ kind, payload, nonce: Date.now() });
@@ -1003,7 +1054,7 @@ export default function App() {
         </div>
 
         <ErrorBoundary key={view}>
-          <div className="view-anim" key={view}>
+          <div className={`view-anim dir${viewDir}`} key={view}>
           {view === 'dashboard' && <Dashboard {...common} />}
           {view === 'pos' && <POS {...common} jumpProductId={posJump?.id || ''} jumpNonce={posJump?.nonce || 0} />}
           {view === 'products' && <Products {...common} />}

@@ -58,5 +58,7 @@ check('تحويل 2.39: هالة القسم وميداليات الستات وا
 
 check('هيكل 2.40: الهيرو والبينتو والجلد والميداليات', read('src/views/Dashboard.jsx').includes('dash-hero') && read('src/views/Dashboard.jsx').includes('dash-stats') && read('src/styles.css').includes('.dash-stats') && read('src/styles.css').includes('--bg:#edf3ec'));
 
+check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read('src/App.jsx').includes('ripple') && read('src/components/ui.jsx').includes('stat-spark') && read('src/styles.css').includes('viewFwd'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
