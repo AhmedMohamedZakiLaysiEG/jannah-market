@@ -18,7 +18,6 @@ extraResources:
       - "**/*"
       - "!ota/**"
       - "!ota.json"
-      - "!download/**"
 
 win:
   icon: build/icon.png

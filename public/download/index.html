@@ -205,7 +205,7 @@
       <a href="#download">التنزيل</a>
       <a href="#features">المميزات</a>
       <a href="#sync">المزامنة والأمان</a>
-      <a class="btn-app" href="https://ganaamarket.web.app/">فتح التطبيق</a>
+      <a class="btn-app" data-enter-app href="../?enter=1">الدخول من المتصفح</a>
     </nav>
   </div>
 </header>
@@ -213,7 +213,7 @@
 <div class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="ver-chip"><i></i> الإصدار 2.31.0 — الحوكمة المؤسسية</span>
+      <span class="ver-chip"><i></i> الإصدار 2.32.0 — الحوكمة المؤسسية</span>
       <h1>سوبر ماركتك كاملاً…<br />على <span class="gold">ويندوز</span> وموبايلك</h1>
       <p class="lead">
         «جنة ماركت» منظومة إدارة متكاملة: كاشير POS، مخزون وصلاحية، مشتريات وموردون،
@@ -229,7 +229,7 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a2 2 0 0 1 2 2h-4a2 2 0 0 1 2-2zM5 6h14a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1zm3 3.5A1.5 1.5 0 1 0 9.5 8 1.5 1.5 0 0 0 8 9.5zm7 .5A1.5 1.5 0 1 1 16.5 8 1.5 1.5 0 0 1 15 10zM8 14h8v2H8zm0 3h5v2H8z" opacity=".9"/></svg>
           تنزيل تطبيق أندرويد
         </a>
-        <a class="big-btn ghost" href="https://ganaamarket.web.app/">جرّب الآن في المتصفح</a>
+        <a class="big-btn ghost" data-enter-app href="../?enter=1">الدخول من المتصفح</a>
       </div>
       <p class="hero-note">يعمل على ويندوز 10/11 وأندرويد 7 فأعلى — ونسخة المتصفح تعمل فوراً على أي جهاز.</p>
     </div>
@@ -318,7 +318,7 @@
         </div>
         <h3>نسخة المتصفح (PWA)</h3>
         <p>المنظومة كاملة داخل المتصفح بدون أي تنزيل — وتبقى قابلة للتثبيت كتطبيق. الأنسب لآيفون وأي جهاز لا يُسمح عليه بالتثبيت.</p>
-        <a class="dl-btn outline" href="https://ganaamarket.web.app/">🌐 فتح التطبيق الآن</a>
+        <a class="dl-btn outline" data-enter-app href="../?enter=1">🌐 الدخول من المتصفح</a>
         <p class="req">آيفون: افتح الرابط في Safari ثم «مشاركة ← إضافة إلى الشاشة الرئيسية»</p>
       </div>
     </div>
@@ -377,9 +377,16 @@
   <div class="wrap">
     <div class="fbrand"><img src="../logo.png" alt="" /> جنة ماركت</div>
     <p>منظومة إدارة سوبر ماركت متكاملة — ويندوز · أندرويد · متصفح</p>
-    <p>© 2026 جنة ماركت · جميع الحقوق محفوظة · <a href="https://ganaamarket.web.app/">فتح التطبيق</a></p>
+    <p>© 2026 جنة ماركت · جميع الحقوق محفوظة · <a data-enter-app href="../?enter=1">الدخول من المتصفح</a></p>
   </div>
 </footer>
 
+<script>
+  // زر «الدخول من المتصفح»: يحمل كود الربط (#sync=…) إن وُجد، ويفتح التطبيق بجلسة مدخولة (?enter=1)
+  try {
+    var carry = (location.hash || '').indexOf('sync=') > -1 ? location.hash : '';
+    document.querySelectorAll('[data-enter-app]').forEach(function (a) { a.href = '../?enter=1' + carry; });
+  } catch (e) { /* الروابط النسبية الافتراضية تكفي */ }
+</script>
 </body>
 </html>

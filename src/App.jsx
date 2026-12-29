@@ -164,6 +164,28 @@ function LockScreen({ storeName, tryUnlock }) {
   );
 }
 
+// ─── بوابة الترحيب: شاشة بداية باللوجو ثم انتقال تلقائي للصفحة الرئيسية (التنزيل) ───
+// لا يُفتح التطبيق إلا بضغط «الدخول من المتصفح» هناك (يعود بـ ?enter=1 فتُسجَّل جلسته لهذا اليوم)
+function WelcomeGate({ onDone }) {
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  useEffect(() => {
+    const t = setTimeout(() => doneRef.current(), 2600);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div className="welcome-gate" role="button" tabIndex={0} aria-label="مرحباً بكم في مؤسسة جنة ماركت — اضغط للمتابعة"
+      onClick={() => doneRef.current()}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doneRef.current(); } }}>
+      <img className="welcome-logo" src="./logo.png" alt="شعار جنة ماركت" />
+      <h1 className="welcome-title">مرحباً بكم في مؤسسة جنة ماركت</h1>
+      <p className="welcome-sub">منظومة إدارة السوبر ماركت المتكاملة</p>
+      <div className="welcome-bar" aria-hidden="true"><i /></div>
+      <p className="welcome-hint">اضغط في أي مكان للمتابعة</p>
+    </div>
+  );
+}
+
 export default function App() {
   const [db, setDb] = useState(loadDB);
   const dbRef = useRef(db);
@@ -219,6 +241,18 @@ export default function App() {
   const [syncInfo, setSyncInfo] = useState(() => getSyncState());
   const [syncStatus, setSyncStatus] = useState(() => (getSyncState().enabled ? 'syncing' : 'off'));
   const [pendingCode] = useState(() => codeFromHash());
+  const [enteredApp] = useState(() => {
+    try {
+      if (new URLSearchParams(window.location.search).has('enter')) { sessionStorage.setItem('jm-entered', '1'); return true; }
+      return sessionStorage.getItem('jm-entered') === '1';
+    } catch { return false; }
+  });
+  const goToLanding = () => {
+    try {
+      const h = window.location.hash || '';
+      window.location.replace('/download/' + (h.includes('sync=') ? h : ''));
+    } catch { window.location.replace('/download/'); }
+  };
   const syncInfoRef = useRef(syncInfo);
   const lastSyncedRef = useRef(null);
   const lastLocalEditRef = useRef(0);
@@ -834,6 +868,8 @@ export default function App() {
   };
 
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), openPalette: () => { setMenuOpen(false); setPaletteOpen(true); }, askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode, uiPrefs, setUiPrefs, currentEmp };
+
+  if (!enteredApp) return <WelcomeGate onDone={goToLanding} />;
 
   if (locked && db.settings.appPinHash) {
     return (

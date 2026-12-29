@@ -1594,3 +1594,15 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .perm-check:hover{transform:scale(1.15)}
 .perm-check:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media (max-width:860px){.matrix-wrap td:first-child{position:sticky;inset-inline-start:0;background:var(--card);z-index:1}}
+
+/* ─── 2.32.0 بوابة الترحيب ─── */
+.welcome-gate{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;cursor:pointer;color:#fff;background:radial-gradient(circle at 85% 12%,rgba(217,164,65,.25),transparent 45%),radial-gradient(circle at 12% 88%,rgba(255,255,255,.12),transparent 45%),linear-gradient(145deg,#084a2a,#0c6b3f 55%,#12805c)}
+.welcome-gate:focus-visible{outline:3px solid var(--gold);outline-offset:-6px}
+.welcome-logo{width:min(180px,44vw);height:auto;border-radius:28px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:welcomeIn .7s ease both}
+.welcome-title{margin:10px 0 0;font-size:clamp(26px,5vw,42px);font-weight:800;line-height:1.35;animation:welcomeIn .7s .1s ease both}
+.welcome-sub{margin:0;color:#cdeeda;font-size:clamp(14px,2.4vw,18px);font-weight:600;animation:welcomeIn .7s .2s ease both}
+.welcome-bar{width:min(260px,60vw);height:6px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:14px}
+.welcome-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--gold),#f3c96b);animation:welcomeFill 2.6s linear forwards}
+.welcome-hint{margin:6px 0 0;font-size:13px;color:#a9d8bd;animation:welcomeIn .7s .35s ease both}
+@keyframes welcomeIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes welcomeFill{from{width:0}to{width:100%}}
