@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
 import { seedDB, EXISTING_KEY } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
-import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, Segmented } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { idbGet } from '../lib/idb.js';
@@ -14,7 +14,7 @@ import { normalizeArabic } from '../lib/assistant.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
-export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode }) {
+export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
   const [form, setForm] = useState({ ...db.settings });
   const [couponForm, setCouponForm] = useState(null);
   const importRef = useRef(null);
@@ -67,29 +67,33 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [setTab, setSetTab] = useState('store');
   const [setQuery, setSetQuery] = useState('');
   const [savedFlash, setSavedFlash] = useState('');
+  const [recentSearches, setRecentSearches] = useState(() => { try { const a = JSON.parse(localStorage.getItem('jannah-settings-recents-v1') || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 5) : []; } catch { return []; } });
+  const [activeSec, setActiveSec] = useState('storeData');
+  const [previewDevice, setPreviewDevice] = useState('desktop');
   const flashSaved = (k) => { setSavedFlash(k); window.setTimeout(() => setSavedFlash((cur) => (cur === k ? '' : cur)), 1800); };
   const SET_TABS = [
-    { key: 'store', label: '🏪 المتجر والمظهر', count: 4 },
+    { key: 'store', label: '🏪 المتجر والمظهر', count: 5 },
     { key: 'sync', label: '☁️ التزامن والنسخ الاحتياطي', count: 4 },
     { key: 'security', label: '🔒 الأمان والاعتماد', count: 3 },
     { key: 'system', label: '⚙️ النظام والذكاء', count: 4 },
   ];
   const SET_SECTIONS = {
-    storeData: { tab: 'store', title: 'بيانات المتجر والضريبة', kws: 'متجر ضريبة عنوان تليفون هاتف مالك إدارة رصيد افتتاحي إيصال فاتورة خزنة' },
-    theme: { tab: 'store', title: 'المظهر', kws: 'مظهر نهاري ليلي ثيم ألوان شروق مغرب تلقائي' },
-    loyalty: { tab: 'store', title: 'نظام نقاط الولاء', kws: 'ولاء نقاط استبدال مكافآت عميل' },
-    couponsSec: { tab: 'store', title: 'أكواد الخصم والعروض', kws: 'أكواد خصم عروض كوبونات قسائم كود' },
-    syncCloud: { tab: 'sync', title: 'المزامنة السحابية', kws: 'مزامنة سحابة ربط أجهزة كود متجر تزامن اندرويد ايفون' },
-    otaSec: { tab: 'sync', title: 'تحديثات التطبيق التلقائية', kws: 'تحديثات تطبيق تلقائية نسخة جديدة تنزيل ترقية' },
-    backupSec: { tab: 'sync', title: 'النسخ الاحتياطي واستعادة البيانات', kws: 'نسخ احتياطي استعادة ملف تنزيل استيراد تصدير' },
-    driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', kws: 'جوجل درايف سحابة رفع تلقائي google' },
-    appLock: { tab: 'security', title: 'قفل التطبيق برقم سري', kws: 'قفل رقم سري أمان حماية كلمة مرور' },
-    managerSec: { tab: 'security', title: 'اعتماد المدير للعمليات الحساسة', kws: 'اعتماد مدير خصومات مرتجعات موافقة صلاحية فصل مهام حدود' },
-    auditSec: { tab: 'security', title: 'سجل التدقيق', kws: 'سجل تدقيق أحداث من فعل ماذا متى مراقبة تاريخ' },
-    janaSec: { tab: 'system', title: 'جنة مستشارتك الذكية', kws: 'جنة مساعد ذكاء اصطناعي نماذج محادثة مستشارة' },
-    planningSec: { tab: 'system', title: 'التخطيط والمخزون العلمي', kws: 'تخطيط مخزون علمي هدف شهري توريد طلب شراء' },
-    healthSec: { tab: 'system', title: 'سلامة البيانات وسعة التخزين', kws: 'سلامة صحة بيانات تخزين سعة حجم أخطاء فحص' },
-    mobileSec: { tab: 'system', title: 'التطبيق على الموبايل', kws: 'موبايل تطبيق جوال تثبيت هاتف شاشة رئيسية' },
+    storeData: { tab: 'store', title: 'بيانات المتجر والضريبة', desc: 'الاسم والهوية والضريبة ورصيد الخزنة الافتتاحي', kws: 'متجر ضريبة عنوان تليفون هاتف مالك إدارة رصيد افتتاحي إيصال فاتورة خزنة رقم ضريبي' },
+    theme: { tab: 'store', title: 'المظهر', desc: 'نهاري وليلي يتبدلان مع الشمس تلقائياً', kws: 'مظهر نهاري ليلي ثيم ألوان شروق مغرب تلقائي داكن فاتح' },
+    uxSec: { tab: 'store', title: 'تجربة الاستخدام والواجهة', desc: 'حجم النص والكثافة والحركة وأهداف اللمس في كل الشاشات', kws: 'تجربة استخدام واجهة خط حجم نص كثافة حركة لمس مريح مدمج أزرار سهولة وصول' },
+    loyalty: { tab: 'store', title: 'نظام نقاط الولاء', desc: 'اكتساب النقاط وقيمتها عند الاستبدال', kws: 'ولاء نقاط استبدال مكافآت عميل' },
+    couponsSec: { tab: 'store', title: 'أكواد الخصم والعروض', desc: 'أكواد تعمل بالكاشير بتواريخ صلاحية', kws: 'أكواد خصم عروض كوبونات قسائم كود' },
+    syncCloud: { tab: 'sync', title: 'المزامنة السحابية', desc: 'ربط الموبايل بالموقع على بيانات واحدة', kws: 'مزامنة سحابة ربط أجهزة كود متجر تزامن اندرويد ايفون رفع سحب' },
+    otaSec: { tab: 'sync', title: 'تحديثات التطبيق التلقائية', desc: 'نسخة واحدة دائماً في أحدث إصدار عبر OTA', kws: 'تحديثات تطبيق تلقائية نسخة جديدة تنزيل ترقية apk' },
+    backupSec: { tab: 'sync', title: 'النسخ الاحتياطي واستعادة البيانات', desc: 'نقاط استعادة وملفات نسخ كاملة', kws: 'نسخ احتياطي استعادة ملف تنزيل استيراد تصدير نقطة' },
+    driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', desc: 'رفع دوري تلقائي لنسخك إلى درايف', kws: 'جوجل درايف سحابة رفع تلقائي google درايف' },
+    appLock: { tab: 'security', title: 'قفل التطبيق برقم سري', desc: 'حماية فتح التطبيق برقم سري', kws: 'قفل رقم سري أمان حماية كلمة مرور' },
+    managerSec: { tab: 'security', title: 'اعتماد المدير للعمليات الحساسة', desc: 'فصل مهام وحدود اعتماد مؤسسية', kws: 'اعتماد مدير خصومات مرتجعات موافقة صلاحية فصل مهام حدود' },
+    auditSec: { tab: 'security', title: 'سجل التدقيق', desc: 'من فعل ماذا ومتى — تلقائياً', kws: 'سجل تدقيق أحداث من فعل ماذا متى مراقبة تاريخ' },
+    janaSec: { tab: 'system', title: 'جنة مستشارتك الذكية', desc: 'حالة النماذج السحابية والمساعد الذكي', kws: 'جنة مساعد ذكاء اصطناعي نماذج محادثة مستشارة' },
+    planningSec: { tab: 'system', title: 'التخطيط والمخزون العلمي', desc: 'زمن التوريد وكلفة الطلب والحيازة والهدف الشهري', kws: 'تخطيط مخزون علمي هدف شهري توريد طلب شراء كلفة حيازة' },
+    healthSec: { tab: 'system', title: 'سلامة البيانات وسعة التخزين', desc: 'فحص بنيوي كامل وحجم بياناتك وسعتها', kws: 'سلامة صحة بيانات تخزين سعة حجم أخطاء فحص' },
+    mobileSec: { tab: 'system', title: 'التطبيق على الموبايل', desc: 'تثبيت التطبيق وتحمل أحدث APK', kws: 'موبايل تطبيق جوال تثبيت هاتف شاشة رئيسية apk تحميل' },
   };
   const secVisible = (key) => {
     const meta = SET_SECTIONS[key];
@@ -99,9 +103,33 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     return normalizeArabic(`${meta.title} ${meta.kws}`).includes(q);
   };
   const anySecVisible = Object.keys(SET_SECTIONS).some((k) => secVisible(k));
+  const searchMatches = setQuery.trim() ? Object.keys(SET_SECTIONS).filter((k) => secVisible(k)) : [];
+  useEffect(() => {
+    const q = setQuery.trim();
+    if (q.length < 2 || !searchMatches.length) return undefined;
+    const tm = window.setTimeout(() => {
+      setRecentSearches((prev) => {
+        const next = [q, ...prev.filter((x) => normalizeArabic(x) !== normalizeArabic(q))].slice(0, 5);
+        try { localStorage.setItem('jannah-settings-recents-v1', JSON.stringify(next)); } catch { }
+        return next;
+      });
+    }, 900);
+    return () => window.clearTimeout(tm);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setQuery]);
+  const jumpToSection = (keyName) => {
+    const meta = SET_SECTIONS[keyName];
+    if (!meta) return;
+    setActiveSec(keyName);
+    if (setQuery.trim()) { setSetQuery(''); setSetTab(meta.tab); }
+    else if (meta.tab !== setTab) setSetTab(meta.tab);
+    window.setTimeout(() => {
+      document.getElementById('setsec-' + keyName)?.scrollIntoView({ behavior: document.documentElement?.dataset?.motion === 'reduced' ? 'auto' : 'smooth', block: 'start' });
+    }, 90);
+  };
   const dbSizeMB = useMemo(() => { try { return JSON.stringify(db).length / 1048576; } catch { return 0; } }, [db]);
   const lastSnapAt = snapshots.reduce((m, sn) => Math.max(m, Number(sn?.at) || 0), 0);
-  const savePlan = () => {
+  const savePlan = (silent = false) => {
     const leadDays = Math.round(parseFloat(planForm.leadDays) || 0);
     const orderCost = parseFloat(planForm.orderCost) || 0;
     const holdingPct = parseFloat(planForm.holdingPct) || 0;
@@ -110,7 +138,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     if (!(holdingPct > 0 && holdingPct <= 100)) return notify('كلفة الحيازة يجب أن تكون أكبر من صفر وأقل من ١٠٠٪ سنوياً', 'err');
     mutate((d) => { d.settings.leadDays = leadDays; d.settings.orderCost = Math.round(orderCost * 100) / 100; d.settings.holdingPct = holdingPct; d.settings.monthlyTarget = Math.round(monthlyTarget * 100) / 100; });
     flashSaved('plan');
-    notify('حُفظت قيم التخطيط — ستُستخدم فوراً في توصيات الشراء وأهداف لوحة التحكم 🎯');
+    if (!silent) notify('حُفظت قيم التخطيط — ستُستخدم فوراً في توصيات الشراء وأهداف لوحة التحكم 🎯');
   };
   const [pinForm, setPinForm] = useState({ cur: '', next: '', confirm: '' });
   const [mPinForm, setMPinForm] = useState({ cur: '', next: '', confirm: '' });
@@ -120,6 +148,55 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [reqApproval, setReqApproval] = useState(!!db.settings.requirePoApproval);
   const [poThresh, setPoThresh] = useState(String(db.settings.poApprovalThreshold ?? 0));
   const pinActive = !!db.settings.appPinHash;
+  // ─── مؤشر جاهزية الإعدادات + حالة كل قسم + كشف التغييرات غير المحفوظة ───
+  const readinessItems = [
+    { key: 'store', done: Boolean(db.settings.storeName && db.settings.phone && db.settings.address), label: db.settings.storeName && db.settings.phone && db.settings.address ? 'بيانات المتجر مكتملة' : 'أكمل بيانات المتجر الأساسية', section: 'storeData' },
+    { key: 'sync', done: Boolean(sync?.info?.enabled), label: sync?.info?.enabled ? 'المزامنة السحابية مفعّلة' : 'فعّل المزامنة بين أجهزتك', section: 'syncCloud' },
+    { key: 'lock', done: pinActive, label: pinActive ? 'قفل التطبيق مفعّل' : 'فعّل قفل التطبيق برقم سري', section: 'appLock' },
+    { key: 'manager', done: managerPinActive, label: managerPinActive ? 'اعتماد المدير مفعّل' : 'فعّل اعتماد المدير للعمليات الحساسة', section: 'managerSec' },
+    { key: 'backup', done: lastSnapAt > 0 || Boolean(db.settings.lastDriveBackup), label: lastSnapAt ? 'لديك نسخة استعادة محفوظة' : 'أنشئ أول نقطة استعادة', section: 'backupSec' },
+    { key: 'health', done: health ? health.errors === 0 : null, label: health ? (health.errors === 0 ? 'فحص السلامة سليم' : 'لديك مشاكل سلامة تحتاج مراجعة') : 'شغّل فحص سلامة البيانات', section: 'healthSec' },
+  ];
+  const readinessDone = readinessItems.filter((i) => i.done === true).length;
+  const readinessPct = Math.round((readinessDone / readinessItems.length) * 100);
+  const nextReadiness = readinessItems.find((i) => i.done !== true) || readinessItems[0];
+  const tabDoneMap = { store: readinessItems[0].done === true, sync: readinessItems[1].done === true || readinessItems[4].done === true, security: readinessItems[2].done === true && readinessItems[3].done === true, system: readinessItems[5].done === true };
+  const sectionState = (keyName) => {
+    switch (keyName) {
+      case 'storeData': { const ok = Boolean(db.settings.storeName && db.settings.phone && db.settings.address); return { done: ok, label: ok ? 'مكتمل' : 'ناقص بيانات' }; }
+      case 'theme': return { done: true, label: themeMode === 'auto' ? 'تلقائي مع الشمس' : themeMode === 'dark' ? 'ليلي دائماً' : 'نهاري دائماً' };
+      case 'uxSec': { const custom = uiPrefs.textSize !== 'normal' || uiPrefs.density !== 'comfortable' || uiPrefs.motion !== 'system' || uiPrefs.touchTargets !== 'normal'; return { done: null, label: custom ? 'مخصّصة على هذا الجهاز' : 'الافتراضية' }; }
+      case 'loyalty': { const ok = Number(db.settings.pointsPer100) > 0; return { done: ok, label: ok ? 'مفعّل' : 'القيم غير مضبوطة' }; }
+      case 'couponsSec': { const ok = (db.coupons || []).some((c) => c.active && todayStr() >= c.start && todayStr() <= c.end); return { done: ok, label: ok ? 'أكواد سارية' : 'لا أكواد سارية' }; }
+      case 'syncCloud': { const ok = Boolean(sync?.info?.enabled); return { done: ok, label: ok ? 'مفعّلة' : sync?.info?.storeId ? 'متوقفة' : 'غير مربوطة' }; }
+      case 'otaSec': return { done: null, label: `الإصدار ${APP_VERSION}` };
+      case 'backupSec': return { done: lastSnapAt > 0, label: lastSnapAt ? 'محفوظة' : 'لا نقاط بعد' };
+      case 'driveSec': { const ok = Boolean(db.settings.lastDriveBackup); return { done: ok, label: ok ? 'آخر رفع محفوظ' : db.settings.driveClientId ? 'جاهز للرفع' : 'غير مربوط' }; }
+      case 'appLock': return { done: pinActive, label: pinActive ? 'مفعّل' : 'معطّل' };
+      case 'managerSec': return { done: managerPinActive, label: managerPinActive ? 'مفعّل' : 'معطّل' };
+      case 'auditSec': return { done: (db.auditLog || []).length > 0, label: `${num((db.auditLog || []).length, 0)} حدث` };
+      case 'janaSec': { const ok = (assistantProviders || []).some((pp) => pp.configured); return { done: ok, label: ok ? 'سحابي متاح' : 'المحلي يعمل' }; }
+      case 'planningSec': return { done: Number(db.settings.monthlyTarget) > 0, label: Number(db.settings.monthlyTarget) > 0 ? 'هدف محدد' : 'بلا هدف شهري' };
+      case 'healthSec': return { done: health ? health.errors === 0 : null, label: health ? (health.errors === 0 ? 'سليم' : `${num(health.errors, 0)} مشكلة`) : 'لم يُفحص بعد' };
+      case 'mobileSec': return { done: pwaInstalled, label: pwaInstalled ? 'مثبّت على الجهاز' : 'جاهز للتثبيت' };
+      default: return { done: null, label: '' };
+    }
+  };
+  const sameVal = (a, b) => String(a ?? '') === String(b ?? '');
+  const storeDirty = ['storeName', 'owner', 'phone', 'address', 'taxId', 'taxRate', 'taxIncluded', 'openingBalance', 'receiptMsg', 'pointsPer100', 'pointValue'].some((k) => !sameVal(form[k], db.settings[k]));
+  const planDirty = Number(planForm.leadDays) !== Number(db.settings.leadDays ?? 3) || Number(planForm.orderCost) !== Number(db.settings.orderCost ?? 50) || Number(planForm.holdingPct) !== Number(db.settings.holdingPct ?? 25) || Number(planForm.monthlyTarget) !== Number(db.settings.monthlyTarget ?? 0);
+  const sensDirty = !sameVal(sensDisc, db.settings.sensitiveDiscountPct ?? 30) || !sameVal(sensRet, db.settings.sensitiveReturnValue ?? 5000) || reqApproval !== !!db.settings.requirePoApproval || !sameVal(poThresh, db.settings.poApprovalThreshold ?? 0);
+  const driveDirty = String(driveForm.driveClientId || '').trim() !== String(db.settings.driveClientId || '').trim() || Number(driveForm.driveIntervalHours) !== Number(db.settings.driveIntervalHours || 24);
+  const dirtyGroups = [storeDirty && 'المتجر والولاء', planDirty && 'التخطيط العلمي', sensDirty && 'حدود الاعتماد', driveDirty && 'نسخ درايف'].filter(Boolean);
+  const hasDirty = dirtyGroups.length > 0;
+  const quickSnapshot = () => { try { createSnapshot(db, 'نقطة استعادة يدوية من مركز تحكم الإعدادات'); refreshSnapshots(); notify('تم حفظ نقطة الاستعادة الآن 🛟'); } catch { notify('تعذّر حفظ نقطة الاستعادة الآن', 'err'); } };
+  const resetDirty = () => {
+    setForm({ ...db.settings });
+    setPlanForm({ leadDays: db.settings.leadDays ?? 3, orderCost: db.settings.orderCost ?? 50, holdingPct: db.settings.holdingPct ?? 25, monthlyTarget: db.settings.monthlyTarget ?? 0 });
+    setSensDisc(String(db.settings.sensitiveDiscountPct ?? 30)); setSensRet(String(db.settings.sensitiveReturnValue ?? 5000)); setReqApproval(!!db.settings.requirePoApproval); setPoThresh(String(db.settings.poApprovalThreshold ?? 0));
+    setDriveForm({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
+    notify('↩️ تم التراجع عن كل التغييرات غير المحفوظة');
+  };
   const applyPin = () => {
     if (pinActive && !verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
     if (!pinForm.next || pinForm.next.length < 4) return notify('الرقم السري الجديد يجب أن يكون ٤ أرقام/حروف على الأقل', 'err');
@@ -148,14 +225,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     setMPinForm({ cur: '', next: '', confirm: '' });
     notify('أُلغي اعتماد المدير — الضوابط معطّلة');
   };
-  const saveSensitive = () => {
+  const saveSensitive = (silent = false) => {
     const dp = parseFloat(sensDisc), rv = parseFloat(sensRet), pt = parseFloat(poThresh) || 0;
     if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
     if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
     if (!(pt >= 0)) return notify('حد الاعتماد التلقائي يجب أن يكون صفراً أو أكثر', 'err');
     mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; d.settings.poApprovalThreshold = pt; });
     flashSaved('sens');
-    notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
+    if (!silent) notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
   };
   const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } window.location.reload(); };
   const [auditFilter, setAuditFilter] = useState('all');
@@ -217,7 +294,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     finally { setSyncBusy(false); }
   };
 
-  const saveSettings = () => {
+  const saveSettings = (silent = false) => {
     const taxRate = parseFloat(form.taxRate);
     if (!(taxRate >= 0 && taxRate <= 100)) return notify('نسبة الضريبة يجب أن تكون بين 0 و 100', 'err');
     const pointsPer100 = parseFloat(form.pointsPer100);
@@ -233,7 +310,34 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       purchaseSeq: d.settings.purchaseSeq,
     }));
     flashSaved('store');
-    notify('تم حفظ الإعدادات ✅ ستنعكس على الكاشير والفواتير فوراً');
+    if (!silent) notify('تم حفظ الإعدادات ✅ ستنعكس على الكاشير والفواتير فوراً');
+  };
+
+  const saveAllSettings = () => {
+    if (storeDirty) {
+      const tr = parseFloat(form.taxRate);
+      if (!(tr >= 0 && tr <= 100)) return notify('نسبة الضريبة يجب أن تكون بين 0 و 100', 'err');
+      if (!(parseFloat(form.pointsPer100) > 0)) return notify('«كل كم ج.م = نقطة» يجب أن تكون أكبر من صفر', 'err');
+      if (!(parseFloat(form.pointValue) >= 0)) return notify('قيمة النقطة لا يمكن أن تكون سالبة', 'err');
+      if ((parseFloat(form.openingBalance) || 0) < 0) return notify('الرصيد الافتتاحي لا يمكن أن يكون سالباً', 'err');
+    }
+    if (planDirty) {
+      const ld = Math.round(parseFloat(planForm.leadDays) || 0);
+      if (!(ld >= 1 && ld <= 60)) return notify('زمن التوريد يجب أن يكون بين ١ و٦٠ يوماً', 'err');
+      const hp = parseFloat(planForm.holdingPct) || 0;
+      if (!(hp > 0 && hp <= 100)) return notify('كلفة الحيازة يجب أن تكون أكبر من صفر وأقل من ١٠٠٪ سنوياً', 'err');
+    }
+    if (sensDirty) {
+      const dp = parseFloat(sensDisc), rv = parseFloat(sensRet), pt = parseFloat(poThresh) || 0;
+      if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
+      if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
+      if (!(pt >= 0)) return notify('حد الاعتماد التلقائي يجب أن يكون صفراً أو أكثر', 'err');
+    }
+    if (storeDirty) saveSettings(true);
+    if (planDirty) savePlan(true);
+    if (sensDirty) saveSensitive(true);
+    if (driveDirty) saveDriveSettings();
+    notify('✅ تم حفظ كل التغييرات المعلّقة — ستنعكس فوراً على كل الشاشات');
   };
 
   const exportBackup = () => {
@@ -362,34 +466,82 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   return (
     <div>
             <div className="card set-hero">
-        <div className="spread" style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ margin: '0 0 4px', fontSize: 21 }}>⚙️ إعدادات المتجر</h3>
-            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8 }}>مركز تحكم <b>{db.settings.storeName || 'جنة ماركت'}</b> — كل أدوات المتجر منظمة في تبويبات واضحة، وابحث للوصول لأي إعداد في ثوانٍ.</p>
+        <div className="set-hero-grid">
+          <div className="set-hero-main">
+            <div className="set-eyebrow">🎛️ مركز تحكم المتجر · الإصدار {APP_VERSION}</div>
+            <h3 style={{ margin: '0 0 4px', fontSize: 22 }}>⚙️ إعدادات المتجر</h3>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8 }}>كل أدوات <b>{db.settings.storeName || 'جنة ماركت'}</b> في مكان واحد منظم — ابحث للوصول لأي إعداد في ثوانٍ، وتابع جاهزية متجرك من المؤشر، واحفظ كل التغييرات المعلّقة بضغطة واحدة من الرصيف بالأسفل.</p>
+            <div className="set-chips" style={{ marginTop: 10 }}>
+              <span className="set-chip">📦 الإصدار {APP_VERSION}</span>
+              <button type="button" className={`set-chip${sync?.info?.enabled ? ' ok' : ''}`} onClick={() => jumpToSection('syncCloud')}>{sync?.info?.enabled ? `☁️ متصلة · آخر مزامنة ${lastSyncText}` : '☁️ المزامنة غير مفعّلة بعد'}</button>
+              <button type="button" className={`set-chip${pinActive ? ' warn' : ''}`} onClick={() => jumpToSection('appLock')}>{pinActive ? '🔒 قفل التطبيق مفعّل' : '🔓 قفل التطبيق معطّل'}</button>
+              <button type="button" className={`set-chip${managerPinActive ? ' warn' : ''}`} onClick={() => jumpToSection('managerSec')}>{managerPinActive ? '👨‍💼 اعتماد المدير مفعّل' : '👨‍💼 اعتماد المدير معطّل'}</button>
+              <span className="set-chip">💾 حجم البيانات {num(dbSizeMB, 1)} MB</span>
+              <button type="button" className="set-chip" onClick={() => jumpToSection('backupSec')}>{lastSnapAt ? `🕘 آخر نسخة احتياطية ${fmtDateTime(new Date(lastSnapAt).toISOString())}` : '🕘 لا نسخ احتياط محلي بعد'}</button>
+            </div>
           </div>
-          <div className="set-chips">
-            <span className="set-chip">📦 الإصدار {APP_VERSION}</span>
-            <span className={`set-chip${sync?.info?.enabled ? ' ok' : ''}`}>{sync?.info?.enabled ? `☁️ متصلة · آخر مزامنة ${lastSyncText}` : '☁️ المزامنة غير مفعّلة بعد'}</span>
-            <span className={`set-chip${pinActive ? ' warn' : ''}`}>{pinActive ? '🔒 قفل التطبيق مفعّل' : '🔓 قفل التطبيق معطّل'}</span>
-            <span className={`set-chip${managerPinActive ? ' warn' : ''}`}>{managerPinActive ? '👨‍💼 اعتماد المدير مفعّل' : '👨‍💼 اعتماد المدير معطّل'}</span>
-            <span className="set-chip">💾 حجم البيانات {num(dbSizeMB, 1)} MB</span>
-            <span className="set-chip">{lastSnapAt ? `🕘 آخر نسخة احتياطية ${fmtDateTime(new Date(lastSnapAt).toISOString())}` : '🕘 لا نسخ احتياط محلي بعد'}</span>
+          <div className="set-ready">
+            <div className="ready-ring" style={{ '--ready-pct': readinessPct }} role="img" aria-label={`جاهزية الإعدادات ${num(readinessPct, 0)} بالمئة — ${num(readinessDone, 0)} من ${num(readinessItems.length, 0)} مكتمل`}>
+              <b>{num(readinessPct, 0)}٪</b><small>جاهز</small>
+            </div>
+            <div className="set-ready-tx">
+              <b>جاهزية متجرك</b>
+              <span>{num(readinessDone, 0)} من {num(readinessItems.length, 0)} إعدادات أساسية مكتملة</span>
+              <button type="button" className="btn gold sm" onClick={() => jumpToSection(nextReadiness.section)}>التالي: {nextReadiness.label} ←</button>
+            </div>
           </div>
+        </div>
+        <div className="set-quick" aria-label="إجراءات سريعة">
+          <button type="button" className="set-quick-btn" onClick={() => go?.('pos')}><span className="qa-ic" aria-hidden="true">🛒</span><span><b>الكاشير</b><small>بيع سريع الآن</small></span></button>
+          <button type="button" className="set-quick-btn" onClick={() => { if (sync?.info?.enabled) runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅'); else jumpToSection('syncCloud'); }}><span className="qa-ic" aria-hidden="true">☁️</span><span><b>{sync?.info?.enabled ? 'مزامنة الآن' : 'فعّل المزامنة'}</b><small>{sync?.info?.enabled ? `آخر مزامنة ${lastSyncText}` : 'اربط كل أجهزتك'}</small></span></button>
+          <button type="button" className="set-quick-btn" onClick={quickSnapshot}><span className="qa-ic" aria-hidden="true">🛟</span><span><b>نقطة استعادة</b><small>احفظ نسخة فورية</small></span></button>
+          <button type="button" className="set-quick-btn" onClick={() => { jumpToSection('healthSec'); window.setTimeout(() => runHealth(), 450); }}><span className="qa-ic" aria-hidden="true">🩺</span><span><b>فحص السلامة</b><small>بياناتك سليمة؟</small></span></button>
+          <button type="button" className="set-quick-btn" onClick={() => openPalette?.()}><span className="qa-ic" aria-hidden="true">🔍</span><span><b>بحث شامل</b><small>صنف أو قسم أو عميل</small></span></button>
+          <button type="button" className="set-quick-btn" onClick={() => openAssistant?.()}><span className="qa-ic" aria-hidden="true">👩‍💼</span><span><b>كلّم جنة</b><small>مساعدتك الذكية</small></span></button>
         </div>
         <div className="set-search">
           <span aria-hidden="true" style={{ fontSize: 17 }}>🔍</span>
-          <input className="input" value={setQuery} onChange={(e) => setSetQuery(e.target.value)} placeholder="ابحث في الإعدادات… مثال: ضريبة · مزامنة · اعتماد مدير · نسخ احتياطي" aria-label="بحث في الإعدادات" />
+          <input id="settings-search" className="input" value={setQuery} onChange={(e) => setSetQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setSetQuery(''); e.currentTarget.blur(); } }} placeholder="ابحث في الإعدادات… مثال: ضريبة · مزامنة · اعتماد مدير · نسخ احتياطي" aria-label="بحث في الإعدادات" />
           {setQuery && <button type="button" className="btn ghost sm" onClick={() => setSetQuery('')}>مسح ✕</button>}
+          <kbd className="set-kbd" aria-hidden="true">Esc</kbd>
         </div>
+        {setQuery.trim() ? (
+          <div className="set-results">
+            <span>وجدنا {num(searchMatches.length, 0)} قسماً مطابقاً:</span>
+            {searchMatches.map((k) => <button key={k} type="button" className="set-result-chip" onClick={() => jumpToSection(k)}>{SET_SECTIONS[k].title} ←</button>)}
+          </div>
+        ) : recentSearches.length > 0 ? (
+          <div className="set-results">
+            <span>🕘 أحدث عمليات بحثك:</span>
+            {recentSearches.map((q) => <button key={q} type="button" className="set-result-chip ghost" onClick={() => setSetQuery(q)}>{q}</button>)}
+          </div>
+        ) : null}
       </div>
       <div className={`set-tabs${setQuery.trim() ? ' dim' : ''}`} role="tablist" aria-label="أقسام الإعدادات">
         {SET_TABS.map((tb) => (
-          <button key={tb.key} type="button" role="tab" aria-selected={setTab === tb.key} className={`set-tab${setTab === tb.key ? ' sel' : ''}`} onClick={() => setSetTab(tb.key)}>{tb.label}<span className="set-tab-n">{num(tb.count, 0)}</span></button>
+          <button key={tb.key} type="button" role="tab" aria-selected={setTab === tb.key} className={`set-tab${setTab === tb.key ? ' sel' : ''}`} onClick={() => { setSetQuery(''); setSetTab(tb.key); }}><span className={`set-tab-dot${tabDoneMap[tb.key] ? ' done' : ''}`} title={tabDoneMap[tb.key] ? 'إعدادات هذا التبويب الأساسية مكتملة' : 'يوجد إعداد أساسي ناقص بهذا التبويب'} aria-hidden="true" />{tb.label}<span className="set-tab-n">{num(tb.count, 0)}</span></button>
         ))}
       </div>
+      <div className="set-layout">
+        <aside className="set-index" aria-label="فهرس أقسام الإعدادات">
+          <div className="set-index-h">{setQuery.trim() ? '🔍 نتائج البحث' : `📑 ${SET_TABS.find((tb) => tb.key === setTab)?.label || ''}`}</div>
+          {Object.entries(SET_SECTIONS).filter(([k, m]) => (setQuery.trim() ? searchMatches.includes(k) : m.tab === setTab)).map(([k, m], idx) => {
+            const st = sectionState(k);
+            const dirty = k === 'storeData' || k === 'loyalty' ? storeDirty : k === 'planningSec' ? planDirty : k === 'managerSec' ? sensDirty : k === 'driveSec' ? driveDirty : false;
+            return (
+              <button key={k} type="button" className={`set-index-item${activeSec === k ? ' sel' : ''}`} aria-current={activeSec === k ? 'true' : undefined} onClick={() => jumpToSection(k)}>
+                <span className="set-index-n">{num(idx + 1, 0)}</span>
+                <span className="set-index-tx"><b>{m.title}</b><small>{m.desc}</small></span>
+                <span className={`set-dot ${st.done === true ? 'done' : st.done === false ? 'todo' : 'auto'}`} title={st.label} aria-label={st.label} />
+                {dirty && <span className="set-dirty-dot" title="لديك تغييرات غير محفوظة هنا" aria-label="تغييرات غير محفوظة" />}
+              </button>
+            );
+          })}
+          {!setQuery.trim() && <div className="set-index-foot">اضغط أي قسم للقفز إليه مباشرة — النقطة الخضراء تعني اكتماله، والحمراء تعني أنه يحتاج انتباهك.</div>}
+        </aside>
       <div className="set-stack">
       {secVisible('storeData') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-storeData"} data-set-section="storeData" className="card set-card" style={{ marginBottom: 0 }}>
           <h3>🏪 بيانات المتجر والضريبة</h3>
           <div className="form-grid">
             <Field label="اسم المتجر"><input className="input" value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} /></Field>
@@ -397,17 +549,17 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <Field label="رقم التليفون"><input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <Field label="العنوان"><input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             <Field label="الرقم الضريبي"><input className="input" value={form.taxId} onChange={(e) => setForm({ ...form, taxId: e.target.value })} /></Field>
-            <Field label="نسبة ضريبة القيمة المضافة ٪"><input className="input" type="number" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} /></Field>
+            <Field label="نسبة ضريبة القيمة المضافة ٪" hint="في مصر غالباً ١٤٪ — تنعكس فوراً على الفواتير والتقارير."><input className="input" type="number" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} /></Field>
             <Field label="طريقة الضريبة"><select className="select" value={form.taxIncluded ? '1' : '0'} onChange={(e) => setForm({ ...form, taxIncluded: e.target.value === '1' })}><option value="1">شاملة الضريبة (محتواة بالفاتورة)</option><option value="0">تُضاف الضريبة على الإجمالي</option></select></Field>
-            <Field label="رصيد افتتاحي للخزنة (ج.م)"><input className="input" type="number" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></Field>
-            <Field label="رسالة أسفل الإيصال" span><input className="input" value={form.receiptMsg} onChange={(e) => setForm({ ...form, receiptMsg: e.target.value })} /></Field>
+            <Field label="رصيد افتتاحي للخزنة (ج.م)" hint="النقد الموجود بالخزنة عند بدء استخدام التطبيق."><input className="input" type="number" value={form.openingBalance} onChange={(e) => setForm({ ...form, openingBalance: e.target.value })} /></Field>
+            <Field label="رسالة أسفل الإيصال" span hint="تظهر أسفل كل إيصال وفاتورة مطبوعة — مثل «شكراً لزيارتكم» أو سياسة الاستبدال."><input className="input" value={form.receiptMsg} onChange={(e) => setForm({ ...form, receiptMsg: e.target.value })} /></Field>
           </div>
           <button type="button" className={`btn block${savedFlash === 'store' ? ' saved-ok' : ''}`} onClick={saveSettings}>{savedFlash === 'store' ? '✅ تم الحفظ بنجاح' : '💾 حفظ الإعدادات'}</button>
           <div className="alertbox ok" style={{ marginTop: 12 }}>💰 رصيد الخزنة الحالي المحسوب: <b>{money(safeBalance(db))}</b></div>
         </div>
       )}
       {secVisible('theme') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-theme"} data-set-section="theme" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🎨 المظهر — نهاري وليلي تلقائياً</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               «تلقائي» يبدّل التطبيق وحده مع الشمس: <b>نهاري من الشروق</b> و<b>ليلي من المغرب</b>،
@@ -437,18 +589,62 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             </p>
           </div>
       )}
-      {secVisible('loyalty') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+            {secVisible('uxSec') && (
+<div id="setsec-uxSec" data-set-section="uxSec" className="card set-card" style={{ marginBottom: 0 }}>
+            <h3>🎛️ تجربة الاستخدام والواجهة</h3>
+            <p className="set-desc">اضبط الواجهة على يدك — تُطبَّق التغييرات <b>فوراً على كل الشاشات</b> (لوحة التحكم والكاشير وكل الأقسام) وتُحفظ على هذا الجهاز.</p>
+            <div className="ux-grid">
+              <div className="ux-item">
+                <b>🔤 حجم النص</b><span>مناسب للقراءة السريعة أو أكبر لراحة العين</span>
+                <Segmented ariaLabel="حجم النص" value={uiPrefs.textSize} onChange={(v) => setUiPrefs?.({ textSize: v })} options={[{ value: 'normal', label: 'عادي' }, { value: 'large', label: 'كبير' }, { value: 'xlarge', label: 'كبير جداً' }]} />
+              </div>
+              <div className="ux-item">
+                <b>🧱 كثافة الواجهة</b><span>مريحة وواسعة أو مدمجة لعرض أكثر</span>
+                <Segmented ariaLabel="كثافة الواجهة" value={uiPrefs.density} onChange={(v) => setUiPrefs?.({ density: v })} options={[{ value: 'comfortable', label: 'مريحة' }, { value: 'compact', label: 'مدمجة' }]} />
+              </div>
+              <div className="ux-item">
+                <b>🎞️ الحركة والانتقالات</b><span>حسب نظام جهازك أو كاملة أو مخففة تماماً</span>
+                <Segmented ariaLabel="الحركة والانتقالات" value={uiPrefs.motion} onChange={(v) => setUiPrefs?.({ motion: v })} options={[{ value: 'system', label: 'حسب الجهاز' }, { value: 'full', label: 'كاملة' }, { value: 'reduced', label: 'مخففة' }]} />
+              </div>
+              <div className="ux-item">
+                <b>👆 أهداف اللمس</b><span>أزرار أكبر أسهل في اللمس السريع بالمتجر</span>
+                <Segmented ariaLabel="أهداف اللمس" value={uiPrefs.touchTargets} onChange={(v) => setUiPrefs?.({ touchTargets: v })} options={[{ value: 'normal', label: 'عادية' }, { value: 'large', label: 'كبيرة' }]} />
+              </div>
+            </div>
+            <div className="theme-preview-wrap">
+              <div className="spread" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <b>🖥️ معاينة حيّة للواجهة</b>
+                <Segmented ariaLabel="جهاز المعاينة" value={previewDevice} onChange={setPreviewDevice} options={[{ value: 'desktop', label: '🖥️ كمبيوتر' }, { value: 'mobile', label: '📱 موبايل' }]} />
+              </div>
+              <div className={`theme-preview ${previewDevice}`} aria-hidden="true">
+                <div className="tp-side"><i /><i /><i /></div>
+                <div className="tp-main">
+                  <div className="tp-bar" />
+                  <div className="tp-cards"><span /><span /><span /></div>
+                  <div className="tp-line" /><div className="tp-line short" />
+                </div>
+              </div>
+              <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, margin: '6px 0 0' }}>المعاينة تعكس مظهرك الحالي ({theme === 'dark' ? 'ليلي 🌙' : 'نهاري ☀️'}) وحجم النص والكثافة اللذين اخترتهما فوق — جرّب التبديل وشاهد الفرق فوراً.</p>
+            </div>
+            <div className="row" style={{ marginTop: 12 }}>
+              <button type="button" className="btn ghost sm" onClick={() => { setUiPrefs?.({ textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }); notify('↺ أُعيدت تجربة الاستخدام للوضع الافتراضي'); }}>↺ إعادة ضبط تجربة الاستخدام</button>
+              <button type="button" className="btn ghost sm" onClick={() => openPalette?.()}>🔍 جرّب البحث الشامل</button>
+              <button type="button" className="btn ghost sm" onClick={() => go?.('pos')}>🛒 جرّبها بالكاشير الآن</button>
+            </div>
+          </div>
+      )}
+{secVisible('loyalty') && (
+<div id={"setsec-loyalty"} data-set-section="loyalty" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>⭐ نظام نقاط الولاء</h3>
             <div className="form-grid">
-              <Field label="كل كم ج.م شراء = نقطة؟ (كل ١٠٠ ج.م)"><input className="input" type="number" value={form.pointsPer100} onChange={(e) => setForm({ ...form, pointsPer100: e.target.value })} /></Field>
+              <Field label="كل كم ج.م شراء = نقطة؟ (كل ١٠٠ ج.م)" hint="مثال: ١٠٠ تعني نقطة واحدة مقابل كل ١٠٠ جنيه شراء."><input className="input" type="number" value={form.pointsPer100} onChange={(e) => setForm({ ...form, pointsPer100: e.target.value })} /></Field>
               <Field label="قيمة النقطة عند الاستبدال (ج.م)"><input className="input" type="number" step="0.25" value={form.pointValue} onChange={(e) => setForm({ ...form, pointValue: e.target.value })} /></Field>
             </div>
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '4px 0 0' }}>تُمنح النقاط تلقائياً عند البيع للعميل المسجل، ويمكنه استبدالها كخصم من شاشة الكاشير.</p>
           </div>
       )}
       {secVisible('syncCloud') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-syncCloud"} data-set-section="syncCloud" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>☁️ المزامنة السحابية (الموبايل ↔ الموقع)</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
               اربط نسخة الـAPK على الموبايل بنسخة الموقع <b dir="ltr">ganaamarket.web.app</b> بكود ربط واحد:
@@ -495,7 +691,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('janaSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-janaSec"} data-set-section="janaSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>👩‍💼 جنة — مستشارتك الذكية متعددة النماذج</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
               «جنة» مستشارتك الذكية في إدارة السوبر ماركت — عقلية استشارية محترفة ومبدعة تقرأ بيانات متجرك وتجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
@@ -520,7 +716,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('otaSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-otaSec"} data-set-section="otaSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🔄 تحديثات التطبيق التلقائية — APK واحد دائماً في أحدث نسخة</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               من الآن <b>لا حاجة لإعادة تثبيت نسخ جديدة</b>: يتحقق التطبيق من خادم التحديثات عند كل فتح (وبعد عودة الاتصال)،
@@ -544,7 +740,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('planningSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-planningSec"} data-set-section="planningSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🎯 التخطيط والمخزون العلمي</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               تُستخدم هذه القيم في «توصيات الشراء» بشاشة المخزون (نقطة إعادة طلب ومخزون أمان وكمية اقتصادية EOQ)
@@ -560,7 +756,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('appLock') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-appLock"} data-set-section="appLock" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🔒 قفل التطبيق برقم سري</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               {pinActive
@@ -581,7 +777,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('managerSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-managerSec"} data-set-section="managerSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>👨‍💼 اعتماد المدير للعمليات الحساسة (فصل مهام Maker-Checker)</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               الضابط المؤسسي الأول: الخصومات فوق الحد، والمرتجعات فوق القيمة، لا تُنفّذ إلا برقم المدير — فلا يستطيع كاشير منفرد تمرير خصم كبير أو مرتجعاً ضخماً دون علم الإدارة.
@@ -605,7 +801,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('auditSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-auditSec"} data-set-section="auditSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>📋 سجل التدقيق — من فعل ماذا ومتى</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               يُشتق تلقائياً من كل تعديل على البيانات: فواتير ومرتجعات، أوامر شراء واستلامات، فتح/إغلاق ورديات الخزنة بفروقها،
@@ -634,7 +830,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('healthSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-healthSec"} data-set-section="healthSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>🩺 سلامة البيانات وسعة التخزين</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               فحص شامل <b>للقراءة فقط</b> (لا يعدّل أي بيان): تكرار الباركودات وأرقام الفواتير والمعرّفات،
@@ -670,7 +866,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('backupSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-backupSec"} data-set-section="backupSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
             <p style={{ fontSize: 13.5, color: 'var(--ink)', fontWeight: 700, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال وعند إغلاق التطبيق — وعند اختلاف الأجهزة تُدمج القيود (مبيعات/مشتريات/مصروفات…) بأمان بدل الاستبدال، فلا يُفقد أي قيد أُدخل على أي جهاز.</p>
@@ -715,7 +911,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('driveSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-driveSec"} data-set-section="driveSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>☁️ النسخ الاحتياطي التلقائي إلى Google Drive</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9 }}>
               اربط حساب جوجل مرة واحدة وسيقوم التطبيق تلقائياً برفع نسخة احتياطية كاملة إلى مجلد
@@ -762,13 +958,13 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('mobileSec') && (
-<div className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-mobileSec"} data-set-section="mobileSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>📱 التطبيق على الموبايل</h3>
             <ul style={{ fontSize: 14, lineHeight: 2, margin: 0, paddingInlineStart: 18 }}>
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
               <li><b>المزامنة:</b> اربط هذا الجهاز بالموقع <span dir="ltr">ganaamarket.web.app</span> من قسم «المزامنة السحابية» بالأعلى ليعمل الجهازان على بيانات واحدة.</li>
               <li><b>بدون إنترنت:</b> يعمل التطبيق كاملاً دون اتصال، وتُستكمل المزامنة تلقائياً عند عودة الاتصال.</li>
-              <li>إصدار جنة ماركت: <b>2.17.0</b></li>
+              <li>إصدار جنة ماركت الحالي: <b>{APP_VERSION}</b> — ويُحدَّث لاسلكياً عبر OTA دون إعادة تثبيت.</li>
             </ul>
             {pwaInstalled ? (
               <div className="alertbox ok" style={{ marginTop: 12 }}>✅ التطبيق مثبت على هذا الجهاز ويعمل كتطبيق مستقل بملء الشاشة.</div>
@@ -776,13 +972,13 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <button type="button" className="btn gold block" style={{ marginTop: 12 }} onClick={installPwa}>📲 ثبّت التطبيق على الشاشة الرئيسية — يعمل بملء الشاشة دون متصفح</button>
             )}
             <div style={{ marginTop: 14 }}>
-              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — إصدار 2.17.0 (تحميل مباشر)</a>
+              <a className="btn gold" href="https://github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk" target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-flex' }}>📲 تحميل أحدث نسخة APK — الإصدار {APP_VERSION} (تحميل مباشر)</a>
               <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, margin: '10px 0 0' }}>رابط مباشر ثابت من صفحة إصدارات المشروع الرسمية: <span dir="ltr">github.com/AhmedMohamedZakiLaysiEG/jannah-market/releases/latest/download/jannah-market.apk</span> — الرابط نفسه لا يتغير أبداً ويفتح دائماً <b>آخر إصدار منشور</b>، فيُحدَّث تلقائياً مع كل تطوير جديد. نزّله على الموبايل وثبّته مباشرة.</p>
             </div>
           </div>
       )}
       {secVisible('couponsSec') && (
-<div className="card set-card" style={{ marginTop: 16 }}>
+<div id={"setsec-couponsSec"} data-set-section="couponsSec" className="card set-card" style={{ marginTop: 16 }}>
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>🎟️ أكواد الخصم والعروض</h3>
           <button type="button" className="btn sm" onClick={() => setCouponForm({ code: '', desc: '', type: 'percent', value: '', start: todayStr(), end: todayStr(), active: true })}>➕ كود جديد</button>
@@ -813,8 +1009,24 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
         </table></div>
       </div>
       )}
-      {!anySecVisible && <div className="card set-card"><Empty icon="🔍" text="لا نتائج مطابقة لبحثك في الإعدادات — جرّب كلمة أخرى مثل: ضريبة، مزامنة، نسخ احتياطي" /></div>}
+      {!anySecVisible && (
+        <div className="card set-card">
+          <Empty icon="🔍" text="لا نتائج مطابقة لبحثك في الإعدادات — جرّب كلمة أخرى مثل: ضريبة، مزامنة، نسخ احتياطي" />
+          <div className="set-suggests"><span>جرّب بسرعة:</span>{['ضريبة', 'مزامنة', 'نسخ احتياطي', 'مظهر', 'تجربة الاستخدام'].map((q) => <button key={q} type="button" className="set-result-chip ghost" onClick={() => setSetQuery(q)}>{q}</button>)}</div>
+        </div>
+      )}
       </div>
+      </div>
+
+      {hasDirty && (
+        <div className="set-dock" role="region" aria-label="تغييرات غير محفوظة">
+          <div className="set-dock-tx"><b>💾 لديك تغييرات غير محفوظة</b><span>{dirtyGroups.join(' · ')}</span></div>
+          <div className="row" style={{ flexWrap: 'nowrap' }}>
+            <button type="button" className="btn ghost sm" onClick={resetDirty}>↩️ تراجع</button>
+            <button type="button" className="btn sm" onClick={saveAllSettings}>💾 حفظ الكل</button>
+          </div>
+        </div>
+      )}
 
       {couponForm && (
         <Modal title={couponForm.id ? 'تعديل كود خصم' : '🎟️ كود خصم جديد'} onClose={() => setCouponForm(null)}>

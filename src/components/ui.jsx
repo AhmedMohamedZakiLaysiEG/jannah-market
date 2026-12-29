@@ -1,5 +1,5 @@
 import { verifyPin } from '../lib/auth.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, isValidElement, cloneElement } from 'react';
 import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
@@ -152,11 +152,34 @@ export function Empty({ icon = '📭', text = 'لا توجد نتائج' }) {
   return <div className="empty"><div style={{ fontSize: 40 }}>{icon}</div><div>{text}</div></div>;
 }
 
-export function Field({ label, children, span }) {
+export function Field({ label, children, span, hint }) {
+  const autoId = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const fieldId = 'f' + autoId;
+  let child = children;
+  try {
+    if (isValidElement(children) && !children.props.id) child = cloneElement(children, { id: fieldId });
+  } catch { child = children; }
   return (
     <div className="field" style={span ? { gridColumn: '1 / -1' } : undefined}>
-      <label className="fl">{label}</label>
-      {children}
+      <label className="fl" htmlFor={fieldId}>{label}</label>
+      {child}
+      {hint && <div className="field-hint">{hint}</div>}
+    </div>
+  );
+}
+
+// مفتاح تجزئة (Segmented Control): خيارات قصيرة متجاورة — أساس تفضيلات الواجهة والإعدادات السريعة
+export function Segmented({ options = [], value, onChange, ariaLabel }) {
+  return (
+    <div className="seg-ctl" role="group" aria-label={ariaLabel || 'خيارات'}>
+      {options.map((o) => {
+        const v = (o && typeof o === 'object') ? o.value : o;
+        const lbl = (o && typeof o === 'object') ? o.label : o;
+        const sel = value === v;
+        return (
+          <button key={String(v)} type="button" className={`seg-btn${sel ? ' sel' : ''}`} aria-pressed={sel} onClick={() => onChange?.(v)}>{lbl}</button>
+        );
+      })}
     </div>
   );
 }

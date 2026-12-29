@@ -23,6 +23,8 @@ import Settings from './views/Settings.jsx';
 import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
 import LiveClock from './components/LiveClock.jsx';
 import { normalizeArabic } from './lib/assistant.js';
+import { loadUiPrefs, saveUiPrefs, applyUiPrefs } from './lib/uiPrefs.js';
+import { APP_VERSION } from './lib/version.js';
 import Assistant from './components/Assistant.jsx';
 
 const agoText = (ts) => {
@@ -118,14 +120,25 @@ const TITLES = {
   assistant: ['جنة — مستشارتك الذكية', 'اسأل جنة عن متجرك أو كلمها صوتاً — وستنفذ إجراءات كاملة بموافقتك'],
 };
 
+const RECENT_VIEWS_KEY = 'jannah-recent-views-v1';
+const loadRecentViews = () => {
+  try {
+    const a = JSON.parse(localStorage.getItem(RECENT_VIEWS_KEY) || '[]');
+    return Array.isArray(a) ? a.filter((id) => TITLES[id] && id !== 'assistant').slice(0, 4) : [];
+  } catch { return []; }
+};
+
 function LockScreen({ storeName, tryUnlock }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
-  const submit = () => { if (!tryUnlock(pin)) { setErr(true); setPin(''); } };
+  const [attempts, setAttempts] = useState(0);
+  const submit = () => { if (!tryUnlock(pin)) { setErr(true); setAttempts((a) => a + 1); setPin(''); } };
+  const pressKey = (d) => { setErr(false); setPin((p) => (p.length < 12 ? p + d : p)); };
   return (
-    <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: 'var(--bg)' }}>
-      <div className="card" style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
-        <div style={{ fontSize: 44 }} aria-hidden="true">🔒</div>
+    <div className="lock-shell">
+      <div className={`card lock-card${err ? ' shake-x' : ''}`} key={attempts} style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
+        <img className="lock-logo" src="./logo.png" alt="" />
+        <div className="lock-ic" aria-hidden="true">🔒</div>
         <h2 style={{ margin: '6px 0 2px' }}>{storeName || 'جنة ماركت'}</h2>
         <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>التطبيق مقفل — أدخل الرقم السري لفتحه ومتابعة الشغل</p>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -135,7 +148,14 @@ function LockScreen({ storeName, tryUnlock }) {
             onChange={(e) => { setPin(e.target.value); setErr(false); }}
             style={{ textAlign: 'center', fontSize: 20, letterSpacing: 4, marginBottom: 10 }}
           />
+          <div className="pin-dots" aria-hidden="true">{[0,1,2,3,4,5].map((i) => <span key={i} className={pin.length > i ? 'on' : ''} />)}</div>
           {err && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 8 }}>الرقم السري غير صحيح — حاول مجدداً</div>}
+          <div className="pin-pad" aria-label="لوحة أرقام القفل">
+            {[1,2,3,4,5,6,7,8,9].map((d) => <button key={d} type="button" aria-label={`رقم ${d}`} onClick={() => pressKey(String(d))}>{d}</button>)}
+            <span aria-hidden="true" />
+            <button type="button" aria-label="رقم صفر" onClick={() => pressKey('0')}>0</button>
+            <button type="button" aria-label="مسح رقم" onClick={() => { setErr(false); setPin((p) => p.slice(0, -1)); }}>⌫</button>
+          </div>
           <button type="submit" className="btn block" disabled={!pin}>🔓 فتح التطبيق</button>
         </form>
         <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 12, lineHeight: 1.9 }}>البيانات محفوظة بأمان على الجهاز والسحابة — القفل يمنع العبث العابر بالشاشات.</p>
@@ -158,6 +178,19 @@ export default function App() {
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [posJump, setPosJump] = useState(null);
   const paletteInputRef = useRef(null);
+  const [uiPrefs, setUiPrefsState] = useState(() => loadUiPrefs());
+  useEffect(() => { applyUiPrefs(uiPrefs); }, [uiPrefs]);
+  const setUiPrefs = (patch) => { const next = saveUiPrefs(patch); setUiPrefsState(next); return next; };
+  const [recentViews, setRecentViews] = useState(loadRecentViews);
+  useEffect(() => {
+    if (view === 'assistant' || !TITLES[view]) return;
+    setRecentViews((prev) => {
+      const next = [view, ...prev.filter((x) => x !== view)].slice(0, 4);
+      if (JSON.stringify(next) === JSON.stringify(prev)) return prev;
+      try { localStorage.setItem(RECENT_VIEWS_KEY, JSON.stringify(next)); } catch { }
+      return next;
+    });
+  }, [view]);
   const viewRef = useRef(view);
   const [, setNowTick] = useState(0);
   const [print, setPrint] = useState(null);
@@ -653,23 +686,49 @@ export default function App() {
   const paletteItems = useMemo(() => {
     const q = normalizeArabic(paletteQuery.trim());
     const views = NAV.filter((n) => n.id !== 'assistant').map((n) => ({ kind: 'view', id: n.id, icon: n.icon, title: n.label, hint: 'قسم' }));
-    if (!q) return views;
+    const actions = [
+      { kind: 'action', id: 'act-pos', icon: '🛒', title: 'فتح الكاشير الآن', hint: 'إجراء سريع', action: 'pos' },
+      { kind: 'action', id: 'act-sync', icon: '☁️', title: syncInfo.enabled ? 'مزامنة الآن' : 'فتح إعدادات المزامنة', hint: 'إجراء سريع', action: 'sync' },
+      { kind: 'action', id: 'act-theme', icon: themeMode === 'auto' ? '🌓' : theme === 'dark' ? '☀️' : '🌙', title: 'تبديل المظهر', hint: themeMode === 'auto' ? `الآن ${theme === 'dark' ? 'ليلي' : 'نهاري'}` : themeMode === 'dark' ? 'الوضع الليلي' : 'الوضع النهاري', action: 'theme' },
+      { kind: 'action', id: 'act-snap', icon: '🛟', title: 'إنشاء نقطة استعادة الآن', hint: 'حماية البيانات', action: 'snapshot' },
+      { kind: 'action', id: 'act-jana', icon: '👩‍💼', title: 'كلّم جنة', hint: 'مساعدة ذكية', action: 'jana' },
+      { kind: 'action', id: 'act-set', icon: '⚙️', title: 'فتح الإعدادات', hint: 'قسم', action: 'settings' },
+    ];
+    const match = (s) => normalizeArabic(String(s || '')).includes(q);
+    if (!q) {
+      const recentItems = recentViews.filter((id) => id !== 'pos').map((id) => {
+        const n = NAV.find((x) => x.id === id);
+        return n ? { kind: 'view', id: n.id, icon: n.icon, title: n.label, hint: 'أخيراً ⏱️' } : null;
+      }).filter(Boolean);
+      const rest = views.filter((v) => v.id !== 'pos' && !recentViews.includes(v.id));
+      return [...actions, ...recentItems, ...rest];
+    }
+    const matchedActions = actions.filter((a) => match(a.title) || match(a.hint));
+    const taken = new Set(matchedActions.map((a) => a.action).filter((x) => ['pos', 'settings'].includes(x)));
     const prods = db.products.filter((pr) => pr.active !== false && (normalizeArabic(pr.name || '').includes(q) || String(pr.barcode || '').includes(q) || normalizeArabic(pr.sku || '').includes(q))).slice(0, 8)
       .map((pr) => ({ kind: 'product', id: pr.id, icon: pr.icon || '📦', title: pr.name, hint: `${money(pr.price)} · مخزون ${num(pr.stock, 0)}` }));
     const custs = db.customers.filter((c) => normalizeArabic(c.name || '').includes(q) || String(c.phone || '').includes(q)).slice(0, 5)
       .map((c) => ({ kind: 'customer', id: c.id, icon: '👤', title: c.name, hint: c.phone || 'عميل' }));
-    return [...prods, ...custs, ...views.filter((v) => normalizeArabic(v.title).includes(q))];
-  }, [db, paletteQuery]);
+    return [...matchedActions, ...prods, ...custs, ...views.filter((v) => !taken.has(v.id) && match(v.title))];
+  }, [db, paletteQuery, recentViews, syncInfo.enabled, themeMode, theme]);
   const choosePaletteItem = (it) => {
     if (!it) return;
     setPaletteOpen(false);
-    if (it.kind === 'view') go(it.id);
+    if (it.kind === 'action') {
+      if (it.action === 'pos') go('pos');
+      else if (it.action === 'sync') { if (syncInfo.storeId) void syncNow(); else go('settings'); }
+      else if (it.action === 'theme') cycleTheme();
+      else if (it.action === 'snapshot') { try { createSnapshot(dbRef.current, 'نقطة استعادة يدوية من البحث الشامل'); notify('تم إنشاء نقطة الاستعادة 🛟'); } catch { notify('تعذّر إنشاء نقطة الاستعادة الآن', 'err'); } }
+      else if (it.action === 'jana') setAssistantOpen(true);
+      else if (it.action === 'settings') go('settings');
+    }
+    else if (it.kind === 'view') go(it.id);
     else if (it.kind === 'customer') go('people');
     else if (view === 'pos') window.dispatchEvent(new CustomEvent('jm-add-product', { detail: it.id }));
     else { setPosJump({ id: it.id, nonce: Date.now() }); go('pos'); }
   };
 
-  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode };
+  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), openPalette: () => { setMenuOpen(false); setPaletteOpen(true); }, askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode, uiPrefs, setUiPrefs };
 
   if (locked && db.settings.appPinHash) {
     return (
@@ -686,6 +745,7 @@ export default function App() {
   return (
     <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
       <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
+      <a className="skip-link" href="#main-content">تخطَّ إلى المحتوى الرئيسي ⏭️</a>
       <aside className="sidebar">
         <div className="brand">
           <div className="logo"><img src="./logo.png" alt="جنة ماركت" /></div>
@@ -698,7 +758,7 @@ export default function App() {
           {NAV.map((n) => (
             <Fragment key={n.id}>
               {n.grp && <div className="nav-grp">{n.grp}</div>}
-              <button className={view === n.id ? 'active' : ''} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
+              <button className={view === n.id ? 'active' : ''} aria-current={view === n.id ? 'page' : undefined} title={n.label} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
                 <span className="ic">{n.icon}</span>
                 <span className="nav-lbl">{n.label}</span>
                 {badges[n.id] > 0 && <span className="badge">{badges[n.id]}</span>}
@@ -706,6 +766,15 @@ export default function App() {
             </Fragment>
           ))}
         </nav>
+        <button type="button" className="side-status" onClick={() => { if (syncInfo.storeId) void syncNow(); else go('settings'); }} title={syncInfo.storeId ? 'المزامنة السحابية — اضغط للمزامنة الآن' : 'فتح إعدادات المزامنة'} aria-label="حالة المزامنة السحابية">
+          <span className="side-status-ic" aria-hidden="true">{syncStatus === 'syncing' ? '☁️' : syncStatus === 'error' ? '⚠️' : syncInfo.enabled ? '✅' : '☁️'}</span>
+          <span className="side-status-tx"><b>{syncStatus === 'syncing' ? 'جارٍ التزامن…' : syncStatus === 'error' ? 'خطأ بالمزامنة' : syncInfo.enabled ? 'متصل ومتزامن ✓' : syncInfo.storeId ? 'المزامنة متوقفة' : 'فعّل المزامنة'}</b><small>{syncInfo.lastSyncAt ? `آخر مزامنة ${agoText(syncInfo.lastSyncAt)}` : `الإصدار ${APP_VERSION} · اضغط للمتابعة`}</small></span>
+        </button>
+        <button type="button" className="nav-collapse-btn side-search-btn" onClick={() => setPaletteOpen(true)} aria-label="فتح البحث الشامل من القائمة الجانبية">
+          <span className="ic" aria-hidden="true">🔍</span>
+          <span className="nl-txt">بحث شامل</span>
+          <span className="side-kbd" aria-hidden="true">/</span>
+        </button>
         {db.settings.appPinHash && (
           <button type="button" className="nav-collapse-btn" onClick={lockNow} aria-label="قفل التطبيق الآن">
             <span className="ic">🔒</span>
@@ -724,7 +793,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         <div className="mobile-brand">
           <div className="logo"><img src="./logo.png" alt="" /></div>
           <div className="mobile-brand-txt">
@@ -734,7 +803,8 @@ export default function App() {
           <LiveClock compact />
         </div>
         <div className="topbar glass-top">
-          <div>
+          <div className="top-title">
+            <div className="crumb" aria-label="مسار التنقل"><span>جنة ماركت</span><span aria-hidden="true">‹</span><span>{NAV.find((n) => n.id === view)?.grp || 'الرئيسية'}</span></div>
             <h2>{TITLES[view][0]}</h2>
             <div className="sub">{TITLES[view][1]}</div>
           </div>
@@ -755,7 +825,7 @@ export default function App() {
         </div>
 
         <ErrorBoundary key={view}>
-          <div className="view-anim">
+          <div className="view-anim" key={view}>
           {view === 'dashboard' && <Dashboard {...common} />}
           {view === 'pos' && <POS {...common} jumpProductId={posJump?.id || ''} jumpNonce={posJump?.nonce || 0} />}
           {view === 'products' && <Products {...common} />}
@@ -773,13 +843,13 @@ export default function App() {
 
 
       <nav className="bottombar" aria-label="التنقل الرئيسي بالموبايل">
-        <button type="button" className={`bb-btn ${view === 'dashboard' ? 'on' : ''}`} onClick={() => go('dashboard')}>
+        <button type="button" className={`bb-btn ${view === 'dashboard' ? 'on' : ''}`} aria-current={view === 'dashboard' ? 'page' : undefined} onClick={() => go('dashboard')}>
           <span className="bic">🏠</span><span>الرئيسية</span>
         </button>
-        <button type="button" className={`bb-btn ${view === 'products' ? 'on' : ''}`} onClick={() => go('products')}>
+        <button type="button" className={`bb-btn ${view === 'products' ? 'on' : ''}`} aria-current={view === 'products' ? 'page' : undefined} onClick={() => go('products')}>
           <span className="bic">📦</span><span>الأصناف</span>
         </button>
-        <div className="bb-pos-wrap">
+        <div className={`bb-pos-wrap${view === 'pos' ? ' on' : ''}`}>
           <button type="button" className="bb-pos" onClick={() => go('pos')} aria-label="الكاشير — نقطة البيع">🛒</button>
           <span className="bb-pos-lbl">الكاشير</span>
         </div>
@@ -793,11 +863,27 @@ export default function App() {
 
       {menuOpen && (
         <div className="menu-sheet-overlay" onClick={(e) => { if (e.target === e.currentTarget) setMenuOpen(false); }}>
-          <div className="menu-sheet" role="dialog" aria-label="كل أقسام التطبيق">
+          <div className="menu-sheet" role="dialog" aria-modal="true" aria-label="كل أقسام التطبيق">
             <div className="spread" style={{ marginBottom: 14 }}>
               <b style={{ color: 'var(--green-dark)', fontSize: 16 }}>🧭 كل أقسام «جنة ماركت»</b>
-              <button type="button" className="btn ghost sm" onClick={() => setMenuOpen(false)}>✕ إغلاق</button>
+              <button type="button" className="btn ghost sm" autoFocus onClick={() => setMenuOpen(false)}>✕ إغلاق</button>
             </div>
+            <div className="menu-quick">
+              <button type="button" onClick={() => { setMenuOpen(false); setPaletteOpen(true); }}><span aria-hidden="true">🔍</span> بحث شامل</button>
+              <button type="button" onClick={() => { setMenuOpen(false); if (syncInfo.storeId) void syncNow(); else go('settings'); }}><span aria-hidden="true">☁️</span> مزامنة الآن</button>
+              <button type="button" onClick={() => { setMenuOpen(false); cycleTheme(); }}><span aria-hidden="true">🌓</span> تبديل المظهر</button>
+            </div>
+            {recentViews.filter((id) => id !== view).length > 0 && (
+              <div className="menu-recent">
+                <div className="menu-recent-h">⏱️ وصلت هنا أخيراً</div>
+                <div className="row" style={{ gap: 7 }}>
+                  {recentViews.filter((id) => id !== view).map((id) => {
+                    const n = NAV.find((x) => x.id === id);
+                    return n ? <button type="button" key={id} className="menu-recent-chip" onClick={() => { setMenuOpen(false); go(id); }}><span aria-hidden="true">{n.icon}</span> {n.label}</button> : null;
+                  })}
+                </div>
+              </div>
+            )}
             <div className="menu-grid">
               {NAV.map((n) => (
                 <button type="button" key={n.id} className={`menu-item ${view === n.id && n.id !== 'assistant' ? 'on' : ''}`} onClick={() => { setMenuOpen(false); if (n.id === 'assistant') setAssistantOpen(true); else go(n.id); }}>
@@ -817,12 +903,17 @@ export default function App() {
         <button type="button" className="to-top" onClick={scrollTop} aria-label="العودة للأعلى" title="العودة للأعلى">⬆️</button>
       )}
 
-      <div className="toast-wrap">
-        {toasts.map((t) => <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>{t.msg}</div>)}
+      <div className="toast-wrap" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`} role="status">
+            <span className="toast-ic" aria-hidden="true">{t.kind === 'err' ? '⚠️' : '✓'}</span>
+            <span>{t.msg}</span>
+          </div>
+        ))}
       </div>
       {paletteOpen && (
         <div className="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}>
-          <div className="palette" role="dialog" aria-label="بحث شامل سريع">
+          <div className="palette" role="dialog" aria-modal="true" aria-label="بحث شامل سريع">
             <div style={{ padding: 14, borderBottom: '1px solid var(--line)' }}>
               <input ref={paletteInputRef} className="input" placeholder="🔍 ابحث عن صنف، قسم، عميل… جرّب: سكر" value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0); }}
@@ -832,11 +923,11 @@ export default function App() {
                   else if (e.key === 'Enter') { e.preventDefault(); choosePaletteItem(paletteItems[paletteIndex]); }
                 }} aria-label="بحث شامل" />
             </div>
-            <div style={{ maxHeight: '52vh', overflowY: 'auto', padding: 6 }}>
+            <div className="palette-list">
               {paletteItems.length === 0 && <div style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--muted)' }}>لا نتائج — جرّب اسماً آخر 🌿</div>}
               {paletteItems.map((it, i) => (
                 <button type="button" key={it.kind + it.id} className={`palette-item${i === paletteIndex ? ' sel' : ''}`} onMouseEnter={() => setPaletteIndex(i)} onClick={() => choosePaletteItem(it)}>
-                  <span style={{ fontSize: 18 }}>{it.icon}</span><span>{it.title}</span><span className="ph">{it.hint}</span>
+                  <span className="palette-ic" aria-hidden="true">{it.icon}</span><span className="palette-t">{it.title}</span><span className="ph">{it.hint}</span>
                 </button>
               ))}
             </div>

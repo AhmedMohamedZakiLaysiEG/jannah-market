@@ -1,7 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import { applyUiPrefs } from './lib/uiPrefs.js';
 import './styles.css';
+
+// تفضيلات الواجهة (حجم نص/كثافة/حركة/لمس) تُطبَّق قبل أول رسم حتى لا يحدث أي وميض تخطيط
+applyUiPrefs();
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
