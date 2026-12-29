@@ -66,5 +66,11 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   check('خط الدمج التلقائي الدائم موجود ومُصلّب', wf.includes("arena/**") && wf.includes('concurrency:') && wf.includes('auto-merge-main'));
 }
 
+{
+  const ui = read('src/components/ui.jsx');
+  const css = read('src/styles.css');
+  check('تجربة 3.0: ProgressRing وAnimatedBar وحركات riseIn معرّفة', ui.includes('export function ProgressRing') && ui.includes('export function AnimatedBar') && css.includes('@keyframes riseIn') && css.includes('--ease-out'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
