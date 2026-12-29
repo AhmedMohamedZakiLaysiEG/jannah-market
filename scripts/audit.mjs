@@ -52,5 +52,7 @@ const cssAll = read('src/styles.css');
 check('كبسولة الترقيم سليمة (لا كتابة فوق ::after)', !/\.set-card>h3::after\{content:""/.test(cssAll) && cssAll.includes('content:counter(setsec'));
 check('الوضع الأمني وتقدم التبويب وتصدير الملخص موصولة', read('src/views/Settings.jsx').includes('set-posture') && read('src/views/Settings.jsx').includes('set-index-prog') && read('src/views/Settings.jsx').includes('exportSettingsSummary'));
 
+check('تحويل 2.38: صفحة الإعدادات والهيرو الداكن والميداليات', read('src/views/Settings.jsx').includes('settings-page') && read('src/views/Settings.jsx').includes('set-sec-ic') && read('src/styles.css').includes('.settings-page .set-hero{'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
