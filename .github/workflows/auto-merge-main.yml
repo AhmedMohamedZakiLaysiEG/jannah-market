@@ -3,19 +3,32 @@ name: Auto-merge to main
 # يضمن دمج كل دفع من فروع التطوير (arena/*) إلى main تلقائياً وبشكل مستمر ومستدام.
 #  يُشغَّل على كل دفع للفرع التطويري: ينشئ دمج (merge commit) للفرع في main ويدفعه.
 #  يعمل مع أي بنية فروع (fast-forward أو diverged) — لا حاجة لفعل يدوي في كل مرة.
+#  صلابة الخط (محدثة): تسلسل التشغيلات + إعادة محاولة عند تقدم main أثناء الدمج
+#  + حماية ملف الـworkflow من الحذف الذاتي + إعادة تشغيل يدوية لأي فرع من Actions.
 
 on:
   push:
     branches:
       - 'arena/**'
   workflow_dispatch:
+    inputs:
+      branch:
+        description: 'فرع arena المراد دمجه الآن (اتركه فارغاً لاستخدام الفرع المُشغَّل منه)'
+        required: false
+        type: string
 
 permissions:
   contents: write
 
+# تشغيل دمج واحد في كل مرة — يمنع سباق الدفع بين فروع متزامنة
+concurrency:
+  group: auto-merge-main
+  cancel-in-progress: false
+
 jobs:
   merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,9 +43,10 @@ jobs:
       - name: Merge branch into main
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
-          BRANCH="${GITHUB_REF_NAME}"
+          BRANCH="${INPUT_BRANCH:-${GITHUB_REF_NAME}}"
           REPO="${GITHUB_REPOSITORY}"
 
           # تجاهل أي دفع ليس من فرع تطويري (arena/*)
@@ -41,19 +55,42 @@ jobs:
             *) echo "تخطّي: $BRANCH ليس فرع تطوير (arena/*)"; exit 0 ;;
           esac
 
-          # تحديث المرجع المحليّ لـ main من origin
+          # جلب الفرع أولاً وحفظ طرَفه صراحةً (منعاً لكتابة أي جلب لاحق فوق FETCH_HEAD)
+          git fetch origin "$BRANCH" --quiet
+          BRANCH_TIP="$(git rev-parse FETCH_HEAD)"
           git fetch origin main --quiet
 
+          # حماية الخط نفسه: لا يُحذف ملف الدمج التلقائي أبداً عبر دمج فرع
+          MB="$(git merge-base origin/main "$BRANCH_TIP")"
+          if git diff --name-status "$MB" "$BRANCH_TIP" -- .github/workflows/auto-merge-main.yml | grep -q '^D'; then
+            echo "⛔ رُفض الدمج: الفرع يحذف ملف الدمج التلقائي — الخط محمي من الانقطاع الذاتي."
+            exit 1
+          fi
+
           # إذا كان الفرع محدثاً بالفعل مع main — لا شيء جديد للدمج
-          if git merge-base --is-ancestor HEAD origin/main; then
+          if git merge-base --is-ancestor "$BRANCH_TIP" origin/main; then
             echo "تخطّي: $BRANCH محدث بالفعل مع main."
             exit 0
           fi
 
-          # إنشاء بيئة عمل على main ودمج الفرع بـ merge commit
-          git checkout -B main origin/main
-          git merge --no-ff "$BRANCH" --no-edit -m "دمج تلقائي: $BRANCH → main"
-
-          # دفع الدمج إلى main
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" main
+          # دمج بـ merge commit — مع إعادة محاولة إذا تقدّم main أثناء العمل
+          merged=0
+          for attempt in 1 2 3; do
+            git fetch origin main --quiet
+            git checkout -B main origin/main
+            if ! git merge --no-ff "$BRANCH_TIP" --no-edit -m "دمج تلقائي: $BRANCH → main"; then
+              echo "⛔ تعارض دمج مع main — توقفنا بأمان دون أي تغيير على main. حُلّ التعارض في الفرع ثم ادفع من جديد."
+              exit 1
+            fi
+            if git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" main; then
+              merged=1
+              break
+            fi
+            echo "المحاولة $attempt: تقدّم main أثناء الدمج — إعادة على القاعدة الجديدة بعد لحظات..."
+            sleep 3
+          done
+          if [ "$merged" != "1" ]; then
+            echo "⛔ فشل الدمج بعد 3 محاولات — شغّل الـworkflow يدوياً من تبويب Actions باسم الفرع."
+            exit 1
+          fi
           echo "✅ تم دمج $BRANCH في main تلقائياً."
