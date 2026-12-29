@@ -120,6 +120,7 @@ export function integrityCheck(db) {
       products: products.length, sales: sales.length, purchases: purchases.length,
       customers: customers.length, suppliers: suppliers.length, employees: employees.length,
       movements: movements.length, expenses: arr('expenses').length,
+      shifts: arr('shifts').length, audit: arr('auditLog').length,
     },
   };
 }
@@ -131,7 +132,7 @@ export function integrityReportText(db, result) {
   const lines = [
     `🩺 تقرير سلامة بيانات ${s.storeName || 'جنة ماركت'}`,
     `وقت الفحص: ${result.checkedAt}`,
-    `الحجم التقريبي: ${kb} · أصناف ${st.products} · فواتير ${st.sales} · أوامر شراء ${st.purchases} · عملاء ${st.customers} · موردون ${st.suppliers} · موظفون ${st.employees} · حركات مخزون ${st.movements} · مصروفات ${st.expenses}`,
+    `الحجم التقريبي: ${kb} · أصناف ${st.products} · فواتير ${st.sales} · أوامر شراء ${st.purchases} · عملاء ${st.customers} · موردون ${st.suppliers} · موظفون ${st.employees} · حركات مخزون ${st.movements} · مصروفات ${st.expenses} · ورديات ${st.shifts || 0} · أحداث تدقيق ${st.audit || 0}`,
     `النتيجة: أخطاء بنيوية ${result.errors} · تحذيرات ${result.warnings} · ملاحظات ${result.infos}`,
     '',
   ];

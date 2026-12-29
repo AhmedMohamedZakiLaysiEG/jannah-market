@@ -6,6 +6,8 @@ import { Modal, Empty, Field, ConfirmButton } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { idbGet } from '../lib/idb.js';
+import { hashPin, verifyPin } from '../lib/auth.js';
+import { AUDIT_TYPES, auditReportText } from '../lib/audit.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
@@ -58,6 +60,40 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [idbInfo, setIdbInfo] = useState(null);
   useEffect(() => { idbGet('db').then((r) => { if (r?.savedAt) setIdbInfo({ at: r.savedAt }); }).catch(() => { }); }, []);
   const [driveForm, setDriveForm] = useState({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
+  const [planForm, setPlanForm] = useState({ leadDays: db.settings.leadDays ?? 3, orderCost: db.settings.orderCost ?? 50, holdingPct: db.settings.holdingPct ?? 25, monthlyTarget: db.settings.monthlyTarget ?? 0 });
+  const savePlan = () => {
+    const leadDays = Math.round(parseFloat(planForm.leadDays) || 0);
+    const orderCost = parseFloat(planForm.orderCost) || 0;
+    const holdingPct = parseFloat(planForm.holdingPct) || 0;
+    const monthlyTarget = Math.max(0, parseFloat(planForm.monthlyTarget) || 0);
+    if (!(leadDays >= 1 && leadDays <= 60)) return notify('زمن التوريد يجب أن يكون بين ١ و٦٠ يوماً', 'err');
+    if (!(holdingPct > 0 && holdingPct <= 100)) return notify('كلفة الحيازة يجب أن تكون أكبر من صفر وأقل من ١٠٠٪ سنوياً', 'err');
+    mutate((d) => { d.settings.leadDays = leadDays; d.settings.orderCost = Math.round(orderCost * 100) / 100; d.settings.holdingPct = holdingPct; d.settings.monthlyTarget = Math.round(monthlyTarget * 100) / 100; });
+    notify('حُفظت قيم التخطيط — ستُستخدم فوراً في توصيات الشراء وأهداف لوحة التحكم 🎯');
+  };
+  const [pinForm, setPinForm] = useState({ cur: '', next: '', confirm: '' });
+  const pinActive = !!db.settings.appPinHash;
+  const applyPin = () => {
+    if (pinActive && !verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
+    if (!pinForm.next || pinForm.next.length < 4) return notify('الرقم السري الجديد يجب أن يكون ٤ أرقام/حروف على الأقل', 'err');
+    if (pinForm.next !== pinForm.confirm) return notify('تأكيد الرقم السري غير مطابق', 'err');
+    mutate((d) => { d.settings.appPinHash = hashPin(pinForm.next); });
+    setPinForm({ cur: '', next: '', confirm: '' });
+    notify('🔒 تم تفعيل قفل التطبيق — سيُطلب الرقم السري عند كل فتح جديد للتطبيق');
+  };
+  const disablePin = () => {
+    if (!verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('أدخل الرقم السري الحالي أولاً لإلغاء القفل', 'err');
+    mutate((d) => { d.settings.appPinHash = ''; });
+    setPinForm({ cur: '', next: '', confirm: '' });
+    notify('تم إلغاء قفل التطبيق 🔓');
+  };
+  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } window.location.reload(); };
+  const [auditFilter, setAuditFilter] = useState('all');
+  const auditList = (db.auditLog || []).filter((e) => auditFilter === 'all' || e.type === auditFilter).slice(-200).reverse();
+  const exportAudit = () => {
+    download(`audit-log-${todayStr()}.txt`, auditReportText(db.auditLog || [], db.settings.storeName), 'text/plain;charset=utf-8');
+    notify('تم تنزيل سجل التدقيق 📋');
+  };
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveFiles, setDriveFiles] = useState(null);
   const driveConnected = Boolean(getStoredDriveToken());
@@ -356,6 +392,69 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
             <button type="button" className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>🎯 التخطيط والمخزون العلمي</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              تُستخدم هذه القيم في «توصيات الشراء» بشاشة المخزون (نقطة إعادة طلب ومخزون أمان وكمية اقتصادية EOQ)
+              وفي «إدارة الشهر بالأهداف» بلوحة التحكم. زمن التوريد = متوسط الأيام من طلبك للمورد حتى الاستلام الفعلي على الرف.
+            </p>
+            <div className="form-grid">
+              <Field label="زمن التوريد المعتاد (أيام)"><input className="input" type="number" min="1" max="60" value={planForm.leadDays} onChange={(e) => setPlanForm({ ...planForm, leadDays: e.target.value })} /></Field>
+              <Field label="هدف مبيعات شهري (ج.م) — ٠ يعني بلا هدف"><input className="input" type="number" min="0" value={planForm.monthlyTarget} onChange={(e) => setPlanForm({ ...planForm, monthlyTarget: e.target.value })} /></Field>
+              <Field label="كلفة تنفيذ أمر شراء واحد (ج.م)"><input className="input" type="number" min="0" value={planForm.orderCost} onChange={(e) => setPlanForm({ ...planForm, orderCost: e.target.value })} /></Field>
+              <Field label="كلفة حيازة المخزون السنوية (٪ من قيمة التكلفة)"><input className="input" type="number" min="1" max="100" value={planForm.holdingPct} onChange={(e) => setPlanForm({ ...planForm, holdingPct: e.target.value })} /></Field>
+            </div>
+            <button type="button" className="btn sm" onClick={savePlan}>💾 حفظ قيم التخطيط</button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>🔒 قفل التطبيق برقم سري</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              {pinActive
+                ? 'القفل <b>مفعّل</b> — يُطلب الرقم السري عند فتح التطبيق في نافذة/جلسة جديدة، ويوجد زر «قفل التطبيق» بالقائمة الجانبية. يُخزَّن الرقم كهاش فقط ولا يظهر نصه في أي نسخة احتياطية.'
+                : 'فعّل رقماً سرياً ليُطلب عند فتح التطبيق — يمنع العبث العابر بالشاشات والأسعار عند ترك الجهاز. بياناتك محفوظة دائماً على الجهاز والسحابة على أي حال.'}
+              <br /><b style={{ color: 'var(--danger)' }}>⚠️ احفظ الرقم السري في مكان آمن: لا يوجد أي استرجاع له بعد نسيانه.</b>
+            </p>
+            <div className="form-grid">
+              {pinActive && <Field label="الرقم السري الحالي"><input className="input" type="password" autoComplete="off" value={pinForm.cur} onChange={(e) => setPinForm({ ...pinForm, cur: e.target.value })} /></Field>}
+              <Field label={pinActive ? 'الرقم السري الجديد (٤+)' : 'الرقم السري الجديد (٤+)' }><input className="input" type="password" autoComplete="off" value={pinForm.next} onChange={(e) => setPinForm({ ...pinForm, next: e.target.value })} /></Field>
+              <Field label="تأكيد الرقم السري الجديد"><input className="input" type="password" autoComplete="off" value={pinForm.confirm} onChange={(e) => setPinForm({ ...pinForm, confirm: e.target.value })} /></Field>
+            </div>
+            <div className="row">
+              <button type="button" className="btn sm" onClick={applyPin}>{pinActive ? '🔑 تغيير الرقم السري' : '🔒 تفعيل القفل'}</button>
+              {pinActive && <ConfirmButton label="🔓 إلغاء القفل نهائياً" className="btn ghost sm" title="إلغاء قفل التطبيق؟" text="سيُحذف الرقم السري ولن يُطلب عند فتح التطبيق بعد الآن. يمكنك إعادة تفعيله في أي وقت." onConfirm={disablePin} />}
+              {pinActive && <button type="button" className="btn ghost sm" onClick={lockNow}>🔒 قفل الآن</button>}
+            </div>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>📋 سجل التدقيق — من فعل ماذا ومتى</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              يُشتق تلقائياً من كل تعديل على البيانات: فواتير ومرتجعات، أوامر شراء واستلامات، فتح/إغلاق ورديات الخزنة بفروقها،
+              تغيّرات الأسعار، تسويات المخزون اليدوية، واستيرادات البيانات. يُزامَن بين الأجهزة ويُحتفظ بآخر ٨٠٠ حدث.
+            </p>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <select className="select" style={{ maxWidth: 220 }} value={auditFilter} onChange={(e) => setAuditFilter(e.target.value)} aria-label="تصفية السجل">
+                <option value="all">كل الأحداث</option>
+                {Object.entries(AUDIT_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <button type="button" className="btn ghost sm" onClick={exportAudit}>⬇️ تنزيل السجل (.txt)</button>
+              <ConfirmButton label="🗑️ مسح السجل" className="btn ghost sm" title="مسح سجل التدقيق؟" text="سيُحذف سجل الأحداث الحالي من هذا الجهاز (وستُزامن الحالة الفارغة). ستُسجَّل الأحداث الجديدة من الآن." onConfirm={() => mutate((d) => { d.auditLog = []; })} />
+            </div>
+            {auditList.length === 0 ? <Empty icon="📋" text="لا أحداث مسجلة بعد في هذا النوع — ستظهر العمليات هنا فور حدوثها" /> : (
+              <div style={{ maxHeight: 360, overflowY: 'auto' }}>
+                {auditList.map((e) => (
+                  <div key={e.id} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)', alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: 13 }}><b>{AUDIT_TYPES[e.type] || e.type}: {e.label}</b>
+                      {e.detail && <><br /><span style={{ color: 'var(--muted)', fontSize: 12 }}>{e.detail}</span></>}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{fmtDateTime(e.date)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>

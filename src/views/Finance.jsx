@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, todayStr } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartExpense } from '../lib/smart.js';
+import { shiftTotals, varianceOf, cashierVarianceTrend, isOpenShift } from '../lib/shifts.js';
 
 const CATS = ['مرافق (كهرباء/مياه)', 'إيجار', 'أجور ورواتب', 'صيانة', 'توصيل وبنزين', 'تشغيل وخامات', 'ضرائب ورسوم', 'هالك وخسائر', 'أخرى'];
 const METHODS = ['من الخزنة', 'بطاقة', 'محفظة إلكترونية', 'تحويل بنكي'];
@@ -20,6 +21,41 @@ export function safeBalance(db) {
 export default function Finance({ db, mutate, notify }) {
   const [tab, setTab] = useState('expenses');
   const [form, setForm] = useState(null);
+  const [shiftCashier, setShiftCashier] = useState('');
+  const [shiftFloat, setShiftFloat] = useState('');
+  const [closeFor, setCloseFor] = useState(null);
+  const [counted, setCounted] = useState('');
+  const shiftEmployees = db.employees.filter((e) => e.active !== false && ['كاشير', 'مدير'].includes(e.role));
+  const empOptions = shiftEmployees.length ? shiftEmployees : db.employees.filter((e) => e.active !== false);
+  const openShift = () => {
+    const emp = empOptions.find((e) => e.id === (shiftCashier || empOptions[0]?.id));
+    if (!emp) return notify('أضف موظف كاشير أولاً من «الموظفون»', 'err');
+    if ((db.shifts || []).some((s) => isOpenShift(s) && s.cashierId === emp.id)) return notify(`للكاشير «${emp.name}» وردية مفتوحة بالفعل — أغلقها أولاً`, 'err');
+    const fl = Math.max(0, parseFloat(shiftFloat) || 0);
+    mutate((d) => {
+      d.shifts = d.shifts || [];
+      d.shifts.push({ id: uid('shf'), cashierId: emp.id, cashierName: emp.name, openingFloat: Math.round(fl * 100) / 100, openedAt: new Date().toISOString(), closedAt: '', status: 'مفتوحة', countedCash: null, expectedCash: null, variance: null });
+    });
+    setShiftFloat('');
+    notify(`فُتحت وردية خزنة للكاشير ${emp.name} برصيد افتتاحي ${money(fl)} 🧾`);
+  };
+  const submitClose = () => {
+    if (!closeFor) return;
+    const ctd = parseFloat(counted);
+    if (!(ctd >= 0)) return notify('أدخل النقد الذي عدَدته فعلياً في الدرج (رقم صحيح ≥ صفر)', 'err');
+    const totals = shiftTotals(db, closeFor);
+    const variance = Math.round((ctd - totals.expected) * 100) / 100;
+    mutate((d) => {
+      const sh = (d.shifts || []).find((x) => x.id === closeFor.id);
+      if (!sh) return;
+      sh.closedAt = new Date().toISOString(); sh.status = 'مغلقة';
+      sh.countedCash = Math.round(ctd * 100) / 100; sh.expectedCash = totals.expected; sh.variance = variance;
+    });
+    setCloseFor(null); setCounted('');
+    if (variance < -0.5) notify(`أُغلقت الوردية — عجز بالدرج ${money(Math.abs(variance))} عن المتوقع (المتوقع ${money(totals.expected)}) — راجع حركة الوردية`, 'err');
+    else if (variance > 0.5) notify(`أُغلقت الوردية — زيادة بالدرج ${money(variance)} عن المتوقع (المتوقع ${money(totals.expected)})`);
+    else notify(`أُغلقت الوردية والدرج مطابق تماماً للمتوقع ${money(totals.expected)} ✅`);
+  };
 
   const stats = useMemo(() => {
     const month = todayStr().slice(0, 7);
@@ -71,7 +107,69 @@ export default function Finance({ db, mutate, notify }) {
         <button type="button" className={tab === 'expenses' ? 'on' : ''} onClick={() => setTab('expenses')}>💸 المصروفات والإيرادات</button>
         <button type="button" className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركة الخزنة</button>
         <button type="button" className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>📊 المصروفات حسب النوع</button>
+        <button type="button" className={tab === 'shifts' ? 'on' : ''} onClick={() => setTab('shifts')}>🧾 ورديات الخزنة</button>
       </div>
+
+      {tab === 'shifts' && (
+        <div className="card">
+          <h3>🧾 ورديات الخزنة — لكل كاشير ورديته ودرجه وفرقه الموثّق</h3>
+          <div className="alertbox ok">
+            المنهجية العلمية للضبط النقدي: تُفتح الوردية برصيد افتتاحي (فكة الدرج) ← تُوسم كل مبيعات الكاشير برقم الوردية تلقائياً من شاشة الكاشير ← عند الإغلاق يُعدّ النقد <b>دون رؤية المتوقع</b> (عدّ أعمى) ثم يُحسب الفرق: <b>الفرق = العدّ الفعلي − المتوقع</b> حيث المتوقع = الافتتاحي + مبيعات نقدية صافية + دفعات واردة − منصرفات من الخزنة.
+          </div>
+          <div className="form-grid" style={{ margin: '12px 0' }}>
+            <Field label="الكاشير">
+              <select className="select" value={shiftCashier || empOptions[0]?.id || ''} onChange={(e) => setShiftCashier(e.target.value)}>
+                {empOptions.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.role})</option>)}
+              </select>
+            </Field>
+            <Field label="النقد الافتتاحي بالدرج (ج.م) — الفكة">
+              <input className="input" type="number" min="0" value={shiftFloat} onChange={(e) => setShiftFloat(e.target.value)} placeholder="مثال: 500" />
+            </Field>
+          </div>
+          <button type="button" className="btn" onClick={openShift} disabled={!empOptions.length}>🧾 فتح وردية خزنة جديدة</button>
+          <div className="tbl-wrap" style={{ marginTop: 14, maxHeight: 480, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الكاشير</th><th>الفتح</th><th>الإغلاق</th><th>الافتتاحي</th><th>المتوقع نقدياً</th><th>العدّ الفعلي</th><th>الفرق</th><th>مبيعات الفترة</th><th>إجراء</th></tr></thead>
+              <tbody>
+                {[...(db.shifts || [])].sort((a, b) => String(b.openedAt).localeCompare(String(a.openedAt))).slice(0, 60).map((s) => {
+                  const tot = shiftTotals(db, s);
+                  const v = varianceOf(s);
+                  return (
+                    <tr key={s.id}>
+                      <td><b>{s.cashierName || '—'}</b>{isOpenShift(s) ? ' <span className="badge gold">مفتوحة</span>' : ''}</td>
+                      <td style={{ fontSize: 12.5 }}>{fmtDateTime(s.openedAt)}</td>
+                      <td style={{ fontSize: 12.5 }}>{s.closedAt ? fmtDateTime(s.closedAt) : '—'}</td>
+                      <td>{money(s.openingFloat || 0)}</td>
+                      <td><b>{money(s.expectedCash != null ? s.expectedCash : tot.expected)}</b></td>
+                      <td>{s.countedCash != null ? <b>{money(s.countedCash)}</b> : '—'}</td>
+                      <td>{v == null ? '—' : <span className={`badge ${v < -0.5 ? 'red' : v > 0.5 ? 'warn' : 'ok'}`}>{v > 0 ? '+' : ''}{money(v)}</span>}</td>
+                      <td>{num(tot.salesCount, 0)} فاتورة · نقدي {money(tot.cashSales)}</td>
+                      <td>{isOpenShift(s) && <button type="button" className="btn sm" onClick={() => { setCloseFor(s); setCounted(''); }}>🔒 إغلاق وعدّ</button>}</td>
+                    </tr>
+                  );
+                })}
+                {!(db.shifts || []).length && <tr><td colSpan={9}><Empty text="لا ورديات بعد — افتح أول وردية خزنة بالأعلى" /></td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {cashierVarianceTrend(db).length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <b style={{ fontSize: 14 }}>📈 اتجاه فروق الكاشيرات عبر الزمن (نمط متكرر يستحق المراجعة)</b>
+              <div className="tbl-wrap" style={{ marginTop: 8 }}>
+                <table>
+                  <thead><tr><th>الكاشير</th><th>ورديات مغلقة</th><th>إجمالي الفرق</th><th>مرات عجز</th></tr></thead>
+                  <tbody>
+                    {cashierVarianceTrend(db).map((r) => (
+                      <tr key={r.cashierId}><td><b>{r.cashierName}</b></td><td>{num(r.shifts, 0)}</td>
+                        <td><b style={{ color: r.totalVariance < -0.5 ? 'var(--danger)' : 'inherit' }}>{money(r.totalVariance)}</b></td><td>{num(r.shorts, 0)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {tab === 'expenses' && (
         <div className="card">
@@ -166,6 +264,18 @@ export default function Finance({ db, mutate, notify }) {
           </div>
           <div className="alertbox ok">اختر «من الخزنة» ليؤثر البند مباشرة في رصيد الخزنة المعروض.</div>
           <button type="button" className="btn block" onClick={save}>💾 حفظ البند</button>
+        </Modal>
+      )}
+
+      {closeFor && (
+        <Modal title={`إغلاق وردية ${closeFor.cashierName || ''}`} sub="عُدّ النقد الفعلي بالدرج الآن واكتب رقمه — لن يظهر لك المتوقع إلا بعد التأكيد (عدّ أعمى ضد التلاعب)" onClose={() => setCloseFor(null)}>
+          <Field label="النقد الفعلي المعدود بالدرج (ج.م)">
+            <input className="input" type="number" min="0" value={counted} onChange={(e) => setCounted(e.target.value)} autoFocus placeholder="مثال: 4750" />
+          </Field>
+          <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+            <button type="button" className="btn ghost" onClick={() => setCloseFor(null)}>إلغاء</button>
+            <button type="button" className="btn" onClick={submitClose}>🔒 تأكيد الإغلاق وحساب الفرق</button>
+          </div>
         </Modal>
       )}
     </div>

@@ -12,6 +12,8 @@ export default function Purchases({ db, mutate, notify }) {
   const [payFor, setPayFor] = useState(null);
   const [payAmt, setPayAmt] = useState('');
   const [retQty, setRetQty] = useState({});
+  const [recvQty, setRecvQty] = useState({});
+  const openDetail = (po) => { setDetailId(po.id); setRetQty({}); setRecvQty(Object.fromEntries((po.items || []).map((it, i) => [i, String(it.qty)]))); };
   const [openLine, setOpenLine] = useState(null);
   const [scanLine, setScanLine] = useState(null);
   const [newProdFor, setNewProdFor] = useState(null);
@@ -188,14 +190,31 @@ export default function Purchases({ db, mutate, notify }) {
     if (paidNow > 0) d.cashPayments.push({ id: uid('pay'), date: new Date().toISOString(), partyType: 'supplier', partyId: po.supplierId, amount: paidNow, method: 'من الخزنة', notes: `دفعة عند استلام ${po.poNo}` });
   };
 
-  const receivePO = (po) => {
-    const missing = po.items.filter((it) => !db.products.some((p) => p.id === it.productId));
+  // استلام بكميات فعلية قابلة للتعديل (مطابقة ثلاثية: أمر الشراء ← فاتورة المورد ← العدّ الفعلي)
+  // أي نقص توريد يُوثَّق على الأمر ويُعدَّل إجمالي المستحق للمورد بقيمة المستلم فقط.
+  const receivePO = (po, recvMap) => {
+    const lines = po.items.map((it, i) => {
+      const raw = recvMap && recvMap[i] !== undefined && recvMap[i] !== '' ? parseFloat(recvMap[i]) : it.qty;
+      return { ...it, qty: Math.max(0, Math.round((Number.isFinite(raw) ? raw : it.qty) * 100) / 100) };
+    });
+    const overIdx = lines.findIndex((l, i) => l.qty > po.items[i].qty + 1e-9);
+    if (overIdx >= 0) return notify(`المستلم من «${lines[overIdx].name}» أكبر من المطلوب — صحّح الكمية (الزيادة تُسجَّل بأمر شراء منفصل)`, 'err');
+    const missing = lines.filter((it) => !db.products.some((p) => p.id === it.productId));
     if (missing.length) return notify(`لا يمكن الاستلام — أصناف محذوفة من المخزون: ${missing.map((m) => m.name).join('، ')}`, 'err');
+    const recvTotal = Math.round(lines.reduce((a, l) => a + l.qty * l.cost, 0) * 100) / 100;
+    const hasVar = lines.some((l, i) => Math.abs(l.qty - po.items[i].qty) > 1e-9);
     mutate((d) => {
       const x = d.purchases.find((p) => p.id === po.id); if (!x) return;
-      x.status = 'مستلم'; receiveInto(d, x, 0);
+      x.status = 'مستلم';
+      x.receivedItems = lines;
+      if (hasVar) {
+        x.orderedTotal = x.total; x.total = recvTotal;
+        x.notes = [x.notes, `استُلمت كميات مختلفة عن المطلوب (الطلب ${po.total} ← المستلم ${recvTotal}) — طالِب المورد بالفرق`].filter(Boolean).join(' · ');
+      }
+      receiveInto(d, { ...x, items: lines }, 0);
     });
-    notify(`تم استلام ${po.poNo} وإضافة البضاعة للمخزون ✅`); setDetailId(null);
+    notify(hasVar ? `تم استلام ${po.poNo} بالكميات الفعلية ووُثّق فرق التوريد على الأمر 📥` : `تم استلام ${po.poNo} وإضافة البضاعة للمخزون ✅`);
+    setDetailId(null);
   };
 
   const payPO = () => {
@@ -262,7 +281,7 @@ export default function Purchases({ db, mutate, notify }) {
                   <td><span className={`badge ${po.status === 'مستلم' ? 'ok' : 'gold'}`}>{po.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button type="button" className="btn ghost sm" onClick={() => { setDetailId(po); setRetQty({}); }}>👁️ تفاصيل</button>
+                      <button type="button" className="btn ghost sm" onClick={() => openDetail(po)}>👁️ تفاصيل</button>
                       {po.status === 'قيد الانتظار' && <button type="button" className="btn sm" onClick={() => receivePO(po)}>📥 استلام</button>}
                       {po.status === 'مستلم' && po.total > po.paid && <button type="button" className="btn gold sm" onClick={() => { setPayFor(po); setPayAmt(String(po.total - po.paid)); }}>💸 سداد</button>}
                     </div>
@@ -424,7 +443,12 @@ export default function Purchases({ db, mutate, notify }) {
                 {detail.items.map((it, i) => (
                   <tr key={i}>
                     <td><b>{it.name}</b><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>مرتجع سابقاً: {num(it.returnedQty || 0, 1)} · الصلاحية: {it.expiry || '—'}</span></td>
-                    <td>{num(it.qty, 1)}</td><td>{money(it.cost)}</td><td><b>{money(it.qty * it.cost)}</b></td>
+                    <td>{detail.status === 'قيد الانتظار' ? (
+                      <span className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
+                        <input className="input" style={{ width: 84 }} type="number" step="0.25" min="0" value={recvQty[i] ?? String(it.qty)} onChange={(e) => setRecvQty({ ...recvQty, [i]: e.target.value })} aria-label={`المستلم فعلياً من ${it.name}`} />
+                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>/ {num(it.qty, 1)}</span>
+                      </span>
+                    ) : detail.receivedItems?.[i] ? <span>{num(detail.receivedItems[i].qty, 1)} <span style={{ fontSize: 12, color: 'var(--muted)' }}>(وصل فعلياً من {num(it.qty, 1)})</span></span> : num(it.qty, 1)}</td><td>{money(it.cost)}</td><td><b>{money(it.qty * it.cost)}</b></td>
                     {detail.status === 'مستلم' && (
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
@@ -438,10 +462,11 @@ export default function Purchases({ db, mutate, notify }) {
               </tbody>
             </table>
           </div>
+          {detail.status === 'قيد الانتظار' && <div className="alertbox warn" style={{ marginTop: 10 }}>📥 عدّل «المستلم فعلياً» عند أي نقص توريد قبل التأكيد — سيُوثَّق الفرق على الأمر ويُحاسَب المورد على المستلم فقط (مطابقة ثلاثية).</div>}
           <div className="spread" style={{ marginTop: 12, fontWeight: 800 }}>
             <span>الإجمالي: {money(detail.total)} · المسدد: {money(detail.paid)} · المتبقي: {money(detail.total - detail.paid)}</span>
             <span className="row">
-              {detail.status === 'قيد الانتظار' && <button type="button" className="btn" onClick={() => receivePO(detail)}>📥 تأكيد الاستلام</button>}
+              {detail.status === 'قيد الانتظار' && <button type="button" className="btn" onClick={() => receivePO(detail, recvQty)}>📥 تأكيد الاستلام بالكميات الفعلية</button>}
               <button type="button" className="btn ghost" onClick={() => setDetailId(null)}>إغلاق</button>
             </span>
           </div>

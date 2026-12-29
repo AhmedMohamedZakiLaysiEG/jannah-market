@@ -92,7 +92,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             {db.employees.length === 0 && <tr><td colSpan={8}><Empty icon="👔" text="لا موظفين — أضف أول موظف" /></td></tr>}
           </tbody>
         </table></div>
-        <div className="alertbox ok" style={{ marginTop: 10 }}>👔 الأدوار هنا لتنظيم الورديات والتقارير (الكاشير يظهر في إقفال الوردية، أمين المخزن في المشتريات...). ملحوظة: التطبيق حالياً بلا قفل دخول — أي شخص يفتح التطبيق يرى كل الشاشات، فلا تعتمد على الـPIN كحماية فعلية.</div>
+        <div className="alertbox ok" style={{ marginTop: 10 }}>👔 الأدوار هنا لتنظيم الورديات والتقارير (الكاشير يظهر في إقفال الوردية، أمين المخزن في المشتريات...). ملحوظة: فعّل «قفل التطبيق برقم سري» من الإعدادات لمنع العبث العابر بالشاشات — وتبقى الأدوار هنا لتنظيم الورديات وتقارير الكاشيرات وربط المبيعات بموظفها.</div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))' }}>

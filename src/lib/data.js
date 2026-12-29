@@ -9,18 +9,19 @@ export const seedDB = () => ({
   },
   categories: [], products: [], suppliers: [], customers: [], employees: [],
   coupons: [], sales: [], purchases: [], expenses: [], movements: [],
-  cashPayments: [], attendance: {}, heldBills: [],
+  cashPayments: [], attendance: {}, heldBills: [], shifts: [], auditLog: [],
 });
 
 export const EXISTING_KEY = 'jannah-market-db-v1';
 
-const ARRAY_KEYS = ['categories', 'products', 'suppliers', 'customers', 'employees', 'coupons', 'sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills'];
+const ARRAY_KEYS = ['categories', 'products', 'suppliers', 'customers', 'employees', 'coupons', 'sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills', 'shifts', 'auditLog'];
 const SETTING_DEFAULTS = {
   storeName: 'جنة ماركت', owner: '', phone: '', address: '', taxId: '',
   taxRate: 14, taxIncluded: true, currency: 'ج.م',
   receiptMsg: '',
   invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
   driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
+  leadDays: 3, orderCost: 50, holdingPct: 25, monthlyTarget: 0, appPinHash: '',
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -92,6 +93,16 @@ export const normalizeDB = (raw) => {
   db.customers = db.customers.map((c) => ({ ...cleanRecord(c), balance: n2(c?.balance), creditLimit: n2(c?.creditLimit), points: n2(c?.points), lifetime: n2(c?.lifetime) }));
   db.suppliers = db.suppliers.map((s) => ({ ...cleanRecord(s), balance: n2(s?.balance) }));
   db.heldBills = db.heldBills.map((h) => ({ ...cleanRecord(h), cart: (Array.isArray(h?.cart) ? h.cart : []).map(cleanRecord) }));
+  db.shifts = (Array.isArray(src.shifts) ? src.shifts : []).map((s) => ({
+    ...cleanRecord(s),
+    cashierId: String(s?.cashierId ?? ''), cashierName: String(s?.cashierName ?? ''),
+    openingFloat: n2(s?.openingFloat),
+    countedCash: s?.countedCash == null ? null : n2(s.countedCash),
+    expectedCash: s?.expectedCash == null ? null : n2(s.expectedCash),
+    variance: s?.variance == null ? null : n2(s.variance),
+    openedAt: String(s?.openedAt ?? ''), closedAt: String(s?.closedAt ?? ''),
+  }));
+  db.auditLog = (Array.isArray(src.auditLog) ? src.auditLog : []).map(cleanRecord).slice(-800);
 
   let maxInv = 0, maxPo = 0;
   db.sales.forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
@@ -111,7 +122,7 @@ export const normalizeDB = (raw) => {
 // بالاتحاد حسب المعرّف فلا يُفقد أي قيد أُدخل على أي جهاز. بقية الجداول وسلاسل
 // الترقيم تأتي من النسخة الحديثة (السحابة) مع ضمان عدم تراجع تسلسل الفواتير.
 const cloneSafe = (v) => { try { return structuredClone(v); } catch { return JSON.parse(JSON.stringify(v)); } };
-const LEDGER_KEYS = ['sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills'];
+const LEDGER_KEYS = ['sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills', 'shifts', 'auditLog'];
 
 export const mergeDBs = (remoteDb, localDb) => {
   const merged = normalizeDB(cloneSafe(remoteDb && typeof remoteDb === 'object' ? remoteDb : {}));

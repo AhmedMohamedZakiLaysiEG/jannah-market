@@ -4,6 +4,7 @@ import jsQR from 'jsqr';
 import { Modal, Receipt, Empty, InvoiceShareButtons } from '../components/ui.jsx';
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 import { catalogByBarcode } from '../lib/catalog.js';
+import { openShiftFor, shiftTotals } from '../lib/shifts.js';
 
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { } };
 function fireConfetti(power = 1) {
@@ -285,7 +286,7 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
       subtotal: Math.round(subtotal * 100) / 100, discount: Math.round(discount * 100) / 100,
       couponCode: coupon?.code || '', tax: Math.round(tax * 100) / 100, total: Math.round(total * 100) / 100,
       profit: Math.round(profit * 100) / 100, payment, tendered: payment === 'نقدي' ? tenderedNum : 0, change: Math.max(0, Math.round(change * 100) / 100),
-      customerId: customerId || '', cashierId, status: 'مكتملة', type: 'sale', taxIncluded: !!s.taxIncluded,
+      customerId: customerId || '', cashierId, shiftId: openShiftFor(db, cashierId)?.id || '', status: 'مكتملة', type: 'sale', taxIncluded: !!s.taxIncluded,
       pointsEarned, pointsRedeemed: redeemPts,
     };
     mutate((d) => {
@@ -387,6 +388,17 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
               <select className="select" value={cashierId} onChange={(e) => setCashierId(e.target.value)}>
                 {activeCashiers.map((e) => <option key={e.id} value={e.id}>{e.name} ({e.role})</option>)}
               </select>
+              {(() => { const sh = openShiftFor(db, cashierId); return sh ? (
+                <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--green-dark)' }}>
+                  🧾 وردية خزنة مفتوحة — المتوقع نقدياً حتى الآن <b>{money(shiftTotals(db, sh).expected)}</b>
+                  {' · '}<button type="button" className="btn ghost sm" onClick={() => go('treasury')}>إغلاقها من الخزنة ←</button>
+                </div>
+              ) : activeCashiers.length ? (
+                <div style={{ fontSize: 12.5, marginTop: 6, color: 'var(--muted)' }}>
+                  لا وردية خزنة مفتوحة لهذا الكاشير —{' '}
+                  <button type="button" className="btn ghost sm" onClick={() => go('treasury')}>افتحها من الخزنة ←</button>
+                </div>
+              ) : null; })()}
               {!activeCashiers.length && (
                 <div className="alertbox warn" style={{ marginTop: 8, marginBottom: 0, padding: '8px 10px', fontSize: 12.5 }}>
                   لا يوجد موظف كاشير نشط —{' '}

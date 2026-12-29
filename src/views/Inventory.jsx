@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV } from '../lib/utils.js';
-import { Modal, Empty, Stat, Field } from '../components/ui.jsx';
+import { Modal, Empty, Stat, Field, ConfirmButton } from '../components/ui.jsx';
+import { computeReplenishment, groupSuggestedOrders } from '../lib/replenish.js';
 
 const REASONS = ['تسوية جرد', 'هالك / تالف', 'كسر', 'انتهاء صلاحية', 'تصحيح إدخال', 'تحويل فرع', 'أخرى'];
 
@@ -12,6 +13,40 @@ export default function Inventory({ db, mutate, notify }) {
   const [adjForm, setAdjForm] = useState({ qty: '', reason: 'تسوية جرد' });
   const [counts, setCounts] = useState({}); 
   const [movQ, setMovQ] = useState('');
+  const [replShown, setReplShown] = useState(150);
+  const repl = useMemo(() => computeReplenishment(db), [db]);
+  const replRows = useMemo(() => repl.rows.filter((r) => r.suggestedQty > 0).sort((a, b) => (a.daysCover ?? 1e9) - (b.daysCover ?? 1e9)), [repl]);
+  const createSuggestedOrders = () => {
+    const { groups, skipped } = groupSuggestedOrders(repl.rows);
+    if (!groups.length) return notify(skipped.length ? `الأصناف المقترحة (${skipped.length}) بلا مورد سابق — حدّد موردها من استلامات سابقة أو أضفها يدوياً` : 'لا توصيات شراء حالياً — المخزون يكفي فوق نقطة إعادة الطلب', 'err');
+    mutate((d) => {
+      groups.forEach((g) => {
+        const total = Math.round(g.items.reduce((a, it) => a + it.qty * it.cost, 0) * 100) / 100;
+        d.purchases.push({
+          id: uid('po'), poNo: `PO-${d.settings.purchaseSeq}`, date: new Date().toISOString(),
+          supplierId: g.supplierId, status: 'قيد الانتظار', paid: 0, total,
+          notes: 'أمر شراء تلقائي من توصيات الشراء العلمية (2.19)',
+          items: g.items.map((it) => ({ ...it, expiry: '', returnedQty: 0 })),
+        });
+        d.settings.purchaseSeq += 1;
+      });
+    });
+    notify(`أُنشئ ${num(groups.length, 0)} أمر شراء مجمّع بالمورد من التوصيات 🚚${skipped.length ? ` (تُرك ${num(skipped.length, 0)} صنف بلا مورد سابق)` : ''}`);
+  };
+  const markdown = (prod, pct) => {
+    const newPrice = Math.round((Number(prod.price) || 0) * (1 - pct / 100) * 100) / 100;
+    if (!(newPrice > 0)) return notify('سعر الصنف صفري أصلاً', 'err');
+    mutate((d) => { const x = d.products.find((z) => z.id === prod.id); if (!x) return; x.price = newPrice; if ((Number(x.wholesale) || 0) >= newPrice) x.wholesale = 0; });
+    notify(`🏷️ خُفّض سعر «${prod.name}» ${pct}٪ إلى ${money(newPrice)} — لتصريف ما قارب الانتهاء`);
+  };
+  const writeOffExpired = (prod) => {
+    mutate((d) => {
+      const x = d.products.find((z) => z.id === prod.id); if (!x) return;
+      const old = Number(x.stock) || 0; x.stock = 0;
+      d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: x.id, productName: x.name, type: 'ADJUST', qty: -old, reason: 'إتلاف منتهي الصلاحية', balanceAfter: 0 });
+    });
+    notify(`🗑️ أُتلف المنتهي من «${prod.name}» وصُفّر مخزونه ووثّق بالحركات`);
+  };
 
   const stats = useMemo(() => {
     const act = db.products.filter((p) => p.active !== false);
@@ -78,6 +113,7 @@ export default function Inventory({ db, mutate, notify }) {
         <button type="button" className={tab === 'stock' ? 'on' : ''} onClick={() => setTab('stock')}>📦 جرد المخزون</button>
         <button type="button" className={tab === 'take' ? 'on' : ''} onClick={() => setTab('take')}>🧮 جرد فعلي سريع</button>
         <button type="button" className={tab === 'expiry' ? 'on' : ''} onClick={() => setTab('expiry')}>⏰ الصلاحية ({expiryList.length})</button>
+        <button type="button" className={tab === 'replen' ? 'on' : ''} onClick={() => setTab('replen')}>🎯 توصيات الشراء ({num(replRows.length, 0)})</button>
         <button type="button" className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركات المخزون</button>
       </div>
 
@@ -159,12 +195,53 @@ export default function Inventory({ db, mutate, notify }) {
                       <td><b>{p.icon}</b> {p.name}</td><td>{fmtDate(p.expiry)}</td>
                       <td><span className={`badge ${d < 0 ? 'red' : d <= 7 ? 'red' : 'warn'}`}>{d < 0 ? `منتهي منذ ${-d} يوم` : `${d} يوم`}</span></td>
                       <td>{num(p.stock, 1)} {p.unit}</td>
-                      <td style={{ fontSize: 13 }}>{d < 0 ? '🗑️ أعدم الهالك من «تسوية سريعة»' : d <= 7 ? '🏷️ اعمل عرضاً وخصماً للبيع السريع' : '👀 راقب واستهلك الأقدم أولاً (FIFO)'}</td>
+                      <td style={{ fontSize: 13 }}>
+                        {d < 0 ? <span>🗑️ منتهٍ — أتلفه الآن <ConfirmButton label="🗑️ إتلاف المنتهي" className="btn danger sm" title="إتلاف بضاعة منتهية الصلاحية" text={`سيُصفَّر مخزون «${p.name}» (${num(p.stock, 1)}) ويُوثَّق كحركة إتلاف. لا يمكن التراجع.`} onConfirm={() => writeOffExpired(p)} /></span>
+                          : d <= 7 ? <span>🏷️ صفِّره سريعاً قبل الانتهاء{' '}<button type="button" className="btn ghost sm" onClick={() => markdown(p, 10)}>خصم ١٠٪</button> <button type="button" className="btn ghost sm" onClick={() => markdown(p, 20)}>خصم ٢٠٪</button> <button type="button" className="btn gold sm" onClick={() => markdown(p, 30)}>خصم ٣٠٪</button></span>
+                          : <span>👀 راقب واستهلك الأقدم أولاً (FEFO) {' '}<button type="button" className="btn ghost sm" onClick={() => markdown(p, 10)}>خصم ١٠٪</button></span>}
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table></div>
+          )}
+        </div>
+      )}
+
+      {tab === 'replen' && (
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>🎯 توصيات الشراء العلمية — نقطة إعادة طلب ومخزون أمان وكمية اقتصادية لكل صنف</h3>
+          <div className="alertbox ok" style={{ lineHeight: 1.9 }}>
+            المنهجية: متوسط بيع يومي وانحراف معياري من آخر ٣٠ يوماً ← تصنيف <b>ABC</b> بقيمة الاستهلاك و<b>XYZ</b> باستقرار الطلب ← مخزون الأمان = عامل الخدمة (A:‏98٪، B:‏95٪، C:‏90٪) × الانحراف × √زمن التوريد ← نقطة إعادة الطلب = الطلب اليومي × زمن التوريد + الأمان ← الكمية المقترحة لرفع المخزون (+طلبات مفتوحة) إلى مستوى تغطية (توريد + مراجعة ٧ أيام). الكمية الاقتصادية <b>EOQ</b> معروضة للمفاضلة بين كلفة الطلب وكلفة الحيازة. زمن التوريد الحالي <b>{num(repl.params.leadDays, 0)} يوم</b> وكلفة الطلب <b>{money(repl.params.orderCost)}</b> وحيازة <b>{num(repl.params.holdingPct, 0)}٪/سنة</b> — عدّلها من «الإعدادات ← التخطيط والمخزون العلمي».
+          </div>
+          <div className="spread" style={{ margin: '12px 0' }}>
+            <span style={{ fontSize: 13.5 }}>أصناف تحتاج إعادة طلب: <b>{num(replRows.length, 0)}</b> · إجمالي قيمة مقترحة: <b>{money(replRows.reduce((a, r) => a + r.suggestedQty * r.cost, 0))}</b></span>
+            <button type="button" className="btn sm" onClick={createSuggestedOrders} disabled={!replRows.length}>🚚 إنشاء أوامر شراء مجمّعة بالمورد</button>
+          </div>
+          {replRows.length === 0 ? <Empty icon="✅" text="لا توصيات شراء — كل الأصناف فوق نقطة إعادة الطلب بمخزونها والطلبات المفتوحة" /> : (
+            <div className="tbl-wrap" style={{ maxHeight: 560, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>الصنف</th><th>المخزون</th><th>بيع/يوم</th><th>أيام التغطية</th><th>نقطة إعادة الطلب</th><th>مخزون الأمان</th><th>التصنيف</th><th>الكمية المقترحة</th><th>EOQ</th><th>آخر مورد</th></tr></thead>
+                <tbody>
+                  {replRows.slice(0, replShown).map((r) => (
+                    <tr key={r.productId}>
+                      <td><b>{r.icon}</b> {r.name}</td>
+                      <td>{num(r.stock, 1)}</td>
+                      <td>{num(r.daily30, 1)}</td>
+                      <td><span className={`badge ${r.daysCover != null && r.daysCover <= 3 ? 'red' : r.daysCover != null && r.daysCover <= 7 ? 'warn' : 'grey'}`}>{r.daysCover == null ? '—' : `${num(r.daysCover, 1)} يوم`}</span></td>
+                      <td>{num(r.rop, 0)}</td>
+                      <td>{num(r.safetyStock, 1)}</td>
+                      <td><span className={`badge ${r.abc === 'A' ? 'red' : r.abc === 'B' ? 'warn' : 'grey'}`}>{r.abc}{r.xyz}</span></td>
+                      <td><b>{num(r.suggestedQty, 0)}</b> × {money(r.cost)}</td>
+                      <td>{r.eoq ? num(r.eoq, 0) : '—'}</td>
+                      <td>{r.supplierName || '—'}</td>
+                    </tr>
+                  ))}
+                  {replRows.length > replShown && <tr><td colSpan={10}><button type="button" className="btn ghost block" onClick={() => setReplShown((v) => v + 150)}>عرض المزيد من التوصيات ({num(replRows.length - replShown, 0)} متبقية)</button></td></tr>}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

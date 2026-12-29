@@ -3,6 +3,7 @@ import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts } from 
 import { Stat, Empty } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
+import { buildAlerts } from '../lib/alerts.js';
 
 const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok: '✅' };
 
@@ -43,11 +44,17 @@ export default function Dashboard({ db, go, askJanna }) {
     const expensesToday = db.expenses.filter((e) => e.date === today && e.method === 'من الخزنة').reduce((a, e) => a + (e.kind === 'إيراد' ? -e.amount : e.amount), 0);
     const debtCustomers = db.customers.filter((c) => c.balance > 0).reduce((a, c) => a + c.balance, 0);
     const paySuppliers = db.suppliers.reduce((a, s) => a + Math.max(0, s.balance || 0), 0);
-    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf([...monthSales, ...monthRets]), monthProfit: profitOf([...monthSales, ...monthRets]), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
+    const monthlyTarget = Number(db.settings.monthlyTarget) || 0;
+    const monthNetVal = netOf([...monthSales, ...monthRets]);
+    const monthProfitVal = profitOf([...monthSales, ...monthRets]);
+    const targetPct = monthlyTarget > 0 ? Math.round((monthNetVal / monthlyTarget) * 100) : 0;
+    const monthMarginPct = monthNetVal > 0 ? Math.round((monthProfitVal / monthNetVal) * 1000) / 10 : 0;
+    return { todayNet: netOf([...todaySales, ...todayRets]), todayProfit: profitOf([...todaySales, ...todayRets]), todayCount: todaySales.length, monthNet: netOf([...monthSales, ...monthRets]), monthProfit: profitOf([...monthSales, ...monthRets]), stockValueCost, stockValueSale, low, days, top, cashSales, expensesToday, debtCustomers, paySuppliers, monthlyTarget, targetPct: Math.min(100, targetPct), monthMarginPct, lastSales: [...sold].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6) };
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);
   const analysis = useMemo(() => analyzeStore(db), [db]);
+  const alerts = useMemo(() => buildAlerts(db), [db]);
 
   return (
     <div>
@@ -72,6 +79,26 @@ export default function Dashboard({ db, go, askJanna }) {
         <Stat onClick={() => go('treasury')} label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
         <Stat onClick={() => go('people')} label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
         <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="spread">
+          <h3 style={{ margin: 0 }}>🎯 إدارة الشهر بالأهداف والأرقام</h3>
+          {data.monthlyTarget > 0
+            ? <span style={{ fontSize: 13.5 }}>تحقق الهدف: <b>{num(data.targetPct, 0)}٪</b> من {money(data.monthlyTarget)}</span>
+            : <button type="button" className="btn ghost sm" onClick={() => go('settings')}>حدّد هدف مبيعات شهري من الإعدادات ←</button>}
+        </div>
+        {data.monthlyTarget > 0 && (
+          <div style={{ height: 12, borderRadius: 999, background: 'var(--line)', overflow: 'hidden', marginTop: 10 }} role="progressbar" aria-valuenow={data.targetPct} aria-valuemin={0} aria-valuemax={100}>
+            <div style={{ width: `${Math.min(100, data.targetPct)}%`, height: '100%', background: 'var(--green)', borderRadius: 999, transition: 'width .6s ease' }} />
+          </div>
+        )}
+        <div className="spread" style={{ marginTop: 10, fontSize: 13.5, color: 'var(--muted)', flexWrap: 'wrap', gap: 8 }}>
+          <span>مبيعات هذا الشهر (صافي): <b style={{ color: 'var(--ink)' }}>{money(data.monthNet)}</b></span>
+          <span>ربح الشهر: <b style={{ color: 'var(--ink)' }}>{money(data.monthProfit)}</b></span>
+          <span>هامش الربح هذا الشهر: <b style={{ color: 'var(--ink)' }}>{num(data.monthMarginPct, 1)}٪</b></span>
+          <span>قيمة المخزون بالتكلفة: <b style={{ color: 'var(--ink)' }}>{money(data.stockValueCost)}</b></span>
+        </div>
       </div>
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
@@ -112,6 +139,16 @@ export default function Dashboard({ db, go, askJanna }) {
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="spread"><h3 style={{ margin: 0 }}>🚨 مركز التنبيهات ({data.low.length})</h3>
             <button type="button" className="btn ghost sm" onClick={() => go('inventory')}>المخزون ←</button></div>
+          {alerts.length > 0 && (
+            <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {alerts.slice(0, 6).map((a, i) => (
+                <button key={i} type="button" className="spread alert-row" style={{ background: 'var(--warn-bg)', border: '1px solid var(--line)', borderRadius: 11, padding: '8px 12px', width: '100%', textAlign: 'start', cursor: 'pointer' }} onClick={() => go(a.view)}>
+                  <span style={{ fontSize: 13.5 }}>{a.icon} {a.text}</span>
+                  <span className={`badge ${a.sev === 'red' ? 'red' : a.sev === 'warn' ? 'warn' : 'grey'}`}>فتح ←</span>
+                </button>
+              ))}
+            </div>
+          )}
           {data.low.length === 0 ? <Empty icon="✅" text="لا توجد تنبيهات — المخزون والصلاحية بأمان" /> : (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {data.low.slice(0, 8).map((p) => (

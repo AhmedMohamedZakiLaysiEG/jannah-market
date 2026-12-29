@@ -5,6 +5,8 @@ import { productAlerts } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
 import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
+import { diffAudit } from './lib/audit.js';
+import { verifyPin } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -102,9 +104,37 @@ const TITLES = {
   assistant: ['جنة — مستشارتك الذكية', 'اسأل جنة عن متجرك أو كلمها صوتاً — وستنفذ إجراءات كاملة بموافقتك'],
 };
 
+function LockScreen({ storeName, tryUnlock }) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState(false);
+  const submit = () => { if (!tryUnlock(pin)) { setErr(true); setPin(''); } };
+  return (
+    <div style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: 'var(--bg)' }}>
+      <div className="card" style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
+        <div style={{ fontSize: 44 }} aria-hidden="true">🔒</div>
+        <h2 style={{ margin: '6px 0 2px' }}>{storeName || 'جنة ماركت'}</h2>
+        <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>التطبيق مقفل — أدخل الرقم السري لفتحه ومتابعة الشغل</p>
+        <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <input
+            className="input" type="password" inputMode="numeric" autoFocus autoComplete="off"
+            placeholder="الرقم السري" value={pin} aria-label="الرقم السري"
+            onChange={(e) => { setPin(e.target.value); setErr(false); }}
+            style={{ textAlign: 'center', fontSize: 20, letterSpacing: 4, marginBottom: 10 }}
+          />
+          {err && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 8 }}>الرقم السري غير صحيح — حاول مجدداً</div>}
+          <button type="submit" className="btn block" disabled={!pin}>🔓 فتح التطبيق</button>
+        </form>
+        <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 12, lineHeight: 1.9 }}>البيانات محفوظة بأمان على الجهاز والسحابة — القفل يمنع العبث العابر بالشاشات.</p>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [db, setDb] = useState(loadDB);
   const dbRef = useRef(db);
+  const [locked, setLocked] = useState(() => { try { return !!db.settings.appPinHash && sessionStorage.getItem('jm-unlocked') !== '1'; } catch { return !!db.settings.appPinHash; } });
+  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } setLocked(true); };
   const [view, setView] = useState('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem('jannah-nav-collapsed-v1') === '1'; } catch { return false; } });
   const toggleNavCollapsed = () => setNavCollapsed((v) => { const nv = !v; try { localStorage.setItem('jannah-nav-collapsed-v1', nv ? '1' : '0'); } catch { } return nv; });
@@ -281,6 +311,21 @@ export default function App() {
     dbRef.current = draft;
     setDb(draft);
   };
+
+  // سجل التدقيق: اشتقاق تلقائي من فروق كل تعديل (يتجاهل auditLog نفسه فلا يدور في حلقة)
+  const prevDbRef = useRef(null);
+  useEffect(() => {
+    const prev = prevDbRef.current;
+    prevDbRef.current = db;
+    if (!prev || prev === db) return;
+    try {
+      const events = diffAudit(prev, db);
+      if (events.length) {
+        const nd = { ...db, auditLog: [...(db.auditLog || []), ...events].slice(-800) };
+        prevDbRef.current = nd; dbRef.current = nd; setDb(nd);
+      }
+    } catch { }
+  }, [db]);
 
   const replaceDB = (newDb) => {
     try { createSnapshot(dbRef.current, 'قبل الاستبدال الكامل للبيانات'); } catch { }
@@ -553,6 +598,18 @@ export default function App() {
 
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode };
 
+  if (locked && db.settings.appPinHash) {
+    return (
+      <LockScreen
+        storeName={db.settings.storeName}
+        tryUnlock={(pin) => {
+          if (verifyPin(pin, db.settings.appPinHash)) { try { sessionStorage.setItem('jm-unlocked', '1'); } catch { } setLocked(false); return true; }
+          return false;
+        }}
+      />
+    );
+  }
+
   return (
     <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
       <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
@@ -576,6 +633,12 @@ export default function App() {
             </Fragment>
           ))}
         </nav>
+        {db.settings.appPinHash && (
+          <button type="button" className="nav-collapse-btn" onClick={lockNow} aria-label="قفل التطبيق الآن">
+            <span className="ic">🔒</span>
+            <span className="nl-txt">قفل التطبيق</span>
+          </button>
+        )}
         <button type="button" className="nav-collapse-btn" onClick={toggleNavCollapsed} aria-label={navCollapsed ? 'توسيع القائمة الجانبية' : 'طيّ القائمة الجانبية لمساحة أكبر'}>
           <span className="ic">{navCollapsed ? '»' : '«'}</span>
           <span className="nl-txt">{navCollapsed ? 'توسيع' : 'طيّ القائمة'}</span>
