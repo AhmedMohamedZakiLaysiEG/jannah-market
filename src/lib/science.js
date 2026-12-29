@@ -731,3 +731,134 @@ export function labourProductivity(db, days = 30) {
     };
   }).sort((a, b) => (b.salesPerHour || 0) - (a.salesPerHour || 0));
 }
+
+// ─── جولة 2.28: أعمار ديون FIFO، إغلاق يومي Z، تدقيق تسلسل الفواتير ───
+
+// ─── أعمار الديون المستحقة: تخصيص FIFO (الدفعات تغطي الأقدم أولاً) + مطابقة مع الأرصدة ───
+export function creditAging(db) {
+  const today = todayStr();
+  const names = new Map((db?.customers || []).filter((c) => c?.id).map((c) => [c.id, c.name]));
+  const per = new Map();
+  const ensure = (id) => { if (!per.has(id)) per.set(id, { sales: [], credits: 0 }); return per.get(id); };
+  (db?.sales || []).forEach((s) => {
+    if (!s.customerId) return;
+    if (s.type === 'sale' && s.payment === 'آجل') ensure(s.customerId).sales.push({ date: dayStrOf(s.date) || '', amt: Math.abs(Number(s.total) || 0), inv: s.invoiceNo || '' });
+    else if (s.type === 'return' && s.payment === 'آجل') ensure(s.customerId).credits += Math.abs(Number(s.total) || 0);
+  });
+  (db?.cashPayments || []).forEach((p) => {
+    if (p.partyType === 'customer' && p.customerId && Number(p.amount) > 0) ensure(p.customerId).credits += Number(p.amount) || 0;
+  });
+  const bucketOf = (age) => (age <= 30 ? 'd30' : age <= 60 ? 'd60' : age <= 90 ? 'd90' : 'd90p');
+  const buckets = { d30: 0, d60: 0, d90: 0, d90p: 0 };
+  const rows = [];
+  per.forEach((v, id) => {
+    let pool = v.credits;
+    const sorted = [...v.sales].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    let oldest = null, remaining = 0;
+    sorted.forEach((s) => {
+      const covered = Math.min(pool, s.amt);
+      pool -= covered;
+      const rem = s.amt - covered;
+      if (rem > 0.005) {
+        remaining += rem;
+        const diffDays = Math.round((Date.parse(today) - Date.parse(s.date)) / 86400000);
+        const age = Number.isFinite(diffDays) ? Math.max(0, diffDays) : 0;
+        buckets[bucketOf(age)] += rem;
+        if (!oldest) oldest = { date: s.date, inv: s.inv, age };
+      }
+    });
+    if (remaining > 0.005) rows.push({ customerId: id, name: names.get(id) || 'عميل محذوف', remaining: r2(remaining), oldestDate: oldest?.date || '', oldestInv: oldest?.inv || '', ageDays: oldest?.age ?? 0, bucket: bucketOf(oldest?.age ?? 0) });
+  });
+  rows.sort((a, b) => b.ageDays - a.ageDays || b.remaining - a.remaining);
+  const grand = r2(buckets.d30 + buckets.d60 + buckets.d90 + buckets.d90p);
+  const ledgerTotal = r2((db?.customers || []).reduce((a, c) => a + Math.max(0, Number(c.balance) || 0), 0));
+  return { buckets: { d30: r2(buckets.d30), d60: r2(buckets.d60), d90: r2(buckets.d90), d90p: r2(buckets.d90p) }, grand, ledgerTotal, diff: r2(grand - ledgerTotal), rows };
+}
+
+// ─── تقرير الإغلاق اليومي (Z-Report): مبيعات اليوم بكل وسائلها + خزنة + ورديات ───
+export function dailyClose(db, dateStr) {
+  const d = dateStr || todayStr();
+  let grossSales = 0, returnsTotal = 0, discountTotal = 0, taxTotal = 0, profit = 0, salesCount = 0, returnsCount = 0;
+  const byPay = { 'نقدي': 0, 'بطاقة': 0, 'محفظة إلكترونية': 0, 'آجل': 0, 'أخرى': 0 };
+  (db?.sales || []).forEach((s) => {
+    if (dayStrOf(s.date) !== d) return;
+    const sign = s.type === 'return' ? -1 : 1;
+    const tot = Math.abs(Number(s.total) || 0);
+    if (s.type === 'return') { returnsTotal += tot; returnsCount++; } else { grossSales += tot; salesCount++; }
+    discountTotal += sign * (Number(s.discount) || 0);
+    taxTotal += sign * (Number(s.tax) || 0);
+    profit += sign * (Number(s.profit) || 0);
+    byPay[s.payment] = (byPay[s.payment] || 0) + sign * tot;
+    if (byPay[s.payment] === undefined) byPay['أخرى'] += sign * tot;
+  });
+  if (byPay['أخرى'] === 0) delete byPay['أخرى'];
+  let countedCash = 0, expectedCash = 0, shiftVariance = 0, shiftsCount = 0;
+  (db?.shifts || []).forEach((sh) => {
+    if (!sh.closedAt || dayStrOf(sh.closedAt) !== d) return;
+    shiftsCount++;
+    if (sh.countedCash != null) countedCash += Number(sh.countedCash) || 0;
+    if (sh.expectedCash != null) expectedCash += Number(sh.expectedCash) || 0;
+    if (sh.variance != null) shiftVariance += Number(sh.variance) || 0;
+  });
+  let expensesOut = 0, incomeIn = 0;
+  (db?.expenses || []).forEach((e) => {
+    if (dayStrOf(e.date) !== d) return;
+    if (e.kind === 'إيراد') incomeIn += Number(e.amount) || 0; else expensesOut += Number(e.amount) || 0;
+  });
+  let supplierPaid = 0, customerCollected = 0;
+  (db?.cashPayments || []).forEach((p) => {
+    if (dayStrOf(p.date) !== d) return;
+    if (p.partyType === 'supplier') supplierPaid += Number(p.amount) || 0;
+    else if (p.partyType === 'customer') customerCollected += Number(p.amount) || 0;
+  });
+  const payOut = {};
+  Object.entries(byPay).forEach(([k, v]) => { payOut[k] = r2(v); });
+  return {
+    date: d, grossSales: r2(grossSales), returnsTotal: r2(returnsTotal), netSales: r2(grossSales - returnsTotal),
+    discountTotal: r2(discountTotal), taxTotal: r2(taxTotal), profit: r2(profit), salesCount, returnsCount,
+    byPay: payOut,
+    cardExpected: r2((byPay['بطاقة'] || 0) + (byPay['محفظة إلكترونية'] || 0)), cashExpected: r2(byPay['نقدي'] || 0), creditExpected: r2(byPay['آجل'] || 0),
+    countedCash: r2(countedCash), expectedCash: r2(expectedCash), shiftVariance: r2(shiftVariance), shiftsCount,
+    expensesOut: r2(expensesOut), incomeIn: r2(incomeIn), supplierPaid: r2(supplierPaid), customerCollected: r2(customerCollected),
+  };
+}
+
+export function dailyCloseText(db, dateStr) {
+  const z = dailyClose(db, dateStr);
+  const bp = z.byPay;
+  return [
+    `🧾 تقرير الإغلاق اليومي — ${z.date}`,
+    `المبيعات: ${z.salesCount} فاتورة بإجمالي ${z.grossSales} ج.م`,
+    `المرتجعات: ${z.returnsCount} بمبلغ ${z.returnsTotal} ج.م`,
+    `صافي المبيعات: ${z.netSales} ج.م | الخصومات: ${z.discountTotal} | الضريبة: ${z.taxTotal}`,
+    `الربح التقديري: ${z.profit} ج.م`,
+    `حسب الدفع — نقدي: ${bp['نقدي'] || 0} | بطاقة: ${bp['بطاقة'] || 0} | محفظة: ${bp['محفظة إلكترونية'] || 0} | آجل: ${bp['آجل'] || 0}`,
+    `مصروفات اليوم: ${z.expensesOut} | إيرادات أخرى: ${z.incomeIn}`,
+    `سداد موردين: ${z.supplierPaid} | تحصيل عملاء: ${z.customerCollected}`,
+    `ورديات مغلقة: ${z.shiftsCount} | النقدي المعدود: ${z.countedCash} | فرق الورديات: ${z.shiftVariance}`,
+  ].join('\n');
+}
+
+// ─── تدقيق تسلسل أرقام الفواتير: فواصل وتكرار ───
+export function invoiceSequenceAudit(db) {
+  const seq = new Map();
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    const m = /^INV-(\d+)$/.exec(String(s.invoiceNo || ''));
+    if (!m) return;
+    const n = Number(m[1]);
+    seq.set(n, (seq.get(n) || 0) + 1);
+  });
+  const nums = [...seq.keys()].sort((a, b) => a - b);
+  const duplicates = nums.filter((n) => seq.get(n) > 1);
+  const min = nums.length ? nums[0] : null;
+  const max = nums.length ? nums[nums.length - 1] : null;
+  const missingCount = nums.length ? (max - min + 1) - nums.length : 0;
+  const missingSample = [];
+  if (nums.length) {
+    const present = new Set(nums);
+    const cap = Math.min(max, min + 5000);
+    for (let n = min; n <= cap && missingSample.length < 30; n++) if (!present.has(n)) missingSample.push(n);
+  }
+  return { count: nums.length, min, max, missingCount, missingSample, duplicates };
+}

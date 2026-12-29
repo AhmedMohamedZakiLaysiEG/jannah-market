@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
-import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport } from '../lib/science.js';
+import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport, invoiceSequenceAudit } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
 const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
@@ -55,6 +55,7 @@ export default function Reports({ db, mutate, printDoc, notify }) {
   const promoEff = useMemo(() => promoEffectiveness(db), [db]);
   const instKpis = useMemo(() => institutionalKpis(db), [db]);
   const vat = useMemo(() => vatReport(db, 6), [db]);
+  const invAudit = useMemo(() => invoiceSequenceAudit(db), [db]);
   const toggleVatFiled = (m) => {
     mutate((d) => {
       const arr = Array.isArray(d.settings.vatFiledMonths) ? d.settings.vatFiledMonths : [];
@@ -345,7 +346,22 @@ export default function Reports({ db, mutate, printDoc, notify }) {
         </div>
       </div>
 
-      <div className="grid g4" style={{ marginBottom: 16 }}>
+            <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔢 سلامة تسلسل أرقام الفواتير</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          أرقام الفواتير متسلسلة بلا فواصل في النظام السليم — أي رقم ناقص قد يعني فاتورة محذوفة أو مستنداً مفقوداً، والتكرار يعني خلل ترقيم. هذا الفحص يمسح كل فواتيرك الآن.
+        </p>
+        <div className="grid g4" style={{ marginBottom: 10 }}>
+          <div className="stat"><div className="lbl">فواتير مرقمة</div><div className="val">{num(invAudit.count, 0)}</div><div className="hint">من {invAudit.min == null ? '—' : `INV-${invAudit.min}`} إلى {invAudit.max == null ? '—' : `INV-${invAudit.max}`}</div></div>
+          <div className="stat gold"><div className="lbl">أرقام ناقصة</div><div className="val">{num(invAudit.missingCount, 0)}</div><div className="hint">{invAudit.missingCount === 0 ? 'التسلسل سليم ✓' : 'راجِع الفواتير الناقصة بالأسفل'}</div></div>
+          <div className="stat"><div className="lbl">أرقام مكررة</div><div className="val">{num(invAudit.duplicates.length, 0)}</div><div className="hint">{invAudit.duplicates.length ? invAudit.duplicates.slice(0, 5).map((n) => `INV-${n}`).join('، ') : 'لا تكرار ✓'}</div></div>
+        </div>
+        {invAudit.missingSample.length > 0 && (
+          <p style={{ fontSize: 12.5, margin: 0 }}><b>الناقص:</b> {invAudit.missingSample.map((n) => `INV-${n}`).join('، ')}{invAudit.missingCount > invAudit.missingSample.length ? ' …' : ''}</p>
+        )}
+      </div>
+
+<div className="grid g4" style={{ marginBottom: 16 }}>
         <Stat label="صافي المبيعات بالفترة" value={money(net)} hint={`إجمالي قبل المرتجعات ${money(gross)}`} icon="💵" />
         <Stat label="صافي الربح التقديري" value={money(profit)} hint={`هامش: ${gross > 0 ? num((profit / gross) * 100, 1) : 0}٪ من المبيعات`} icon="📈" cls="gold" />
         <Stat label="عدد الفواتير / مرتجعات" value={`${sales.length} / ${rets.length}`} hint={sales.length ? `متوسط الفاتورة ${money(gross / sales.length)}` : ''} icon="🧾" cls="blue" />

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { money, num, uid, fmtDate, fmtDateTime, todayStr } from '../lib/utils.js';
+import { money, num, uid, fmtDate, fmtDateTime, todayStr, addDays, dayStrOf } from '../lib/utils.js';
+import { dailyClose, dailyCloseText } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartExpense } from '../lib/smart.js';
 import { shiftTotals, varianceOf, cashierVarianceTrend, isOpenShift } from '../lib/shifts.js';
@@ -20,6 +21,33 @@ export function safeBalance(db) {
 
 export default function Finance({ db, mutate, notify }) {
   const [tab, setTab] = useState('expenses');
+  const [closeDate, setCloseDate] = useState(todayStr());
+  const zClose = useMemo(() => dailyClose(db, closeDate), [db, closeDate]);
+  const settleRows = useMemo(() => {
+    const rows = [];
+    for (let i = 0; i < 14; i++) {
+      const date = addDays(todayStr(), -i);
+      let expected = 0;
+      (db.sales || []).forEach((s) => {
+        if (dayStrOf(s.date) !== date) return;
+        if (s.payment !== 'بطاقة' && s.payment !== 'محفظة إلكترونية') return;
+        expected += (s.type === 'return' ? -1 : 1) * Math.abs(Number(s.total) || 0);
+      });
+      rows.push({ date, expected: Math.round(expected * 100) / 100 });
+    }
+    return rows;
+  }, [db]);
+  const saveSettlement = (date) => {
+    const inp = document.getElementById('settle-' + date);
+    const v = parseFloat(inp?.value);
+    if (!(v >= 0)) return notify('أدخل المبلغ المستلم فعلياً من البنك', 'err');
+    mutate((d) => { d.settings.bankSettlements = { ...(d.settings.bankSettlements || {}), [date]: { received: v, at: new Date().toISOString() } }; });
+    notify(`تم حفظ تسوية ${date} ✅`);
+  };
+  const copyClose = async () => {
+    try { await navigator.clipboard.writeText(dailyCloseText(db, closeDate)); notify('تم نسخ تقرير الإغلاق اليومي 📋'); }
+    catch { notify('تعذّر النسخ التلقائي في هذا المتصفح', 'err'); }
+  };
   const [form, setForm] = useState(null);
   const [shiftCashier, setShiftCashier] = useState('');
   const [shiftFloat, setShiftFloat] = useState('');
@@ -108,6 +136,7 @@ export default function Finance({ db, mutate, notify }) {
         <button type="button" className={tab === 'mov' ? 'on' : ''} onClick={() => setTab('mov')}>📜 حركة الخزنة</button>
         <button type="button" className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>📊 المصروفات حسب النوع</button>
         <button type="button" className={tab === 'shifts' ? 'on' : ''} onClick={() => setTab('shifts')}>🧾 ورديات الخزنة</button>
+        <button type="button" className={tab === 'close' ? 'on' : ''} onClick={() => setTab('close')}>🧾 إغلاق يومي وتسويات</button>
       </div>
 
       {tab === 'shifts' && (
@@ -169,6 +198,56 @@ export default function Finance({ db, mutate, notify }) {
             </div>
           )}
         </div>
+      )}
+
+      {tab === 'close' && (
+        <>
+          <div className="card">
+            <div className="spread" style={{ flexWrap: 'wrap', gap: 10, marginBottom: 8 }}>
+              <h3 style={{ margin: 0 }}>🧾 إغلاق الخزنة اليومي (Z-Report)</h3>
+              <div className="row" style={{ alignItems: 'center' }}>
+                <input className="input" type="date" style={{ maxWidth: 175 }} value={closeDate} onChange={(e) => setCloseDate(e.target.value)} aria-label="تاريخ الإغلاق" />
+                <button type="button" className="btn sm" onClick={copyClose}>📋 نسخ التقرير</button>
+              </div>
+            </div>
+            <div className="grid g4">
+              <div className="stat"><div className="lbl">صافي مبيعات اليوم</div><div className="val">{money(zClose.netSales)}</div><div className="hint">{num(zClose.salesCount, 0)} فاتورة بيع · {num(zClose.returnsCount, 0)} مرتجع</div></div>
+              <div className="stat gold"><div className="lbl">الربح التقديري</div><div className="val">{money(zClose.profit)}</div><div className="hint">خصومات {money(zClose.discountTotal)} · ضريبة {money(zClose.taxTotal)}</div></div>
+              <div className="stat"><div className="lbl">نقدي متوقع بالخزنة</div><div className="val">{money(zClose.cashExpected)}</div><div className="hint">معدود بالورديات {money(zClose.countedCash)}</div></div>
+              <div className="stat blue"><div className="lbl">على البطاقة والمحفظة</div><div className="val">{money(zClose.cardExpected)}</div><div className="hint">بطاقة {money(zClose.byPay['بطاقة'] || 0)} · محفظة {money(zClose.byPay['محفظة إلكترونية'] || 0)}</div></div>
+              <div className="stat"><div className="lbl">مصروفات اليوم</div><div className="val">{money(zClose.expensesOut)}</div><div className="hint">سداد موردين {money(zClose.supplierPaid)}</div></div>
+              <div className="stat"><div className="lbl">تحصيل عملاء</div><div className="val">{money(zClose.customerCollected)}</div><div className="hint">آجل جديد {money(zClose.creditExpected)}</div></div>
+              <div className="stat"><div className="lbl">فرق الورديات</div><div className="val">{money(zClose.shiftVariance)}</div><div className="hint">{num(zClose.shiftsCount, 0)} وردية مغلقة</div></div>
+              <div className="stat"><div className="lbl">إيرادات أخرى</div><div className="val">{money(zClose.incomeIn)}</div><div className="hint">غير المبيعات</div></div>
+            </div>
+          </div>
+
+          <div className="card" style={{ marginTop: 16 }}>
+            <h3 style={{ marginTop: 0 }}>🏦 تسوية البطاقة والمحفظة مع البنك (Clearing)</h3>
+            <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+              «المبيع بالبطاقة» ليس نقداً بالخزنة بعد — يصل للبنك صافياً بعد رسومه خلال أيام. سجّل ما وصلك فعلياً كل يوم ليظهر أي فرق (رسوم/مرفوضات/تأخير) فوراً.
+            </p>
+            <div className="tbl-wrap"><table>
+              <thead><tr><th>اليوم</th><th>متوقع بالبطاقة والمحفظة</th><th>وصل للبنك فعلياً</th><th>الفرق</th><th></th></tr></thead>
+              <tbody>
+                {settleRows.map((r) => {
+                  const saved = (db.settings.bankSettlements || {})[r.date];
+                  const received = saved ? Number(saved.received) || 0 : null;
+                  const diff = received == null ? null : Math.round((received - r.expected) * 100) / 100;
+                  return (
+                    <tr key={r.date}>
+                      <td><b>{r.date}</b>{r.date === todayStr() && <span className="badge gold" style={{ marginInlineStart: 6 }}>اليوم</span>}</td>
+                      <td>{money(r.expected)}</td>
+                      <td><input id={`settle-${r.date}`} className="input" type="number" min="0" step="1" style={{ maxWidth: 150 }} defaultValue={saved ? saved.received : ''} placeholder="—" aria-label={`المستلم فعلياً يوم ${r.date}`} /></td>
+                      <td>{diff == null ? <span style={{ color: 'var(--muted)' }}>لم يُسجَّل بعد</span> : diff === 0 ? <span className="badge ok">مطابق ✓</span> : <span className="badge red">فرق {money(diff)}</span>}</td>
+                      <td><button type="button" className="btn ghost sm" onClick={() => saveSettlement(r.date)}>حفظ التسوية</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table></div>
+          </div>
+        </>
       )}
 
       {tab === 'expenses' && (

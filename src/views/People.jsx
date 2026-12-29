@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
-import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats } from '../lib/science.js';
+import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats, creditAging } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
@@ -120,6 +120,7 @@ export default function People({ db, mutate, notify }) {
     currentStmtRows.length > 15 ? `… و${currentStmtRows.length - 15} عملية أخرى في كشف الحساب الكامل` : null,
   ].filter(Boolean).join('\n') : '';
 
+  const aging = useMemo(() => creditAging(db), [db]);
   return (
     <div>
       <div className="tabs">
@@ -132,9 +133,36 @@ export default function People({ db, mutate, notify }) {
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>العملاء — آجل ونقاط ولاء وكشف حساب</h3>
-            <button type="button" className="btn sm" onClick={() => setCustForm({ name: '', phone: '', address: '', creditLimit: 0, balance: 0, points: 0, active: true, notes: '' })}>➕ عميل جديد</button>
+            <button type="button" className="btn sm" onClick={() => setCustForm({ name: '', phone: '', address: '', type: 'تجزئة', creditLimit: 0, balance: 0, points: 0, active: true, notes: '' })}>➕ عميل جديد</button>
           </div>
-          <div className="tbl-wrap"><table>
+                      {aging.rows.length > 0 && (
+              <div style={{ marginBottom: 14 }}>
+                <b>⏳ أعمار ديون العملاء (FIFO) — من الأقدم</b>
+                <div className="row" style={{ margin: '8px 0', flexWrap: 'wrap' }}>
+                  <span className="badge ok">٠–٣٠ يوم: {money(aging.buckets.d30)}</span>
+                  <span className="badge gold">٣١–٦٠: {money(aging.buckets.d60)}</span>
+                  <span className="badge warn">٦١–٩٠: {money(aging.buckets.d90)}</span>
+                  <span className="badge red">+٩٠: {money(aging.buckets.d90p)}</span>
+                  <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{aging.diff === 0 ? '✅ مطابقة لإجمالي أرصدة العملاء' : `⚠️ فرق تسوية عن الأرصدة: ${money(Math.abs(aging.diff))}`}</span>
+                </div>
+                <div className="tbl-wrap" style={{ maxHeight: 240, overflowY: 'auto' }}>
+                  <table>
+                    <thead><tr><th>العميل</th><th>الدين المتبقي</th><th>أقدم فاتورة</th><th>العمر</th><th>الشريحة</th></tr></thead>
+                    <tbody>
+                      {aging.rows.slice(0, 15).map((r) => (
+                        <tr key={r.customerId}>
+                          <td><b>{r.name}</b></td><td>{money(r.remaining)}</td>
+                          <td style={{ fontSize: 12.5 }}>{r.oldestInv} · {r.oldestDate}</td>
+                          <td>{num(r.ageDays, 0)} يوم</td>
+                          <td><span className={`badge ${r.bucket === 'd30' ? 'ok' : r.bucket === 'd60' ? 'gold' : r.bucket === 'd90' ? 'warn' : 'red'}`}>{r.bucket === 'd30' ? '٠–٣٠' : r.bucket === 'd60' ? '٣١–٦٠' : r.bucket === 'd90' ? '٦١–٩٠' : '+٩٠ يوم'}</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+<div className="tbl-wrap"><table>
             <thead><tr><th>العميل</th><th>الموبايل</th><th>الرصيد الآجل (عليه)</th><th>حد الائتمان</th><th>النقاط ⭐</th><th>إجمالي مشترياته</th><th>آخر شراء</th><th>إجراءات</th></tr></thead>
             <tbody>
               {f(db.customers).map((c) => (
@@ -280,6 +308,7 @@ export default function People({ db, mutate, notify }) {
           />
           <div className="form-grid">
             <Field label="الاسم *"><input className="input" value={custForm.name} onChange={(e) => setCustForm({ ...custForm, name: e.target.value })} /></Field>
+            <Field label="نوع العميل (التسعير التلقائي)"><select className="select" value={custForm.type === 'جملة' ? 'جملة' : 'تجزئة'} onChange={(e) => setCustForm({ ...custForm, type: e.target.value })}><option value="تجزئة">تجزئة — سعر الرف</option><option value="جملة">جملة — سعر الجملة بالصنف</option></select></Field>
             <Field label="الموبايل"><input className="input" value={custForm.phone} onChange={(e) => setCustForm({ ...custForm, phone: e.target.value })} /></Field>
             <Field label="العنوان"><input className="input" value={custForm.address} onChange={(e) => setCustForm({ ...custForm, address: e.target.value })} /></Field>
             <Field label="رصيد آجل مستحق عليه (ج.م)"><input className="input" type="number" value={custForm.balance} onChange={(e) => setCustForm({ ...custForm, balance: e.target.value })} /></Field>

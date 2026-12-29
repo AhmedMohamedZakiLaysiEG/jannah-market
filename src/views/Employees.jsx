@@ -35,6 +35,11 @@ export default function Employees({ db, mutate, notify, printDoc }) {
     return { mine, rets, byPay, total: mine.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0) };
   }, [db.sales, shiftEmp, shiftDate]);
   const ckKpis = useMemo(() => cashierKpis(db), [db]);
+  const commissions = useMemo(() => ckKpis.map((k) => {
+    const e = db.employees.find((x) => x.id === k.cashierId);
+    const pct = Math.min(100, Math.max(0, Number(e?.commissionPct) || 0));
+    return { employeeId: k.cashierId, name: e?.name || k.cashierName, profit: k.profit, pct, due: Math.round((k.profit * pct / 100) * 100) / 100 };
+  }).filter((c) => c.pct > 0), [ckKpis, db.employees]);
   const exc = useMemo(() => posExceptions(db, 30), [db]);
   const labour = useMemo(() => labourProductivity(db, 30), [db]);
   const labourMap = useMemo(() => new Map(labour.map((l) => [l.employeeId, l])), [labour]);
@@ -56,7 +61,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الموظف', 'err');
-    const payload = { ...form, salary: parseFloat(form.salary) || 0 };
+    const payload = { ...form, salary: parseFloat(form.salary) || 0, commissionPct: Math.min(100, Math.max(0, parseFloat(form.commissionPct) || 0)) };
     if (form.id) mutate((d) => { const e = d.employees.find((x) => x.id === form.id); if (e) Object.assign(e, payload); });
     else mutate((d) => d.employees.push({ ...payload, id: uid('emp') }));
     notify('تم حفظ الموظف ✅'); setForm(null);
@@ -75,7 +80,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
       <div className="card">
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}>👔 الموظفون والصلاحيات</h3>
-          <button type="button" className="btn sm" onClick={() => setForm({ name: '', role: 'كاشير', phone: '', salary: '', shift: 'صباحي', pin: '', hireDate: todayStr(), active: true })}>➕ موظف جديد</button>
+          <button type="button" className="btn sm" onClick={() => setForm({ name: '', role: 'كاشير', phone: '', salary: '', commissionPct: '', shift: 'صباحي', pin: '', hireDate: todayStr(), active: true })}>➕ موظف جديد</button>
         </div>
         <div className="tbl-wrap"><table>
           <thead><tr><th>الموظف</th><th>الدور</th><th>الوردية</th><th>الموبايل</th><th>الراتب الشهري</th><th>تاريخ التعيين</th><th>الحالة</th><th>إجراءات</th></tr></thead>
@@ -133,7 +138,24 @@ export default function Employees({ db, mutate, notify, printDoc }) {
           </div>
         </div>
 
-        <div className="card" style={{ marginBottom: 0 }}>
+                  <div className="card">
+            <h3 style={{ marginTop: 0 }}>💰 عمولات الموظفين من الربح (آخر ٣٠ يوماً)</h3>
+            {commissions.length === 0 ? (
+              <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.9, margin: 0 }}>لا عمولات مفعّلة بعد — افتح تعديل أي موظف وضَع «عمولة من الربح ٪» وستظهر مستحقاته هنا تلقائياً كلما باع.</p>
+            ) : (
+              <div className="tbl-wrap"><table>
+                <thead><tr><th>الموظف</th><th>ربحه المحقق</th><th>النسبة</th><th>العمولة المستحقة</th></tr></thead>
+                <tbody>
+                  {commissions.map((c) => (
+                    <tr key={c.employeeId}><td><b>{c.name}</b></td><td>{money(c.profit)}</td><td>{num(c.pct, 1)}٪</td><td><span className="badge gold">{money(c.due)}</span></td></tr>
+                  ))}
+                  <tr><td colSpan={3}><b>إجمالي المستحق</b></td><td><b>{money(commissions.reduce((a, c) => a + c.due, 0))}</b></td></tr>
+                </tbody>
+              </table></div>
+            )}
+          </div>
+
+<div className="card" style={{ marginBottom: 0 }}>
           <h3>🚨 استثناءات الكاشير (EBR) — آخر {num(exc.days, 0)} يوماً</h3>
           <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
             المرتجعات والخصومات فوق ٢٠٪ لكل ١٠٠٠ فاتورة — منهجية منع الانكماش العالمية تراجع الأعلى انحرافاً عن زملائه دورياً؛ الاستثناء قرينة للمراجعة لا إدانة.
@@ -190,6 +212,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <Field label="الدور / الوظيفة"><select className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
             <Field label="الموبايل"><input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <Field label="الراتب الشهري (ج.م)"><input className="input" type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} /></Field>
+            <Field label="عمولة من الربح ٪ (اختياري)"><input className="input" type="number" min="0" max="100" step="0.5" value={form.commissionPct ?? ''} onChange={(e) => setForm({ ...form, commissionPct: e.target.value })} placeholder="٠ = بدون عمولة" /></Field>
             <Field label="الوردية"><select className="select" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}><option>صباحي</option><option>مسائي</option><option>ليلي</option></select></Field>
             <Field label="تاريخ التعيين"><input className="input" type="date" value={form.hireDate || ''} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} /></Field>
             <Field label="رمز PIN الموظف (اختياري)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>

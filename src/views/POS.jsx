@@ -186,7 +186,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     if (nextQty > stock) { notify(`المخزون المتاح من «${p.name}» هو ${num(stock, 1)} فقط`, 'err'); return false; }
     applyCart(ex
       ? cartRef.current.map((c) => c.productId === p.id ? { ...c, qty: nextQty } : c)
-      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: promoPriceOf(p), cost: p.cost || 0, ...(isPromoActive(p) ? { promo: true } : {}) }]);
+      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: (customer?.type === 'جملة' && Number(p.wholesale) > 0 ? Math.min(promoPriceOf(p), Number(p.wholesale)) : promoPriceOf(p)), cost: p.cost || 0, ...(isPromoActive(p) ? { promo: true } : {}) }]);
     return true;
   };
 
