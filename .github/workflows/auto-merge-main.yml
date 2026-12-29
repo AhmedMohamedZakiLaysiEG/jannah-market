@@ -40,8 +40,9 @@ jobs:
             *) echo "تخطّي: $BRANCH ليس فرع تطوير (arena/*)"; exit 0 ;;
           esac
 
-          # التحقق مما إذا كان الفرع محدثاً بالفعل مع main (لا شيء جديد للدمج)
-          if git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+          # التحقق مما إذا كان الفرع محدثاً بالفعل مع main (لا شيء جديد للدمج):
+          # HEAD كـ ancestor لـ origin/main يعني أن كل تغييرات الفرع موجودة بالفعل في main.
+          if git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
             echo "تخطّي: $BRANCH محدث بالفعل مع main."
             exit 0
           fi
