@@ -1584,3 +1584,13 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 @media (prefers-reduced-motion:reduce){
   .set-dot.todo,.set-dirty-dot,.toast::after{animation:none !important}
 }
+
+/* ─── 2.30.0 مصفوفة صلاحيات الأدوار ─── */
+.matrix-wrap td{text-align:center}
+.matrix-wrap td:first-child{text-align:right;white-space:nowrap}
+.matrix-wrap th{text-align:center;font-size:11.5px}
+.matrix-wrap th:first-child{text-align:right}
+.perm-check{width:21px;height:21px;accent-color:var(--green);cursor:pointer;vertical-align:middle;transition:transform .12s ease}
+.perm-check:hover{transform:scale(1.15)}
+.perm-check:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+@media (max-width:860px){.matrix-wrap td:first-child{position:sticky;inset-inline-start:0;background:var(--card);z-index:1}}

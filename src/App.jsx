@@ -5,9 +5,9 @@ import { productAlerts, money, num } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
 import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
-import { diffAudit } from './lib/audit.js';
+import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
-import { verifyPin } from './lib/auth.js';
+import { verifyPin, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -140,7 +140,7 @@ function LockScreen({ storeName, tryUnlock }) {
         <img className="lock-logo" src="./logo.png" alt="" />
         <div className="lock-ic" aria-hidden="true">🔒</div>
         <h2 style={{ margin: '6px 0 2px' }}>{storeName || 'جنة ماركت'}</h2>
-        <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>التطبيق مقفل — أدخل الرقم السري لفتحه ومتابعة الشغل</p>
+        <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>التطبيق مقفل — أدخل رقم المالك السري للدخول الكامل، أو PIN موظفك للدخول بصلاحيات دورك</p>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <input
             className="input" type="password" inputMode="numeric" autoFocus autoComplete="off"
@@ -168,7 +168,15 @@ export default function App() {
   const [db, setDb] = useState(loadDB);
   const dbRef = useRef(db);
   const [locked, setLocked] = useState(() => { try { return !!db.settings.appPinHash && sessionStorage.getItem('jm-unlocked') !== '1'; } catch { return !!db.settings.appPinHash; } });
-  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } setLocked(true); };
+  const [currentEmp, setCurrentEmp] = useState(() => { try { const e = JSON.parse(sessionStorage.getItem('jm-current-employee') || 'null'); return e && e.id ? e : null; } catch { return null; } });
+  const applyEmployee = (emp) => {
+    setCurrentEmp(emp);
+    try {
+      if (emp) sessionStorage.setItem('jm-current-employee', JSON.stringify({ id: emp.id, name: emp.name, role: emp.role }));
+      else sessionStorage.removeItem('jm-current-employee');
+    } catch { }
+  };
+  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); sessionStorage.removeItem('jm-current-employee'); } catch { } setCurrentEmp(null); setLocked(true); };
   const [view, setView] = useState('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem('jannah-nav-collapsed-v1') === '1'; } catch { return false; } });
   const toggleNavCollapsed = () => setNavCollapsed((v) => { const nv = !v; try { localStorage.setItem('jannah-nav-collapsed-v1', nv ? '1' : '0'); } catch { } return nv; });
@@ -395,7 +403,8 @@ export default function App() {
     try {
       const events = diffAudit(prev, db);
       if (events.length) {
-        const nd = { ...db, auditLog: [...(db.auditLog || []), ...events].slice(-800) };
+        const chainedEvents = chainAuditEvents(db.auditLog || [], events);
+        const nd = { ...db, auditLog: [...(db.auditLog || []), ...chainedEvents].slice(-800) };
         prevDbRef.current = nd; dbRef.current = nd; setDb(nd);
       }
     } catch { }
@@ -408,9 +417,14 @@ export default function App() {
     setDb(normalized);
   };
 
+  const canView = (id) => {
+    if (!currentEmp || id === 'assistant') return true;
+    return roleCan(currentEmp.role, id, dbRef.current.settings?.rolePermissions);
+  };
   const go = (v) => {
     if (v === 'assistant') { setAssistantOpen(true); return; }
     if (!TITLES[v]) return;
+    if (!canView(v)) { notify(`⛔ صلاحيات دورك «${currentEmp.role}» لا تسمح بفتح هذا القسم — راجع الإدارة إن لزم`, 'err'); return; }
     setView(v); window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -685,7 +699,7 @@ export default function App() {
 
   const paletteItems = useMemo(() => {
     const q = normalizeArabic(paletteQuery.trim());
-    const views = NAV.filter((n) => n.id !== 'assistant').map((n) => ({ kind: 'view', id: n.id, icon: n.icon, title: n.label, hint: 'قسم' }));
+    const views = NAV.filter((n) => n.id !== 'assistant' && canView(n.id)).map((n) => ({ kind: 'view', id: n.id, icon: n.icon, title: n.label, hint: 'قسم' }));
     const actions = [
       { kind: 'action', id: 'act-pos', icon: '🛒', title: 'فتح الكاشير الآن', hint: 'إجراء سريع', action: 'pos' },
       { kind: 'action', id: 'act-sync', icon: '☁️', title: syncInfo.enabled ? 'مزامنة الآن' : 'فتح إعدادات المزامنة', hint: 'إجراء سريع', action: 'sync' },
@@ -710,7 +724,7 @@ export default function App() {
     const custs = db.customers.filter((c) => normalizeArabic(c.name || '').includes(q) || String(c.phone || '').includes(q)).slice(0, 5)
       .map((c) => ({ kind: 'customer', id: c.id, icon: '👤', title: c.name, hint: c.phone || 'عميل' }));
     return [...matchedActions, ...prods, ...custs, ...views.filter((v) => !taken.has(v.id) && match(v.title))];
-  }, [db, paletteQuery, recentViews, syncInfo.enabled, themeMode, theme]);
+  }, [db, paletteQuery, recentViews, syncInfo.enabled, themeMode, theme, currentEmp]);
   const choosePaletteItem = (it) => {
     if (!it) return;
     setPaletteOpen(false);
@@ -728,14 +742,29 @@ export default function App() {
     else { setPosJump({ id: it.id, nonce: Date.now() }); go('pos'); }
   };
 
-  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), openPalette: () => { setMenuOpen(false); setPaletteOpen(true); }, askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode, uiPrefs, setUiPrefs };
+  const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), openPalette: () => { setMenuOpen(false); setPaletteOpen(true); }, askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode, uiPrefs, setUiPrefs, currentEmp };
 
   if (locked && db.settings.appPinHash) {
     return (
       <LockScreen
         storeName={db.settings.storeName}
         tryUnlock={(pin) => {
-          if (verifyPin(pin, db.settings.appPinHash)) { try { sessionStorage.setItem('jm-unlocked', '1'); } catch { } setLocked(false); return true; }
+          if (verifyPin(pin, db.settings.appPinHash)) {
+            applyEmployee(null);
+            try { sessionStorage.setItem('jm-unlocked', '1'); } catch { }
+            setLocked(false);
+            notify('👑 مرحباً بعودتك — دخول المالك بصلاحيات كاملة');
+            return true;
+          }
+          const emp = employeeByPin(db, pin);
+          if (emp) {
+            applyEmployee(emp);
+            try { sessionStorage.setItem('jm-unlocked', '1'); } catch { }
+            setLocked(false);
+            if (!roleCan(emp.role, 'dashboard', db.settings.rolePermissions)) setView(firstAccessibleView(emp.role, db.settings.rolePermissions));
+            notify(`👤 مرحباً ${emp.name} — تعمل الآن بدور «${emp.role}» وصلاحياته`);
+            return true;
+          }
           return false;
         }}
       />
@@ -755,7 +784,7 @@ export default function App() {
           </div>
         </div>
         <nav className="nav">
-          {NAV.map((n) => (
+          {NAV.filter((n) => canView(n.id)).map((n) => (
             <Fragment key={n.id}>
               {n.grp && <div className="nav-grp">{n.grp}</div>}
               <button className={view === n.id ? 'active' : ''} aria-current={view === n.id ? 'page' : undefined} title={n.label} onClick={() => (n.id === 'assistant' ? setAssistantOpen(true) : go(n.id))}>
@@ -843,12 +872,16 @@ export default function App() {
 
 
       <nav className="bottombar" aria-label="التنقل الرئيسي بالموبايل">
-        <button type="button" className={`bb-btn ${view === 'dashboard' ? 'on' : ''}`} aria-current={view === 'dashboard' ? 'page' : undefined} onClick={() => go('dashboard')}>
-          <span className="bic">🏠</span><span>الرئيسية</span>
-        </button>
-        <button type="button" className={`bb-btn ${view === 'products' ? 'on' : ''}`} aria-current={view === 'products' ? 'page' : undefined} onClick={() => go('products')}>
-          <span className="bic">📦</span><span>الأصناف</span>
-        </button>
+        {canView('dashboard') && (
+          <button type="button" className={`bb-btn ${view === 'dashboard' ? 'on' : ''}`} aria-current={view === 'dashboard' ? 'page' : undefined} onClick={() => go('dashboard')}>
+            <span className="bic">🏠</span><span>الرئيسية</span>
+          </button>
+        )}
+        {canView('products') && (
+          <button type="button" className={`bb-btn ${view === 'products' ? 'on' : ''}`} aria-current={view === 'products' ? 'page' : undefined} onClick={() => go('products')}>
+            <span className="bic">📦</span><span>الأصناف</span>
+          </button>
+        )}
         <div className={`bb-pos-wrap${view === 'pos' ? ' on' : ''}`}>
           <button type="button" className="bb-pos" onClick={() => go('pos')} aria-label="الكاشير — نقطة البيع">🛒</button>
           <span className="bb-pos-lbl">الكاشير</span>
@@ -885,7 +918,7 @@ export default function App() {
               </div>
             )}
             <div className="menu-grid">
-              {NAV.map((n) => (
+              {NAV.filter((n) => canView(n.id)).map((n) => (
                 <button type="button" key={n.id} className={`menu-item ${view === n.id && n.id !== 'assistant' ? 'on' : ''}`} onClick={() => { setMenuOpen(false); if (n.id === 'assistant') setAssistantOpen(true); else go(n.id); }}>
                   <span className="mic">{n.icon}</span>
                   <span>{n.label}</span>

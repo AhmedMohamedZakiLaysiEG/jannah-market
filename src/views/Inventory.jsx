@@ -35,19 +35,24 @@ export default function Inventory({ db, mutate, notify }) {
   const createSuggestedOrders = () => {
     const { groups, skipped } = groupSuggestedOrders(repl.rows);
     if (!groups.length) return notify(skipped.length ? `الأصناف المقترحة (${skipped.length}) بلا مورد سابق — حدّد موردها من استلامات سابقة أو أضفها يدوياً` : 'لا توصيات شراء حالياً — المخزون يكفي فوق نقطة إعادة الطلب', 'err');
+    let awaiting = 0;
     mutate((d) => {
+      const apprThresh = Number(d.settings.poApprovalThreshold) || 0;
       groups.forEach((g) => {
         const total = Math.round(g.items.reduce((a, it) => a + it.qty * it.cost, 0) * 100) / 100;
+        const needsApproval = !!d.settings.requirePoApproval && !(apprThresh > 0 && total <= apprThresh);
+        if (needsApproval) awaiting += 1;
         d.purchases.push({
           id: uid('po'), poNo: `PO-${d.settings.purchaseSeq}`, date: new Date().toISOString(),
-          supplierId: g.supplierId, status: 'قيد الانتظار', paid: 0, total,
-          notes: 'أمر شراء تلقائي من توصيات الشراء العلمية (2.19)',
+          supplierId: g.supplierId, status: needsApproval ? 'بانتظار الاعتماد' : 'قيد الانتظار', paid: 0, total,
+          approvedBy: !needsApproval && d.settings.requirePoApproval && apprThresh > 0 ? 'اعتماد تلقائي — تحت حد القيمة 👨‍💼' : '',
+          notes: 'أمر شراء مجمّع تلقائياً من توصيات التوريد العلمية',
           items: g.items.map((it) => ({ ...it, expiry: '', returnedQty: 0 })),
         });
         d.settings.purchaseSeq += 1;
       });
     });
-    notify(`أُنشئ ${num(groups.length, 0)} أمر شراء مجمّع بالمورد من التوصيات 🚚${skipped.length ? ` (تُرك ${num(skipped.length, 0)} صنف بلا مورد سابق)` : ''}`);
+    notify(`أُنشئ ${num(groups.length, 0)} أمر شراء مجمّع بالمورد من التوصيات 🚚${awaiting ? ` — منها ${num(awaiting, 0)} بانتظار اعتماد المدير 👨‍💼` : ''}${skipped.length ? ` (تُرك ${num(skipped.length, 0)} صنف بلا مورد محدد)` : ''}`);
   };
   const markdown = (prod, pct) => {
     const newPrice = Math.round((Number(prod.price) || 0) * (1 - pct / 100) * 100) / 100;

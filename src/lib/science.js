@@ -862,3 +862,135 @@ export function invoiceSequenceAudit(db) {
   }
   return { count: nums.length, min, max, missingCount, missingSample, duplicates };
 }
+
+// ─── بطاقة أداء الموردين (Supplier Scorecard) ───
+// درجة مركبة ٠–١٠٠ من ثلاثة مكونات مقاسة من بيانات النظام نفسه:
+// التسليم في الوقت ٣٥٪ (استلام فعلي خلال زمن التوريد المخطط)، الامتلاء ٣٥٪
+// (المستلم فعلياً ÷ المطلوب بأمر الشراء)، انتظام المهلة ٣٠٪ (انحراف مهل التوريد).
+// كل مكون يتحول لنقاط ٠–١ بين «أرضية» و«هدف» ثم تُوزن المكونات المتاحة.
+const daysBetween = (a, b) => {
+  const x = Date.parse(a || ''), y = Date.parse(b || '');
+  return Number.isFinite(x) && Number.isFinite(y) ? Math.round(((y - x) / 86400000) * 10) / 10 : null;
+};
+
+export function supplierScorecard(db) {
+  const LT = Math.max(1, Number(db?.settings?.leadDays) || 3);
+  const supName = new Map((db?.suppliers || []).map((s) => [s.id, s.name]));
+  const paysBySup = new Map();
+  (db?.cashPayments || []).filter((p) => p.partyType === 'supplier' && p.partyId).forEach((p) => {
+    const a = paysBySup.get(p.partyId) || []; a.push(p); paysBySup.set(p.partyId, a);
+  });
+  const bySup = new Map();
+  (db?.purchases || []).forEach((po) => {
+    if (!po?.supplierId) return;
+    const a = bySup.get(po.supplierId) || []; a.push(po); bySup.set(po.supplierId, a);
+  });
+  const scale = (v, floor, top) => {
+    if (v == null || !Number.isFinite(v)) return null;
+    const t = (Number(v) - floor) / Math.max(0.0001, top - floor);
+    return Math.max(0, Math.min(1, t));
+  };
+  const rows = [...bySup.entries()].map(([supplierId, pos]) => {
+    const received = pos.filter((p) => p.status === 'مستلم');
+    const leads = [];
+    received.forEach((p) => { const l = daysBetween(p.date, p.receivedAt || ''); if (l != null && l >= 0) leads.push(l); });
+    const onTimePct = leads.length ? Math.round((leads.filter((l) => l <= LT).length / leads.length) * 1000) / 10 : null;
+    const avgLead = leads.length ? Math.round((leads.reduce((a, b) => a + b, 0) / leads.length) * 10) / 10 : null;
+    const leadStd = leads.length > 1
+      ? Math.round(Math.sqrt(leads.reduce((a, l) => a + (l - avgLead) ** 2, 0) / leads.length) * 10) / 10
+      : (leads.length === 1 ? 0 : null);
+    let ordQty = 0, gotQty = 0;
+    received.forEach((p) => (p.items || []).forEach((it) => {
+      ordQty += Number(it.qty) || 0;
+      const g = (p.receivedItems || []).find((r) => r.productId === it.productId);
+      gotQty += g ? (Number(g.qty) || 0) : (Number(it.qty) || 0);
+    }));
+    const fillPct = ordQty > 0 ? Math.round((gotQty / ordQty) * 1000) / 10 : null;
+    const payDays = [];
+    received.forEach((p) => {
+      if ((Number(p.paid) || 0) < (Number(p.total) || 0) - 0.01) return;
+      const pay = (paysBySup.get(supplierId) || [])
+        .filter((x) => String(x.notes || '').includes(p.poNo || '§§غير موجود§§'))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+      const d = pay ? daysBetween(p.receivedAt || p.date, pay.date) : null;
+      if (d != null && d >= 0) payDays.push(d);
+    });
+    const avgPayDays = payDays.length ? Math.round((payDays.reduce((a, b) => a + b, 0) / payDays.length) * 10) / 10 : null;
+    const spend = Math.round(pos.reduce((a, p) => a + (Number(p.total) || 0), 0) * 100) / 100;
+    const onTimePts = scale(onTimePct, 70, 100);
+    const fillPts = scale(fillPct, 80, 100);
+    let leadPts = null;
+    if (leadStd != null) leadPts = scale(-leadStd, -7, 0);
+    else if (avgLead != null) leadPts = scale(-avgLead, -(LT * 3), -LT);
+    let score = null;
+    const parts = [[onTimePts, 35], [fillPts, 35], [leadPts, 30]].filter(([v]) => v != null);
+    if (parts.length) {
+      const wsum = parts.reduce((a, [, w]) => a + w, 0);
+      score = Math.round((parts.reduce((a, [v, w]) => a + v * w, 0) / wsum) * 100); // نقاط ٠–١٠٠
+    }
+    const grade = score == null ? null : score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : 'D';
+    return { supplierId, name: supName.get(supplierId) || '—', orders: pos.length, spend, received: received.length, onTimePct, avgLead, leadStd, fillPct, avgPayDays, score, grade };
+  });
+  return rows.sort((a, b) => b.spend - a.spend);
+}
+
+// ─── جودة البيانات (Data Quality) ───
+// اكتمال البيانات التشغيلية الحرجة: باركود، تكلفة، سعر، قسم صالح — وتكرارات ونواقص أطراف.
+export function dataQuality(db) {
+  const prods = (db?.products || []).filter((p) => p && p.active !== false);
+  const catIds = new Set((db?.categories || []).map((c) => c.id));
+  const bcCount = new Map();
+  prods.forEach((p) => { const b = String(p.barcode || '').trim(); if (b) bcCount.set(b, (bcCount.get(b) || 0) + 1); });
+  const dupExtra = [...bcCount.values()].filter((n) => n > 1).reduce((a, n) => a + (n - 1), 0);
+  const complete = prods.filter((p) => String(p.barcode || '').trim() && Number(p.cost) > 0 && Number(p.price) > 0 && catIds.has(p.categoryId)).length;
+  const checks = [
+    { key: 'barcode', label: 'أصناف بلا باركود', count: prods.filter((p) => !String(p.barcode || '').trim()).length },
+    { key: 'dupBarcode', label: 'باركودات مكررة (نسخ إضافية)', count: dupExtra },
+    { key: 'cost', label: 'أصناف بلا تكلفة شراء', count: prods.filter((p) => !(Number(p.cost) > 0)).length },
+    { key: 'price', label: 'أصناف بلا سعر بيع', count: prods.filter((p) => !(Number(p.price) > 0)).length },
+    { key: 'category', label: 'أصناف بلا قسم صالح', count: prods.filter((p) => !catIds.has(p.categoryId)).length },
+    { key: 'negStock', label: 'أصناف بمخزون سالب', count: prods.filter((p) => (Number(p.stock) || 0) < 0).length },
+    { key: 'custPhone', label: 'عملاء بلا رقم هاتف', count: (db?.customers || []).filter((c) => !String(c.phone || '').trim()).length },
+    { key: 'supPhone', label: 'موردون بلا رقم هاتف', count: (db?.suppliers || []).filter((s) => !String(s.phone || '').trim()).length },
+  ];
+  const base = prods.length ? (complete / prods.length) * 100 : 100;
+  const score = Math.max(0, Math.min(100, Math.round(base - dupExtra * 2)));
+  return { score, total: prods.length, complete, checks, issues: checks.reduce((a, c) => a + c.count, 0) };
+}
+
+// ─── قفل الفترة المحاسبية (Period Lock) ───
+export function monthKeyOf(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'object' && typeof v.month === 'string') return v.month;
+  const s = String(v);
+  const m = /^(\d{4}-\d{2})/.exec(s);
+  if (m) return m[1];
+  const d = dayStrOf(s);
+  return d ? d.slice(0, 7) : null;
+}
+
+export function isPeriodClosed(db, dateVal) {
+  const m = monthKeyOf(dateVal);
+  if (!m) return false;
+  return (db?.settings?.closedPeriods || []).some((p) => monthKeyOf(p) === m);
+}
+
+// قائمة فحوص ما قبل إغلاق شهر: تسلسل فواتير، تسويات بنك، مطابقة أعمار ديون، توريد ضريبي
+export function periodCloseChecklist(db, month) {
+  const inv = invoiceSequenceAudit(db);
+  const expectedDays = new Set();
+  (db?.sales || []).forEach((s) => {
+    if (s.payment !== 'بطاقة' && s.payment !== 'محفظة إلكترونية') return;
+    const d = dayStrOf(s.date);
+    if (d && d.startsWith(month)) expectedDays.add(d);
+  });
+  const settled = db?.settings?.bankSettlements || {};
+  const missingDays = [...expectedDays].filter((d) => !settled[d]);
+  const aging = creditAging(db);
+  return [
+    { key: 'seq', label: 'تسلسل أرقام الفواتير سليم', ok: inv.missingCount === 0 && inv.duplicates.length === 0, hint: inv.missingCount ? `${inv.missingCount} رقم ناقص` : (inv.duplicates.length ? `${inv.duplicates.length} تكرار` : '') },
+    { key: 'settle', label: 'تسويات البطاقة مسجلة لأيام الشهر', ok: missingDays.length === 0, hint: missingDays.length ? `${missingDays.length} يوم بلا تسوية` : '' },
+    { key: 'aging', label: 'أعمار الديون مطابقة للأرصدة', ok: Math.abs(aging.diff) < 0.01, hint: Math.abs(aging.diff) >= 0.01 ? `فرق ${Math.round(Math.abs(aging.diff) * 100) / 100}` : '' },
+    { key: 'vat', label: 'الشهر معلّم كمورّد ضريبياً', ok: (db?.settings?.vatFiledMonths || []).includes(month), hint: '' },
+  ];
+}

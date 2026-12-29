@@ -3,6 +3,7 @@ import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
 import { cashierKpis, posExceptions, labourProductivity } from '../lib/science.js';
+import { hashPin } from '../lib/auth.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -61,7 +62,10 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الموظف', 'err');
-    const payload = { ...form, salary: parseFloat(form.salary) || 0, commissionPct: Math.min(100, Math.max(0, parseFloat(form.commissionPct) || 0)) };
+    const existingEmp = form.id ? db.employees.find((x) => x.id === form.id) : null;
+    const existingPin = existingEmp?.pin || '';
+    const keptPin = /^[0-9a-f]{16}$/.test(existingPin) ? existingPin : (existingPin ? hashPin(existingPin) : '');
+    const payload = { ...form, salary: parseFloat(form.salary) || 0, commissionPct: Math.min(100, Math.max(0, parseFloat(form.commissionPct) || 0)), pin: form.pin ? hashPin(form.pin) : keptPin };
     if (form.id) mutate((d) => { const e = d.employees.find((x) => x.id === form.id); if (e) Object.assign(e, payload); });
     else mutate((d) => d.employees.push({ ...payload, id: uid('emp') }));
     notify('تم حفظ الموظف ✅'); setForm(null);
@@ -92,7 +96,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                    <button type="button" className="btn ghost sm" aria-label="تعديل الموظف" onClick={() => setForm({ ...e })}>✏️</button>
+                    <button type="button" className="btn ghost sm" aria-label="تعديل الموظف" onClick={() => setForm({ ...e, pin: '' })}>✏️</button>
                     <button type="button" className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.employees.find((y) => y.id === e.id); if (x) x.active = x.active === false ? true : false; }); notify(e.active === false ? 'تم تفعيل الموظف' : 'تم إيقاف الموظف'); }}>{e.active === false ? 'تفعيل' : 'إيقاف'}</button>
                     <ConfirmButton label="🗑" className="btn danger sm" title={`حذف الموظف «${e.name}»؟`} onConfirm={() => { mutate((d) => { d.employees = d.employees.filter((x) => x.id !== e.id); }); notify('تم حذف الموظف'); }} />
                   </div>
@@ -215,7 +219,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
             <Field label="عمولة من الربح ٪ (اختياري)"><input className="input" type="number" min="0" max="100" step="0.5" value={form.commissionPct ?? ''} onChange={(e) => setForm({ ...form, commissionPct: e.target.value })} placeholder="٠ = بدون عمولة" /></Field>
             <Field label="الوردية"><select className="select" value={form.shift} onChange={(e) => setForm({ ...form, shift: e.target.value })}><option>صباحي</option><option>مسائي</option><option>ليلي</option></select></Field>
             <Field label="تاريخ التعيين"><input className="input" type="date" value={form.hireDate || ''} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} /></Field>
-            <Field label="رمز PIN الموظف (اختياري)"><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
+            <Field label="رمز PIN الموظف (اختياري)" hint="يُخزَّن مشفّراً — به يدخل الموظف التطبيق بصلاحيات دوره فقط (الإعدادات ← صلاحيات الأدوار). عند التعديل اتركه فارغاً للإبقاء على الحالي."><input className="input" value={form.pin || ''} onChange={(e) => setForm({ ...form, pin: e.target.value })} placeholder="اختياري" /></Field>
             <Field label="الحالة"><select className="select" value={form.active === false ? '0' : '1'} onChange={(e) => setForm({ ...form, active: e.target.value === '1' })}><option value="1">نشط</option><option value="0">غير نشط</option></select></Field>
           </div>
           <button type="button" className="btn block" onClick={save}>💾 حفظ الموظف</button>

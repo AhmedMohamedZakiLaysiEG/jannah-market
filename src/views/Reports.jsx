@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
-import { Empty, Stat } from '../components/ui.jsx';
+import { Empty, Stat, ConfirmButton, PinPromptModal } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
-import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport, invoiceSequenceAudit } from '../lib/science.js';
+import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport, invoiceSequenceAudit, periodCloseChecklist } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
 const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
@@ -44,7 +44,7 @@ function Section({ title, headers, rows, printDoc, rangeLabel, notify, storeName
   );
 }
 
-export default function Reports({ db, mutate, printDoc, notify }) {
+export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const kpis = analysis.kpis || {};
   const catProd = useMemo(() => categoryProductivity(db), [db]);
@@ -62,6 +62,20 @@ export default function Reports({ db, mutate, printDoc, notify }) {
       d.settings.vatFiledMonths = arr.includes(m) ? arr.filter((x) => x !== m) : [...arr, m];
     });
     notify('تم تحديث حالة توريد الضريبة 🧾');
+  };
+  const closedOf = (m) => (db.settings.closedPeriods || []).find((pp) => (typeof pp === 'string' ? pp : pp.month) === m);
+  const [reopenFor, setReopenFor] = useState(null);
+  const closePeriod = (m) => {
+    mutate((d) => {
+      const arr = Array.isArray(d.settings.closedPeriods) ? d.settings.closedPeriods : [];
+      if (!arr.some((pp) => (typeof pp === 'string' ? pp : pp.month) === m)) arr.push({ month: m, by: currentEmp?.name || 'الإدارة', at: new Date().toISOString() });
+      d.settings.closedPeriods = arr;
+    });
+    notify(`🔐 أُقفل شهر ${m} محاسبياً — لن تُرحَّل فيه قيود جديدة، وأرقامه مجمّدة كما اعتمدتها`);
+  };
+  const openPeriod = (m) => {
+    mutate((d) => { d.settings.closedPeriods = (d.settings.closedPeriods || []).filter((pp) => (typeof pp === 'string' ? pp : pp.month) !== m); });
+    notify(`🔓 أُعيد فتح شهر ${m} — وثّق سبب إعادة الفتح في سجل التدقيق`);
   };
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
@@ -346,7 +360,34 @@ export default function Reports({ db, mutate, printDoc, notify }) {
         </div>
       </div>
 
-            <div className="card">
+                  <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔐 قفل الفترة المحاسبية — إغلاق الشهر</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          بعد مراجعة الشهر وتسوياته أقفله محاسبياً: يمنع النظام ترحيل أي مصروف أو بند مالي بتاريخ داخل الشهر المقفل وحذف بنوده، فتبقى أرقامه مجمّدة كما اعتمدتها لمحاسبك. إعادة الفتح تتطلب رقم المدير وتُوثَّق تلقائياً في سجل التدقيق. عمود «الفحص» يحذّرك من النواقص قبل الإغلاق.
+        </p>
+        <div className="tbl-wrap"><table>
+          <thead><tr><th>الشهر</th><th>فحص ما قبل الإغلاق</th><th>الحالة</th><th>إجراء</th></tr></thead>
+          <tbody>
+            {vat.rows.map((r) => {
+              const closed = closedOf(r.month);
+              const missing = closed ? [] : periodCloseChecklist(db, r.month).filter((c) => !c.ok);
+              return (
+                <tr key={r.month}>
+                  <td><b>{r.month}</b></td>
+                  <td>{closed ? <span style={{ color: 'var(--muted)' }}>—</span> : missing.length ? <span className="badge warn" title={missing.map((c) => `${c.label}${c.hint ? ` (${c.hint})` : ''}`).join(' · ')}>⚠️ ناقص: {missing.map((c) => c.label).join(' · ')}</span> : <span className="badge ok">✓ جاهز للإغلاق</span>}</td>
+                  <td>{closed ? <span className="badge red">🔐 مقفلة{closed.by ? ` · ${closed.by}` : ''}</span> : <span className="badge grey">مفتوحة</span>}</td>
+                  <td>{closed
+                    ? <button type="button" className="btn ghost sm" onClick={() => { if (db.settings.managerPinHash) setReopenFor(r.month); else openPeriod(r.month); }}>🔓 إعادة فتح</button>
+                    : <ConfirmButton label="🔐 إغلاق الشهر" className="btn sm" title={`إغلاق فترة ${r.month} محاسبياً؟`} text="سيمنع النظام ترحيل المصروفات والبنود المالية بتاريخ داخل هذا الشهر وحذف بنوده. يمكنك إعادة الفتح لاحقاً برقم المدير." onConfirm={() => closePeriod(r.month)} />}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table></div>
+        {reopenFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 إعادة فتح فترة محاسبية" sub={`إعادة فتح شهر ${reopenFor} تتطلب رقم المدير السري وستُوثَّق في سجل التدقيق.`} onClose={() => setReopenFor(null)} onSuccess={() => { const m = reopenFor; setReopenFor(null); openPeriod(m); }} />}
+      </div>
+
+<div className="card">
         <h3 style={{ marginTop: 0 }}>🔢 سلامة تسلسل أرقام الفواتير</h3>
         <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
           أرقام الفواتير متسلسلة بلا فواصل في النظام السليم — أي رقم ناقص قد يعني فاتورة محذوفة أو مستنداً مفقوداً، والتكرار يعني خلل ترقيم. هذا الفحص يمسح كل فواتيرك الآن.

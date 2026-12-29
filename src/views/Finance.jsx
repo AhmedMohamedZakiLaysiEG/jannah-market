@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, todayStr, addDays, dayStrOf } from '../lib/utils.js';
-import { dailyClose, dailyCloseText } from '../lib/science.js';
+import { dailyClose, dailyCloseText, isPeriodClosed } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartExpense } from '../lib/smart.js';
 import { shiftTotals, varianceOf, cashierVarianceTrend, isOpenShift } from '../lib/shifts.js';
@@ -116,6 +116,7 @@ export default function Finance({ db, mutate, notify }) {
     if (!form.title.trim()) return notify('اكتب اسم البند', 'err');
     const amt = parseFloat(form.amount);
     if (!(amt > 0)) return notify('أدخل مبلغاً صحيحاً أكبر من صفر', 'err');
+    if (isPeriodClosed(db, form.date)) return notify('⛔ هذا الشهر مقفل محاسبياً — لا يمكن ترحيل بند بتاريخ داخله. أعد فتح الفترة من «التقارير ← قفل الفترة» إن لزم.', 'err');
     const payload = { ...form, amount: Math.round(amt * 100) / 100 };
     if (form.id) mutate((d) => { const e = d.expenses.find((x) => x.id === form.id); if (e) Object.assign(e, payload); });
     else mutate((d) => d.expenses.push({ ...payload, id: uid('exp') }));
@@ -273,7 +274,7 @@ export default function Finance({ db, mutate, notify }) {
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                       <button type="button" className="btn ghost sm" aria-label="تعديل البند" onClick={() => setForm({ ...e })}>✏️</button>
-                      <ConfirmButton label="🗑" className="btn danger sm" title="حذف هذا البند؟" onConfirm={() => { mutate((d) => { d.expenses = d.expenses.filter((x) => x.id !== e.id); }); notify('تم الحذف وتحديث الخزنة'); }} />
+                      <ConfirmButton label="🗑" className="btn danger sm" title="حذف هذا البند؟" onConfirm={() => { if (isPeriodClosed(db, e.date)) return notify('⛔ هذا البند داخل فترة مقفلة محاسبياً — لا يمكن حذفه. أعد فتح الفترة أولاً من التقارير.', 'err'); mutate((d) => { d.expenses = d.expenses.filter((x) => x.id !== e.id); }); notify('تم الحذف وتحديث الخزنة'); }} />
                     </div>
                   </td>
                 </tr>

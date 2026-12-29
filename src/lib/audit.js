@@ -3,6 +3,7 @@
 // فواتير جديدة/محذوفة، أوامر شراء واستلام، فتح/إغلاق ورديات، تغيّر أسعار مجمّع،
 // تسويات مخزون يدوية، واستبدال قاعدة البيانات. يُدمج بالاتحاد عند المزامنة.
 import { uid, money } from './utils.js';
+import { hashPin } from './auth.js';
 
 export const AUDIT_TYPES = {
   sale: '🧾 مبيعات', ret: '↩️ مرتجعات', po: '🚚 مشتريات', shift: '🧾 ورديات الخزنة',
@@ -87,6 +88,8 @@ export function diffAudit(prev, next) {
   if (P.settings?.taxRate !== N.settings?.taxRate) stChanged.push(`ضريبة ${P.settings?.taxRate}٪ ← ${N.settings?.taxRate}٪`);
   if (P.settings?.storeName !== N.settings?.storeName) stChanged.push(`اسم المتجر ← ${N.settings?.storeName || ''}`);
   if (P.settings?.taxIncluded !== N.settings?.taxIncluded) stChanged.push(`الضريبة ضمن السعر ${N.settings?.taxIncluded ? 'مفعّلة' : 'مضافة'}`);
+  if ((P.settings?.closedPeriods || []).length !== (N.settings?.closedPeriods || []).length) stChanged.push(`الفترات المحاسبية المقفلة: ${(P.settings?.closedPeriods || []).length} ← ${(N.settings?.closedPeriods || []).length} شهر`);
+  if (JSON.stringify(P.settings?.rolePermissions || null) !== JSON.stringify(N.settings?.rolePermissions || null)) stChanged.push('مصفوفة صلاحيات الأدوار');
   if (stChanged.length) push('settings', 'تغيّر إعداد أساسي', stChanged.join('؛ '));
 
   return ev.slice(0, 25);
@@ -97,6 +100,49 @@ export function auditReportText(list, storeName) {
   [...(list || [])].reverse().forEach((e) => {
     lines.push(`${e.date} — ${AUDIT_TYPES[e.type] || e.type}: ${e.label}${e.detail ? ` — ${e.detail}` : ''}`);
   });
-  lines.push('', 'السجل يُشتق تلقائياً من جميع التعديلات على البيانات ويُزامَن بين الأجهزة.');
+  const v = verifyAuditChain(list || []);
+  lines.push('', `سلامة سلسلة التجزئة: ${v.ok ? 'سليمة ✓' : `مكسورة عند الحدث رقم ${v.brokenIndex + 1}`} (${v.checked} حدث موثّق بالسلسلة، ${v.legacy} تراثي قبل التفعيل، ${v.forks} تفرع دمج)`);
+  lines.push('السجل يُشتق تلقائياً من جميع التعديلات على البيانات ويُزامَن بين الأجهزة.');
   return lines.join('\n');
+}
+
+// ─── سلسلة التجزئة المقاومة للعبث (Hash Chain) ───
+// كل حدث جديد يحمل بصمة (hash) محسوبة من بصمة سابقه + محتواه: أي تعديل أو حذف
+// لأي حدث قديم يكسر السلسلة عند موضعه ويُكشف بالتحقق فوراً. الأحداث القديمة
+// (قبل التفعيل) تُحتسب «تراثية» ولا تُعتبر كسراً. عند دمج جهازين قد تتفرع
+// السلسلة (حدثان بprev نفسه) فتُعامل كنقطة تفرع مشروعة لا كعبث.
+const chainPayload = (e, prev) => [prev || '', e.date || '', e.type || '', e.label || '', e.detail || ''].join('|');
+
+export function chainAuditEvents(existing, fresh) {
+  let prev = '';
+  for (let i = (existing || []).length - 1; i >= 0; i--) { if (existing[i]?.hash) { prev = existing[i].hash; break; } }
+  return (fresh || []).map((e) => {
+    const chained = { ...e, prev };
+    chained.hash = hashPin(chainPayload(chained, prev));
+    prev = chained.hash;
+    return chained;
+  });
+}
+
+export function verifyAuditChain(list) {
+  const arr = list || [];
+  let anchor = false, lastHash = null, checked = 0, legacy = 0, forks = 0, brokenIndex = -1;
+  const seen = new Set();
+  for (let i = 0; i < arr.length; i++) {
+    const e = arr[i];
+    if (!e?.hash) { legacy++; continue; }
+    if (!anchor) {
+      anchor = true;
+      if (hashPin(chainPayload(e, e.prev || '')) !== e.hash) { brokenIndex = i; break; }
+      checked++; seen.add(e.hash); lastHash = e.hash;
+      continue;
+    }
+    if (e.prev !== lastHash) {
+      if (seen.has(e.prev)) forks++; // تفرع دمج أجهزة متزامنة — مشروع
+      else { brokenIndex = i; break; }
+    }
+    if (hashPin(chainPayload(e, e.prev || '')) !== e.hash) { brokenIndex = i; break; }
+    checked++; seen.add(e.hash); lastHash = e.hash;
+  }
+  return { ok: brokenIndex < 0, checked, legacy, forks, brokenIndex, total: arr.length };
 }

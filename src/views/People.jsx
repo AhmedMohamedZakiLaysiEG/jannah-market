@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
-import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats, creditAging } from '../lib/science.js';
+import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats, creditAging, supplierScorecard } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
@@ -121,6 +121,7 @@ export default function People({ db, mutate, notify }) {
   ].filter(Boolean).join('\n') : '';
 
   const aging = useMemo(() => creditAging(db), [db]);
+  const supScores = useMemo(() => supplierScorecard(db), [db]);
   return (
     <div>
       <div className="tabs">
@@ -255,6 +256,7 @@ export default function People({ db, mutate, notify }) {
           )}
         </div>
       ) : (
+        <>
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
             <h3 style={{ margin: 0 }}>الموردون — مستحقات وكشف حساب</h3>
@@ -291,6 +293,35 @@ export default function People({ db, mutate, notify }) {
             </tbody>
           </table></div>
         </div>
+
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3 style={{ marginTop: 0 }}>🏆 بطاقة أداء الموردين (Scorecard)</h3>
+          <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+            درجة مركبة من بيانات الاستلام الفعلية: التسليم في الوقت ٣٥٪ (استلام خلال زمن التوريد المخطط {num(Number(db.settings.leadDays) || 3, 0)} أيام) + الامتلاء ٣٥٪ (المستلم ÷ المطلوب) + انتظام المهلة ٣٠٪. التصنيف: <b>A</b> ممتاز (٨٥+) · <b>B</b> جيد (٧٠+) · <b>C</b> مقبول (٥٥+) · <b>D</b> يحتاج مراجعة. راجِع المورد C/D فصلياً بخطة تحسين موثقة بدل الإحساس.
+          </p>
+          {supScores.length === 0 ? (
+            <Empty icon="🚚" text="لا مشتريات مسجلة بعد — ستظهر بطاقات الأداء مع أول الاستلامات" />
+          ) : (
+            <div className="tbl-wrap"><table>
+              <thead><tr><th>المورد</th><th>أوامر / مستلمة</th><th>مشترياتنا منه</th><th>في الوقت</th><th>الامتلاء</th><th>متوسط المهلة</th><th>سدادنا له</th><th>الدرجة</th></tr></thead>
+              <tbody>
+                {supScores.map((r) => (
+                  <tr key={r.supplierId}>
+                    <td><b>{r.name}</b></td>
+                    <td>{num(r.orders, 0)} / {num(r.received, 0)}</td>
+                    <td>{money(r.spend)}</td>
+                    <td>{r.onTimePct == null ? '—' : <span className={`badge ${r.onTimePct >= 95 ? 'ok' : r.onTimePct >= 80 ? 'gold' : 'red'}`}>{num(r.onTimePct, 1)}٪</span>}</td>
+                    <td>{r.fillPct == null ? '—' : <span className={`badge ${r.fillPct >= 98 ? 'ok' : r.fillPct >= 90 ? 'gold' : 'red'}`}>{num(r.fillPct, 1)}٪</span>}</td>
+                    <td>{r.avgLead == null ? '—' : `${num(r.avgLead, 1)} يوم`}</td>
+                    <td>{r.avgPayDays == null ? '—' : `${num(r.avgPayDays, 0)} يوم`}</td>
+                    <td>{r.score == null ? <span className="badge grey">غير مقيّم</span> : <span className={`badge ${r.grade === 'A' ? 'ok' : r.grade === 'B' ? 'gold' : r.grade === 'C' ? 'warn' : 'red'}`}>{r.grade} · {num(r.score, 0)}</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          )}
+        </div>
+        </>
       )}
 
       {custForm && (

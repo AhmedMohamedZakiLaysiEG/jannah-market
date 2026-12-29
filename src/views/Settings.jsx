@@ -6,15 +6,16 @@ import { Modal, Empty, Field, ConfirmButton, Segmented } from '../components/ui.
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { idbGet } from '../lib/idb.js';
-import { hashPin, verifyPin } from '../lib/auth.js';
-import { AUDIT_TYPES, auditReportText } from '../lib/audit.js';
+import { hashPin, verifyPin, normalizeRoleMatrix, VIEW_PERMISSIONS, ROLE_NAMES } from '../lib/auth.js';
+import { AUDIT_TYPES, auditReportText, verifyAuditChain } from '../lib/audit.js';
+import { dataQuality } from '../lib/science.js';
 import { getOtaStatus, checkAndDownloadOta, rollbackOtaNow, compareVersions } from '../lib/ota.js';
 import { APP_VERSION } from '../lib/version.js';
 import { normalizeArabic } from '../lib/assistant.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
-export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
+export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, currentEmp, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
   const [form, setForm] = useState({ ...db.settings });
   const [couponForm, setCouponForm] = useState(null);
   const importRef = useRef(null);
@@ -74,7 +75,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const SET_TABS = [
     { key: 'store', label: '🏪 المتجر والمظهر', count: 5 },
     { key: 'sync', label: '☁️ التزامن والنسخ الاحتياطي', count: 4 },
-    { key: 'security', label: '🔒 الأمان والاعتماد', count: 3 },
+    { key: 'security', label: '🔒 الأمان والاعتماد', count: 4 },
     { key: 'system', label: '⚙️ النظام والذكاء', count: 4 },
   ];
   const SET_SECTIONS = {
@@ -89,6 +90,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', desc: 'رفع دوري تلقائي لنسخك إلى درايف', kws: 'جوجل درايف سحابة رفع تلقائي google درايف' },
     appLock: { tab: 'security', title: 'قفل التطبيق برقم سري', desc: 'حماية فتح التطبيق برقم سري', kws: 'قفل رقم سري أمان حماية كلمة مرور' },
     managerSec: { tab: 'security', title: 'اعتماد المدير للعمليات الحساسة', desc: 'فصل مهام وحدود اعتماد مؤسسية', kws: 'اعتماد مدير خصومات مرتجعات موافقة صلاحية فصل مهام حدود' },
+    roleSec: { tab: 'security', title: 'صلاحيات الأدوار — من يرى ماذا', desc: 'مصفوفة صلاحيات لكل دور وظيفي عند دخول الموظفين بـPIN', kws: 'صلاحيات أدوار rbac مصفوفة من يرى ماذا كاشير محاسب أمين مخزن موظف دخول pin وصول أقسام' },
     auditSec: { tab: 'security', title: 'سجل التدقيق', desc: 'من فعل ماذا ومتى — تلقائياً', kws: 'سجل تدقيق أحداث من فعل ماذا متى مراقبة تاريخ' },
     janaSec: { tab: 'system', title: 'جنة مستشارتك الذكية', desc: 'حالة النماذج السحابية والمساعد الذكي', kws: 'جنة مساعد ذكاء اصطناعي نماذج محادثة مستشارة' },
     planningSec: { tab: 'system', title: 'التخطيط والمخزون العلمي', desc: 'زمن التوريد وكلفة الطلب والحيازة والهدف الشهري', kws: 'تخطيط مخزون علمي هدف شهري توريد طلب شراء كلفة حيازة' },
@@ -128,6 +130,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     }, 90);
   };
   const dbSizeMB = useMemo(() => { try { return JSON.stringify(db).length / 1048576; } catch { return 0; } }, [db]);
+  const dq = useMemo(() => dataQuality(db), [db]);
   const lastSnapAt = snapshots.reduce((m, sn) => Math.max(m, Number(sn?.at) || 0), 0);
   const savePlan = (silent = false) => {
     const leadDays = Math.round(parseFloat(planForm.leadDays) || 0);
@@ -147,6 +150,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [sensRet, setSensRet] = useState(String(db.settings.sensitiveReturnValue ?? 5000));
   const [reqApproval, setReqApproval] = useState(!!db.settings.requirePoApproval);
   const [poThresh, setPoThresh] = useState(String(db.settings.poApprovalThreshold ?? 0));
+  const [roleDraft, setRoleDraft] = useState(() => normalizeRoleMatrix(db.settings.rolePermissions));
   const pinActive = !!db.settings.appPinHash;
   // ─── مؤشر جاهزية الإعدادات + حالة كل قسم + كشف التغييرات غير المحفوظة ───
   const readinessItems = [
@@ -174,6 +178,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       case 'driveSec': { const ok = Boolean(db.settings.lastDriveBackup); return { done: ok, label: ok ? 'آخر رفع محفوظ' : db.settings.driveClientId ? 'جاهز للرفع' : 'غير مربوط' }; }
       case 'appLock': return { done: pinActive, label: pinActive ? 'مفعّل' : 'معطّل' };
       case 'managerSec': return { done: managerPinActive, label: managerPinActive ? 'مفعّل' : 'معطّل' };
+      case 'roleSec': { const custom = JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions)) !== JSON.stringify(normalizeRoleMatrix(null)); return { done: custom ? true : null, label: custom ? 'مصفوفة مخصّصة' : 'الافتراضيات' }; }
       case 'auditSec': return { done: (db.auditLog || []).length > 0, label: `${num((db.auditLog || []).length, 0)} حدث` };
       case 'janaSec': { const ok = (assistantProviders || []).some((pp) => pp.configured); return { done: ok, label: ok ? 'سحابي متاح' : 'المحلي يعمل' }; }
       case 'planningSec': return { done: Number(db.settings.monthlyTarget) > 0, label: Number(db.settings.monthlyTarget) > 0 ? 'هدف محدد' : 'بلا هدف شهري' };
@@ -187,7 +192,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const planDirty = Number(planForm.leadDays) !== Number(db.settings.leadDays ?? 3) || Number(planForm.orderCost) !== Number(db.settings.orderCost ?? 50) || Number(planForm.holdingPct) !== Number(db.settings.holdingPct ?? 25) || Number(planForm.monthlyTarget) !== Number(db.settings.monthlyTarget ?? 0);
   const sensDirty = !sameVal(sensDisc, db.settings.sensitiveDiscountPct ?? 30) || !sameVal(sensRet, db.settings.sensitiveReturnValue ?? 5000) || reqApproval !== !!db.settings.requirePoApproval || !sameVal(poThresh, db.settings.poApprovalThreshold ?? 0);
   const driveDirty = String(driveForm.driveClientId || '').trim() !== String(db.settings.driveClientId || '').trim() || Number(driveForm.driveIntervalHours) !== Number(db.settings.driveIntervalHours || 24);
-  const dirtyGroups = [storeDirty && 'المتجر والولاء', planDirty && 'التخطيط العلمي', sensDirty && 'حدود الاعتماد', driveDirty && 'نسخ درايف'].filter(Boolean);
+  const roleDirty = JSON.stringify(roleDraft) !== JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions));
+  const dirtyGroups = [storeDirty && 'المتجر والولاء', planDirty && 'التخطيط العلمي', sensDirty && 'حدود الاعتماد', driveDirty && 'نسخ درايف', roleDirty && 'صلاحيات الأدوار'].filter(Boolean);
   const hasDirty = dirtyGroups.length > 0;
   const quickSnapshot = () => { try { createSnapshot(db, 'نقطة استعادة يدوية من مركز تحكم الإعدادات'); refreshSnapshots(); notify('تم حفظ نقطة الاستعادة الآن 🛟'); } catch { notify('تعذّر حفظ نقطة الاستعادة الآن', 'err'); } };
   const resetDirty = () => {
@@ -195,6 +201,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     setPlanForm({ leadDays: db.settings.leadDays ?? 3, orderCost: db.settings.orderCost ?? 50, holdingPct: db.settings.holdingPct ?? 25, monthlyTarget: db.settings.monthlyTarget ?? 0 });
     setSensDisc(String(db.settings.sensitiveDiscountPct ?? 30)); setSensRet(String(db.settings.sensitiveReturnValue ?? 5000)); setReqApproval(!!db.settings.requirePoApproval); setPoThresh(String(db.settings.poApprovalThreshold ?? 0));
     setDriveForm({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
+    setRoleDraft(normalizeRoleMatrix(db.settings.rolePermissions));
     notify('↩️ تم التراجع عن كل التغييرات غير المحفوظة');
   };
   const applyPin = () => {
@@ -234,8 +241,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     flashSaved('sens');
     if (!silent) notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
   };
-  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } window.location.reload(); };
+  const saveRoleMatrix = (silent = false) => {
+    mutate((d) => { d.settings.rolePermissions = roleDraft; });
+    flashSaved('roles');
+    if (!silent) notify('✅ تم حفظ مصفوفة صلاحيات الأدوار — تُطبَّق من تسجيل الدخول التالي للموظفين');
+  };
+  const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); sessionStorage.removeItem('jm-current-employee'); } catch { } window.location.reload(); };
   const [auditFilter, setAuditFilter] = useState('all');
+  const [auditVerify, setAuditVerify] = useState(null);
   const [otaStatus, setOtaStatus] = useState(() => getOtaStatus());
   const [otaBusy, setOtaBusy] = useState(false);
   const runOtaCheck = async () => {
@@ -336,6 +349,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     if (storeDirty) saveSettings(true);
     if (planDirty) savePlan(true);
     if (sensDirty) saveSensitive(true);
+    if (roleDirty) saveRoleMatrix(true);
     if (driveDirty) saveDriveSettings();
     notify('✅ تم حفظ كل التغييرات المعلّقة — ستنعكس فوراً على كل الشاشات');
   };
@@ -473,6 +487,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8 }}>كل أدوات <b>{db.settings.storeName || 'جنة ماركت'}</b> في مكان واحد منظم — ابحث للوصول لأي إعداد في ثوانٍ، وتابع جاهزية متجرك من المؤشر، واحفظ كل التغييرات المعلّقة بضغطة واحدة من الرصيف بالأسفل.</p>
             <div className="set-chips" style={{ marginTop: 10 }}>
               <span className="set-chip">📦 الإصدار {APP_VERSION}</span>
+              {currentEmp && <span className="set-chip warn">👤 تعمل الآن بـ: {currentEmp.name} ({currentEmp.role})</span>}
               <button type="button" className={`set-chip${sync?.info?.enabled ? ' ok' : ''}`} onClick={() => jumpToSection('syncCloud')}>{sync?.info?.enabled ? `☁️ متصلة · آخر مزامنة ${lastSyncText}` : '☁️ المزامنة غير مفعّلة بعد'}</button>
               <button type="button" className={`set-chip${pinActive ? ' warn' : ''}`} onClick={() => jumpToSection('appLock')}>{pinActive ? '🔒 قفل التطبيق مفعّل' : '🔓 قفل التطبيق معطّل'}</button>
               <button type="button" className={`set-chip${managerPinActive ? ' warn' : ''}`} onClick={() => jumpToSection('managerSec')}>{managerPinActive ? '👨‍💼 اعتماد المدير مفعّل' : '👨‍💼 اعتماد المدير معطّل'}</button>
@@ -527,7 +542,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           <div className="set-index-h">{setQuery.trim() ? '🔍 نتائج البحث' : `📑 ${SET_TABS.find((tb) => tb.key === setTab)?.label || ''}`}</div>
           {Object.entries(SET_SECTIONS).filter(([k, m]) => (setQuery.trim() ? searchMatches.includes(k) : m.tab === setTab)).map(([k, m], idx) => {
             const st = sectionState(k);
-            const dirty = k === 'storeData' || k === 'loyalty' ? storeDirty : k === 'planningSec' ? planDirty : k === 'managerSec' ? sensDirty : k === 'driveSec' ? driveDirty : false;
+            const dirty = k === 'storeData' || k === 'loyalty' ? storeDirty : k === 'planningSec' ? planDirty : k === 'managerSec' ? sensDirty : k === 'driveSec' ? driveDirty : k === 'roleSec' ? roleDirty : false;
             return (
               <button key={k} type="button" className={`set-index-item${activeSec === k ? ' sel' : ''}`} aria-current={activeSec === k ? 'true' : undefined} onClick={() => jumpToSection(k)}>
                 <span className="set-index-n">{num(idx + 1, 0)}</span>
@@ -800,7 +815,33 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <p style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 0' }}>رقم المدير مستقل عن قفل التطبيق ويُخزّن كهاش فقط — لا يظهر نصه في أي نسخة احتياطية.</p>
           </div>
       )}
-      {secVisible('auditSec') && (
+            {secVisible('roleSec') && (
+<div id="setsec-roleSec" data-set-section="roleSec" className="card set-card" style={{ marginBottom: 0 }}>
+            <h3>🛡️ صلاحيات الأدوار — من يرى ماذا</h3>
+            <p className="set-desc">كل موظف يدخل برقم <b>PIN</b> الخاص به (من شاشة «الموظفون») يرى الأقسام المسموحة لدوره فقط ولا يصل لغيرها — والقاعدة: <b>ما لم يُمنح صراحةً يُمنع</b>. دخول المالك برقم قفل التطبيق يبقى كامل الصلاحيات دائماً ولا يمكن قفله من هنا. التعديلات تُحفظ من رصيف الحفظ بالأسفل وتُطبَّق من تسجيل دخول الموظف التالي.</p>
+            <div className="tbl-wrap matrix-wrap"><table>
+              <thead><tr><th>الدور</th>{VIEW_PERMISSIONS.map((pp) => <th key={pp.key}>{pp.label}</th>)}</tr></thead>
+              <tbody>
+                {ROLE_NAMES.map((role) => (
+                  <tr key={role}>
+                    <td><b>{role}</b></td>
+                    {VIEW_PERMISSIONS.map((pp) => (
+                      <td key={pp.key}><input type="checkbox" className="perm-check" checked={!!roleDraft[role]?.[pp.key]} aria-label={`صلاحية ${pp.label} لدور ${role}`} onChange={(e) => setRoleDraft((prev) => ({ ...prev, [role]: { ...prev[role], [pp.key]: e.target.checked } }))} /></td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+            <div className="row" style={{ marginTop: 12 }}>
+              <button type="button" className={`btn sm${savedFlash === 'roles' ? ' saved-ok' : ''}`} onClick={() => saveRoleMatrix()}>{savedFlash === 'roles' ? '✅ تم الحفظ' : '💾 حفظ مصفوفة الصلاحيات'}</button>
+              <button type="button" className="btn ghost sm" onClick={() => { setRoleDraft(normalizeRoleMatrix(null)); notify('↺ أُعيدت المصفوفة للافتراضيات في المسودة — احفظها لتطبيقها'); }}>↺ استعادة الافتراضيات</button>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, margin: '10px 0 0' }}>
+              الافتراضيات المؤسسية: <b>الكاشير</b> للكاشير والمبيعات فقط · <b>أمين المخزن</b> للأصناف والمخزون والمشتريات · <b>المحاسب</b> للخزنة والتقارير والعملاء · <b>عامل التوصيل</b> للعملاء فقط. اعتماد المدير للعمليات الحساسة (خصومات/مرتجعات/دفعات كبيرة) يبقى منفصلاً تماماً برقمه السري في قسم الاعتماد — حتى المدير الدوري لا يعتمد لنفسه.
+            </p>
+          </div>
+      )}
+{secVisible('auditSec') && (
 <div id={"setsec-auditSec"} data-set-section="auditSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>📋 سجل التدقيق — من فعل ماذا ومتى</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
@@ -815,6 +856,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <button type="button" className="btn ghost sm" onClick={exportAudit}>⬇️ تنزيل السجل (.txt)</button>
               <ConfirmButton label="🗑️ مسح السجل" className="btn ghost sm" title="مسح سجل التدقيق؟" text="سيُحذف سجل الأحداث الحالي من هذا الجهاز (وستُزامن الحالة الفارغة). ستُسجَّل الأحداث الجديدة من الآن." onConfirm={() => mutate((d) => { d.auditLog = []; })} />
             </div>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <button type="button" className="btn gold sm" onClick={() => { const v = verifyAuditChain(db.auditLog || []); setAuditVerify(v); notify(v.ok ? `✅ سلسلة التدقيق سليمة — ${num(v.checked, 0)} حدث موثّق` : `⛔ سلسلة التدقيق مكسورة عند الحدث رقم ${num(v.brokenIndex + 1, 0)}`, v.ok ? 'ok' : 'err'); }}>🔗 التحقق من سلسلة التجزئة</button>
+              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>🔗 {num((db.auditLog || []).filter((e) => e.hash).length, 0)} حدث موثّق بسلسلة Hash — أي عبث بأي حدث قديم يكسر السلسلة ويُكشف فوراً.</span>
+            </div>
+            {auditVerify && (
+              <div className={`alertbox ${auditVerify.ok ? 'ok' : 'warn'}`} style={{ marginBottom: 10 }}>
+                نتيجة التحقق: <b>{auditVerify.ok ? 'السلسلة سليمة ✅' : 'مكسورة ⛔'}</b> — موثّقة بالسلسلة {num(auditVerify.checked, 0)} · تراثية قبل التفعيل {num(auditVerify.legacy, 0)} · تفرعات دمج أجهزة {num(auditVerify.forks, 0)}{auditVerify.ok ? '' : ` · أول كسر عند الحدث رقم ${num(auditVerify.brokenIndex + 1, 0)} من ${num(auditVerify.total, 0)}`}
+              </div>
+            )}
             {auditList.length === 0 ? <Empty icon="📋" text="لا أحداث مسجلة بعد في هذا النوع — ستظهر العمليات هنا فور حدوثها" /> : (
               <div style={{ maxHeight: 360, overflowY: 'auto' }}>
                 {auditList.map((e) => (
@@ -845,6 +895,17 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               💾 قاعدة بياناتك الحالية على الجهاز ≈ <b>{fmtMB(localDbBytes)}</b>
               {storageInfo && storageInfo.quota > 0 ? <> · سعة تخزين الجهاز المستخدمة: <b>{fmtMB(storageInfo.usage)}</b> من <b>{fmtMB(storageInfo.quota)}</b> ({Math.min(100, Math.round((storageInfo.usage / storageInfo.quota) * 100))}٪) — والمرآة الدائمة في التخزين الاحتياطي تعمل بجانبها مهما كبرت البيانات.</> : ' — والمرآة الدائمة في التخزين الاحتياطي تحفظ نسختك بجانبها مهما كبرت البيانات.'}
             </p>
+            <div style={{ marginTop: 16 }}>
+              <div className="spread"><b>📊 جودة البيانات</b><span className={`badge ${dq.score >= 85 ? 'ok' : dq.score >= 65 ? 'gold' : 'red'}`}>{num(dq.score, 0)}٪</span></div>
+              <div className="progress" style={{ margin: '8px 0' }} role="img" aria-label={`جودة البيانات ${num(dq.score, 0)} بالمئة`}><i style={{ width: `${dq.score}%` }} /></div>
+              <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, margin: '0 0 6px' }}>أصناف مكتملة (باركود + تكلفة + سعر + قسم صالح): <b>{num(dq.complete, 0)}</b> من {num(dq.total, 0)} — أصلح النواقص من شاشات «الأصناف» و«العملاء والموردون» لترتفع الدرجة.</p>
+              {dq.checks.filter((c) => c.count > 0).map((c) => (
+                <div key={c.key} className="spread" style={{ padding: '5px 0', borderTop: '1px dashed var(--line)' }}>
+                  <span style={{ fontSize: 13 }}>{c.label}</span><span className="badge warn">{num(c.count, 0)}</span>
+                </div>
+              ))}
+              {dq.issues === 0 && <div className="alertbox ok" style={{ marginTop: 8 }}>✅ لا نواقص بيانات — كل الأصناف والأطراف مكتملة.</div>}
+            </div>
             {health && (
               <div style={{ marginTop: 12 }}>
                 <div className="alertbox warn" style={{ marginBottom: 12 }}>

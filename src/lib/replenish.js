@@ -79,7 +79,7 @@ export function computeReplenishment(db) {
     const D = Math.max(0, qty90.get(p.id) || 0) / 90 * 365;
     const H = (holdingPct / 100) * (Number(p.cost) || 0);
     const eoq = (H > 0 && D > 0) ? Math.round(Math.sqrt(2 * D * orderCost / H)) : 0;
-    const supplierId = lastSupplier.get(p.id) || '';
+    const supplierId = lastSupplier.get(p.id) || p.supplierId || '';
     return {
       productId: p.id, name: p.name, barcode: p.barcode || '', icon: p.icon || '📦',
       stock, cost: Number(p.cost) || 0, price: Number(p.price) || 0,
