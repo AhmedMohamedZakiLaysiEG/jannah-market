@@ -1104,7 +1104,7 @@ html[data-theme="dark"] .qa-btn.ghost{background:linear-gradient(150deg,#1d3327,
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
 }
-@media print{body::before,.scroll-progress{display:none !important}}
+@media print{body::before,body::after,.scroll-progress{display:none !important}}
 /* ═══════════ 2.14.0 — إصلاح جذري لطبقات العرض وملاءمة الموبايل للأوراق والقوائم ═══════════
    خريطة الطبقات النهائية (من الأسفل للأعلى):
    شريط بيع عائم 45 < شريط سفلي 100 < قائمة «المزيد» 130 < المودالات 170 < لوحة جنة 180 < توست 200 (غير تفاعلي) < تقدم/احتفالات 300 (pointer-events:none)
