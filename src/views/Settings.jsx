@@ -634,7 +634,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
         </aside>
       <div className="set-stack">
       {secVisible('storeData') && (
-<div id={"setsec-storeData"} data-set-section="storeData" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-storeData"} data-set-section="storeData" className="card set-card riseIn" style={{ marginBottom: 0 }}>
           <h3><span className="set-sec-ic" aria-hidden="true">🏪</span> <span>بيانات المتجر والضريبة</span></h3>
           <div className="form-grid">
             <Field label="اسم المتجر"><input className="input" value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} /></Field>
@@ -669,7 +669,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
         </div>
       )}
       {secVisible('theme') && (
-<div id={"setsec-theme"} data-set-section="theme" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-theme"} data-set-section="theme" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🎨</span> <span>المظهر — نهاري وليلي تلقائياً</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               «تلقائي» يبدّل التطبيق وحده مع الشمس: <b>نهاري من الشروق</b> و<b>ليلي من المغرب</b>،
@@ -700,7 +700,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
             {secVisible('uxSec') && (
-<div id="setsec-uxSec" data-set-section="uxSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id="setsec-uxSec" data-set-section="uxSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🎛️</span> <span>تجربة الاستخدام والواجهة</span></h3>
             <p className="set-desc">اضبط الواجهة على يدك — تُطبَّق التغييرات <b>فوراً على كل الشاشات</b> (لوحة التحكم والكاشير وكل الأقسام) وتُحفظ على هذا الجهاز.</p>
             <div className="ux-grid">
@@ -744,7 +744,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
 {secVisible('loyalty') && (
-<div id={"setsec-loyalty"} data-set-section="loyalty" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-loyalty"} data-set-section="loyalty" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">⭐</span> <span>نظام نقاط الولاء</span></h3>
             <div className="form-grid">
               <Field label="كل كم ج.م شراء = نقطة؟ (كل ١٠٠ ج.م)" hint="مثال: ١٠٠ تعني نقطة واحدة مقابل كل ١٠٠ جنيه شراء."><input className="input" type="number" value={form.pointsPer100} onChange={(e) => setForm({ ...form, pointsPer100: e.target.value })} /></Field>
@@ -754,7 +754,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('syncCloud') && (
-<div id={"setsec-syncCloud"} data-set-section="syncCloud" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-syncCloud"} data-set-section="syncCloud" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">☁️</span> <span>المزامنة السحابية (الموبايل ↔ الموقع)</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
               <b>المزامنة تلقائية بالكامل</b> بعد الربط مرة واحدة بكود المتجر: كل تعديل (بيع، صنف، مصروف…) يُرفع خلال ثوانٍ،
@@ -809,7 +809,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('janaSec') && (
-<div id={"setsec-janaSec"} data-set-section="janaSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-janaSec"} data-set-section="janaSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">👩‍💼</span> <span>جنة — مستشارتك الذكية متعددة النماذج</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
               «جنة» مستشارتك الذكية في إدارة السوبر ماركت — عقلية استشارية محترفة ومبدعة تقرأ بيانات متجرك وتجاوب فوراً عن المبيعات والأرباح والمخزون والصلاحية والآجل والخزنة،
@@ -834,7 +834,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('otaSec') && (
-<div id={"setsec-otaSec"} data-set-section="otaSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-otaSec"} data-set-section="otaSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🔄</span> <span>تحديثات التطبيق التلقائية — APK واحد دائماً في أحدث نسخة</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               من الآن <b>لا حاجة لإعادة تثبيت نسخ جديدة</b>: يتحقق التطبيق من خادم التحديثات عند كل فتح (وبعد عودة الاتصال)،
@@ -858,7 +858,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('planningSec') && (
-<div id={"setsec-planningSec"} data-set-section="planningSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-planningSec"} data-set-section="planningSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🎯</span> <span>التخطيط والمخزون العلمي</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               تُستخدم هذه القيم في «توصيات الشراء» بشاشة المخزون (نقطة إعادة طلب ومخزون أمان وكمية اقتصادية EOQ)
@@ -874,7 +874,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('appLock') && (
-<div id={"setsec-appLock"} data-set-section="appLock" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-appLock"} data-set-section="appLock" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🔒</span> <span>قفل التطبيق برقم سري</span></h3>
             <div className="set-posture" aria-label="الوضع الأمني الحالي للمتجر">
               {[
@@ -909,7 +909,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('managerSec') && (
-<div id={"setsec-managerSec"} data-set-section="managerSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-managerSec"} data-set-section="managerSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">👨‍💼</span> <span>اعتماد المدير للعمليات الحساسة (فصل مهام Maker-Checker)</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               الضابط المؤسسي الأول: الخصومات فوق الحد، والمرتجعات فوق القيمة، لا تُنفّذ إلا برقم المدير — فلا يستطيع كاشير منفرد تمرير خصم كبير أو مرتجعاً ضخماً دون علم الإدارة.
@@ -933,7 +933,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
             {secVisible('roleSec') && (
-<div id="setsec-roleSec" data-set-section="roleSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id="setsec-roleSec" data-set-section="roleSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🛡️</span> <span>صلاحيات الأدوار — من يرى ماذا</span></h3>
             <p className="set-desc">كل موظف يدخل برقم <b>PIN</b> الخاص به (من شاشة «الموظفون») يرى الأقسام المسموحة لدوره فقط ولا يصل لغيرها — والقاعدة: <b>ما لم يُمنح صراحةً يُمنع</b>. دخول المالك برقم قفل التطبيق يبقى كامل الصلاحيات دائماً ولا يمكن قفله من هنا. التعديلات تُحفظ من رصيف الحفظ بالأسفل وتُطبَّق من تسجيل دخول الموظف التالي.</p>
             <div className="tbl-wrap matrix-wrap"><table>
@@ -959,7 +959,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
 {secVisible('auditSec') && (
-<div id={"setsec-auditSec"} data-set-section="auditSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-auditSec"} data-set-section="auditSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">📋</span> <span>سجل التدقيق — من فعل ماذا ومتى</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               يُشتق تلقائياً من كل تعديل على البيانات: فواتير ومرتجعات، أوامر شراء واستلامات، فتح/إغلاق ورديات الخزنة بفروقها،
@@ -997,7 +997,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('healthSec') && (
-<div id={"setsec-healthSec"} data-set-section="healthSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-healthSec"} data-set-section="healthSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🩺</span> <span>سلامة البيانات وسعة التخزين</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
               فحص شامل <b>للقراءة فقط</b> (لا يعدّل أي بيان): تكرار الباركودات وأرقام الفواتير والمعرّفات،
@@ -1044,7 +1044,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('backupSec') && (
-<div id={"setsec-backupSec"} data-set-section="backupSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-backupSec"} data-set-section="backupSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">📦</span> <span>النسخ الاحتياطي واستعادة البيانات</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
             <p style={{ fontSize: 13.5, color: 'var(--ink)', fontWeight: 700, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال وعند إغلاق التطبيق — وعند اختلاف الأجهزة تُدمج كل البيانات (قيوداً وسجلات وإعدادات) بدمج ثلاثي آمن بدل أي استبدال — مع تحقق من نجاح كل رفع وإعادة محاولة تلقائية عند الانقطاع، فلا يُفقد أي قيد أُدخل على أي جهاز أبداً.</p>
@@ -1089,7 +1089,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('driveSec') && (
-<div id={"setsec-driveSec"} data-set-section="driveSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-driveSec"} data-set-section="driveSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">☁️</span> <span>النسخ الاحتياطي التلقائي إلى Google Drive</span></h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9 }}>
               اربط حساب جوجل مرة واحدة وسيقوم التطبيق تلقائياً برفع نسخة احتياطية كاملة إلى مجلد
@@ -1136,7 +1136,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('mobileSec') && (
-<div id={"setsec-mobileSec"} data-set-section="mobileSec" className="card set-card" style={{ marginBottom: 0 }}>
+<div id={"setsec-mobileSec"} data-set-section="mobileSec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">📱</span> <span>التطبيق على الموبايل</span></h3>
             <ul style={{ fontSize: 14, lineHeight: 2, margin: 0, paddingInlineStart: 18 }}>
               <li><b>الكاميرا:</b> امسح باركود الأصناف وQR من زر 📷 في شاشة الكاشير — بالكاميرا أو بقارئ USB/بلوتوث.</li>
@@ -1156,7 +1156,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
       )}
       {secVisible('couponsSec') && (
-<div id={"setsec-couponsSec"} data-set-section="couponsSec" className="card set-card" style={{ marginTop: 16 }}>
+<div id={"setsec-couponsSec"} data-set-section="couponsSec" className="card set-card riseIn" style={{ marginTop: 16 }}>
         <div className="spread" style={{ marginBottom: 12 }}>
           <h3 style={{ margin: 0 }}><span className="set-sec-ic" aria-hidden="true">🎟️</span> <span>أكواد الخصم والعروض</span></h3>
           <button type="button" className="btn sm" onClick={() => setCouponForm({ code: '', desc: '', type: 'percent', value: '', start: todayStr(), end: todayStr(), active: true })}>➕ كود جديد</button>
@@ -1188,7 +1188,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       </div>
       )}
       {!anySecVisible && (
-        <div className="card set-card">
+        <div className="card set-card riseIn">
           <Empty icon="🔍" text="لا نتائج مطابقة لبحثك في الإعدادات — جرّب كلمة أخرى مثل: ضريبة، مزامنة، نسخ احتياطي" />
           <div className="set-suggests"><span>جرّب بسرعة:</span>{['ضريبة', 'مزامنة', 'نسخ احتياطي', 'مظهر', 'تجربة الاستخدام'].map((q) => <button key={q} type="button" className="set-result-chip ghost" onClick={() => setSetQuery(q)}>{q}</button>)}</div>
         </div>
