@@ -250,7 +250,10 @@ export default function App() {
   const goToLanding = () => {
     try {
       const h = window.location.hash || '';
-      window.location.replace('/download/' + (h.includes('sync=') ? h : ''));
+      const suffix = h.includes('sync=') ? h : '';
+      // على الويب ندخل /download/ النظيف، وعلى بروتوكولات التطبيقات (app:/capacitor:) نطلب الملف صراحة
+      const isAppProto = ['app:', 'capacitor:', 'file:'].includes(window.location.protocol);
+      window.location.replace((isAppProto ? '/download/index.html' : '/download/') + suffix);
     } catch { window.location.replace('/download/'); }
   };
   const syncInfoRef = useRef(syncInfo);

@@ -36,7 +36,9 @@ const MIME = {
 async function serveAppFile(request) {
   const url = new URL(request.url);
   let pathname = decodeURIComponent(url.pathname);
-  if (pathname === '/' || !path.extname(pathname)) pathname = '/index.html';
+  // مسارات المجلدات (مثل /download/) تُحلّ إلى index.html داخلها — وإلا دارت بوابة الترحيب بحلقة لا نهائية
+  if (pathname.endsWith('/')) pathname += 'index.html';
+  else if (!path.extname(pathname)) pathname += '/index.html';
   const filePath = path.join(distDir, pathname);
   if (!filePath.startsWith(distDir)) return new Response('Forbidden', { status: 403 });
   try {
