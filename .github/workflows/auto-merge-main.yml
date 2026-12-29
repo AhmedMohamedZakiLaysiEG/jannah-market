@@ -67,7 +67,9 @@ jobs:
               --base main \
               --head "$BRANCH" \
               --title "دمج تلقائي: $BRANCH → main" \
-              --body "دمج تلقائي للفرع التطويري **$BRANCH** إلى main. يُنشَأ و يُدمَج تلقائياً بواسطة workflow auto-merge-main.yml.")
+              --body "دمج تلقائي للفرع التطويري **$BRANCH** إلى main. يُنشَأ و يُدمَج تلقائياً بواسطة workflow auto-merge-main.yml." \
+              --json number \
+              --jq '.number')
             echo "تم إنشاء PR: #$PR_NUMBER"
           fi
 
