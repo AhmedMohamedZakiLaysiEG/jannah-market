@@ -164,11 +164,9 @@ function LockScreen({ storeName, tryUnlock }) {
   );
 }
 
-// ─── بوابة الترحيب: شاشة بداية باللوجو ثم الصفحة الرئيسية (التنزيل) ───
-// على الويب: انتقال داخل نفس التبويب. في التطبيقات المثبّتة (APK/ويندوز): الصفحة الرئيسية
-// للمتصفح فقط — تُفتح في متصفح الجهاز الحقيقي ويبقى التطبيق على شاشة انتظار،
-// فلا يُفتح التطبيق إلا بضغط «الدخول من المتصفح» هناك (يعود بـ ?enter=1 فتُسجَّل جلسته)
-const LANDING_URL = 'https://ganaamarket.web.app/download/';
+// ─── بوابة الترحيب: شاشة بداية باللوجو ثم — حسب المنصة:
+// • المتصفح فقط: انتقال للصفحة الرئيسية /download ولا يُفتح التطبيق إلا بضغط «الدخول من المتصفح» هناك.
+// • التطبيقات المثبّتة (APK/ويندوز): الترحيب ثم التطبيق مباشرة — لا صفحة تنزيل ولا متصفح هنا أبداً.
 const isEmbeddedApp = () => {
   try {
     if (['app:', 'capacitor:', 'file:'].includes(window.location.protocol)) return true;
@@ -176,36 +174,13 @@ const isEmbeddedApp = () => {
     return !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
   } catch { return false; }
 };
-const openLandingExternal = () => {
-  let suffix = '';
-  try { suffix = (window.location.hash || '').includes('sync=') ? window.location.hash : ''; } catch { }
-  const url = LANDING_URL + suffix;
-  try {
-    const capBrowser = window.Capacitor?.Plugins?.Browser;
-    if (capBrowser && typeof capBrowser.open === 'function') { capBrowser.open({ url }); return; }
-  } catch { }
-  try { if (window.open(url, '_blank')) return; } catch { }
-  try { window.location.assign(url); } catch { }
-};
-
-function WaitingLanding({ onOpen }) {
-  return (
-    <div className="welcome-gate welcome-waiting">
-      <img className="welcome-logo" src="./logo.png" alt="شعار جنة ماركت" />
-      <h1 className="welcome-title">مرحباً بكم في مؤسسة جنة ماركت</h1>
-      <p className="welcome-sub">تم فتح الصفحة الرئيسية في متصفحك 🌐</p>
-      <p className="welcome-wait-note">أكمل الدخول بالضغط على زر «الدخول من المتصفح» في المتصفح لفتح التطبيق كاملاً — وبعدها لن تحتاج لهذه الشاشة في نفس الجلسة</p>
-      <button type="button" className="welcome-open-btn" onClick={onOpen}>🌐 فتح الصفحة الرئيسية في المتصفح</button>
-    </div>
-  );
-}
-function WelcomeGate({ onDone }) {
+function WelcomeGate({ onDone, ms = 2600 }) {
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
   useEffect(() => {
-    const t = setTimeout(() => doneRef.current(), 2600);
+    const t = setTimeout(() => doneRef.current(), ms);
     return () => clearTimeout(t);
-  }, []);
+  }, [ms]);
   return (
     <div className="welcome-gate" role="button" tabIndex={0} aria-label="مرحباً بكم في مؤسسة جنة ماركت — اضغط للمتابعة"
       onClick={() => doneRef.current()}
@@ -213,7 +188,7 @@ function WelcomeGate({ onDone }) {
       <img className="welcome-logo" src="./logo.png" alt="شعار جنة ماركت" />
       <h1 className="welcome-title">مرحباً بكم في مؤسسة جنة ماركت</h1>
       <p className="welcome-sub">منظومة إدارة السوبر ماركت المتكاملة</p>
-      <div className="welcome-bar" aria-hidden="true"><i /></div>
+      <div className="welcome-bar" aria-hidden="true"><i style={{ animationDuration: `${ms}ms` }} /></div>
       <p className="welcome-hint">اضغط في أي مكان للمتابعة</p>
     </div>
   );
@@ -274,13 +249,13 @@ export default function App() {
   const [syncInfo, setSyncInfo] = useState(() => getSyncState());
   const [syncStatus, setSyncStatus] = useState(() => (getSyncState().enabled ? 'syncing' : 'off'));
   const [pendingCode] = useState(() => codeFromHash());
-  const [enteredApp] = useState(() => {
+  const [embeddedApp] = useState(() => isEmbeddedApp());
+  const [enteredApp, setEnteredApp] = useState(() => {
     try {
       if (new URLSearchParams(window.location.search).has('enter')) { sessionStorage.setItem('jm-entered', '1'); return true; }
       return sessionStorage.getItem('jm-entered') === '1';
     } catch { return false; }
   });
-  const [gateWaiting, setGateWaiting] = useState(false);
   const goToLanding = () => {
     try {
       const h = window.location.hash || '';
@@ -288,9 +263,11 @@ export default function App() {
     } catch { window.location.replace('/download/'); }
   };
   const handleWelcomeDone = () => {
-    // مثبّت (APK/ويندوز): الصفحة الرئيسية في المتصفح الحقيقي فقط — افتحها هناك وانتظر على شاشة الترحيب
-    if (isEmbeddedApp()) { openLandingExternal(); setGateWaiting(true); }
-    else goToLanding();
+    // مثبّت (APK/ويندوز): بعد الترحيب يدخل التطبيق مباشرة وبلا أي صفحة تنزيل أو متصفح
+    if (isEmbeddedApp()) {
+      try { sessionStorage.setItem('jm-entered', '1'); } catch { }
+      setEnteredApp(true);
+    } else goToLanding();
   };
   const syncInfoRef = useRef(syncInfo);
   const lastSyncedRef = useRef(null);
@@ -908,9 +885,7 @@ export default function App() {
 
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), openPalette: () => { setMenuOpen(false); setPaletteOpen(true); }, askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode, uiPrefs, setUiPrefs, currentEmp };
 
-  if (!enteredApp) return gateWaiting
-    ? <WaitingLanding onOpen={openLandingExternal} />
-    : <WelcomeGate onDone={handleWelcomeDone} />;
+  if (!enteredApp) return <WelcomeGate onDone={handleWelcomeDone} ms={embeddedApp ? 1700 : 2600} />;
 
   if (locked && db.settings.appPinHash) {
     return (

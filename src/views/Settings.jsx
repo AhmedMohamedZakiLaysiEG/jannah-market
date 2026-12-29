@@ -119,6 +119,26 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     return () => window.clearTimeout(tm);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setQuery]);
+  // تتبّع حيّ أثناء التمرير: القسم الظاهر حالياً يُضاء بفهرس الأقسام تلقائياً
+  useEffect(() => {
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        const secs = [...document.querySelectorAll('[data-set-section]')];
+        if (!secs.length) return;
+        let current = secs[0].dataset.setSection;
+        for (const el of secs) {
+          if (el.getBoundingClientRect().top <= 200) current = el.dataset.setSection;
+          else break;
+        }
+        if (current) setActiveSec((prev) => (prev === current ? prev : current));
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); if (raf) window.cancelAnimationFrame(raf); };
+  }, []);
   const jumpToSection = (keyName) => {
     const meta = SET_SECTIONS[keyName];
     if (!meta) return;
@@ -520,6 +540,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           {setQuery && <button type="button" className="btn ghost sm" onClick={() => setSetQuery('')}>مسح ✕</button>}
           <kbd className="set-kbd" aria-hidden="true">Esc</kbd>
         </div>
+        {!setQuery.trim() && (
+          <div className="set-presets" aria-label="اختصارات سريعة للأقسام المهمة">
+            <span>⚡ قفز سريعاً إلى:</span>
+            {[['syncCloud', '☁️ المزامنة والنسخ'], ['roleSec', '🛡️ الصلاحيات'], ['managerSec', '👨‍💼 الاعتماد'], ['healthSec', '🩺 السلامة والجودة'], ['backupSec', '💾 النسخ الاحتياطي'], ['storeData', '🏪 بيانات المتجر']].map(([k, label]) => (
+              <button key={k} type="button" className="set-preset-chip" onClick={() => jumpToSection(k)}>{label}</button>
+            ))}
+          </div>
+        )}
         {setQuery.trim() ? (
           <div className="set-results">
             <span>وجدنا {num(searchMatches.length, 0)} قسماً مطابقاً:</span>

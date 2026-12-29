@@ -1,7 +1,7 @@
 // ─── جنة ماركت — نسخة ويندوز (Electron) ───
 // تُقدّم بناء الويب نفسه (dist) داخل نافذة تطبيق سطح مكتب عبر بروتوكول app://
 // آمن: عزل كامل (لا Node في الصفحة)، والروابط الخارجية تُفتح في المتصفح الافتراضي.
-const { app, BrowserWindow, protocol, shell, session } = require('electron');
+const { app, BrowserWindow, protocol, shell, session, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -57,6 +57,32 @@ async function serveAppFile(request) {
   }
 }
 
+// ─── تحديث تلقائي صامت من إصدارات GitHub — بلا أي إعادة تثبيت يدوياً ───
+function setupAutoUpdate() {
+  if (!app.isPackaged) return;
+  let updater = null;
+  try { updater = require('electron-updater').autoUpdater; } catch { return; }
+  updater.autoDownload = true; // تنزيل صامت في الخلفية فور توفر إصدار أحدث
+  updater.autoInstallOnAppQuit = true; // يُثبَّت عند الإغلاق إن لم يختر المستخدم «الآن»
+  updater.on('update-downloaded', (info) => {
+    dialog.showMessageBox({
+      type: 'info',
+      buttons: ['تثبيت التحديث الآن', 'لاحقاً (عند الإغلاق)'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'يتوفر تحديث جديد لجنة ماركت',
+      message: `تم تنزيل الإصدار ${info.version || ''} بنجاح في الخلفية.`,
+      detail: 'سيُثبَّت تلقائياً عند إغلاق التطبيق إن اخترت «لاحقاً» — بياناتك محفوظة دائماً ولا حاجة لأي خطوة إضافية.',
+    }).then(({ response }) => {
+      if (response === 0) { try { updater.quitAndInstall(false, true); } catch { } }
+    }).catch(() => { });
+  });
+  updater.on('error', () => { /* صامت: ستعيد المحاولات الدورية تلقائياً كل ٤ ساعات وعند كل تشغيل */ });
+  const check = () => { try { updater.checkForUpdates().catch(() => { }); } catch { } };
+  setTimeout(check, 8000);
+  setInterval(check, 4 * 3600000);
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1320,
@@ -95,6 +121,7 @@ app.whenReady().then(() => {
     callback(['media', 'camera', 'microphone', 'notifications', 'display-capture'].includes(permission));
   });
   createWindow();
+  setupAutoUpdate();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

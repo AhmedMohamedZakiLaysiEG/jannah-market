@@ -38,3 +38,9 @@ nsis:
 
 portable:
   artifactName: JannahMarket-Portable.${ext}
+
+# مصدر التحديثات التلقائية: أحدث إصدار GitHub (latest.yml تولّده هذه الأداة عند النشر)
+publish:
+  provider: github
+  owner: AhmedMohamedZakiLaysiEG
+  repo: jannah-market
