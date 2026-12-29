@@ -771,7 +771,7 @@ body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 /* ═══════════ 2.7.0 — تجربة بصرية تفاعلية شاملة: حيوية + عمق + لمس ممتع ═══════════ */
 
 /* خلفية حية ناعمة تنجرف ببطء خلف كل الشاشات (مريحة للعين، تحترم تقليل الحركة) */
-body::before{content:"";position:fixed;inset:-18%;z-index:-1;pointer-events:none;background:radial-gradient(560px 380px at 16% 6%,rgba(20,146,79,.15),transparent 62%),radial-gradient(520px 360px at 88% 16%,rgba(201,162,39,.16),transparent 62%),radial-gradient(640px 460px at 58% 108%,rgba(11,107,58,.11),transparent 62%);animation:auroraDrift 26s ease-in-out infinite alternate}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(560px 380px at 16% 6%,rgba(20,146,79,.15),transparent 62%),radial-gradient(520px 360px at 88% 16%,rgba(201,162,39,.16),transparent 62%),radial-gradient(640px 460px at 58% 108%,rgba(11,107,58,.11),transparent 62%);animation:auroraDrift 26s ease-in-out infinite alternate}
 @keyframes auroraDrift{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(2.4%,1.6%,0) scale(1.06)}}
 html[data-theme="dark"] body::before{opacity:.5}
 
@@ -1941,7 +1941,7 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 }
 
 /* خلفية حية متعددة الطبقات: أوروبات منطفئة تنجرف وتتغير بانسيابية */
-body::after{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;background:radial-gradient(620px 520px at 80% 92%,rgba(201,162,39,.13),transparent 60%),radial-gradient(540px 480px at 12% 88%,rgba(11,107,58,.12),transparent 60%);animation:auroraDrift2 34s ease-in-out infinite alternate}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(620px 520px at 80% 92%,rgba(201,162,39,.13),transparent 60%),radial-gradient(540px 480px at 12% 88%,rgba(11,107,58,.12),transparent 60%);animation:auroraDrift2 34s ease-in-out infinite alternate}
 @keyframes auroraDrift2{from{transform:translate3d(0,0,0) scale(1) rotate(0)}to{transform:translate3d(-3%,2%,0) scale(1.08) rotate(2deg)}}
 html[data-theme="dark"] body::after{opacity:.55}
 
@@ -2151,7 +2151,7 @@ html[data-theme="dark"] .tile-stat .val{background:linear-gradient(120deg,#9fe8b
 /* بوابة الترحيب: أضواء منطفئة متحركة + لمعة على الحواف + عمق متزايد */
 .welcome-gate{overflow:hidden;animation:welcomeBreathe 5s ease-in-out infinite alternate}
 @keyframes welcomeBreathe{from{filter:brightness(1) saturate(1)}to{filter:brightness(1.08) saturate(1.12)}}
-.welcome-gate::before{content:"";position:absolute;inset:-30%;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 30%,rgba(255,255,255,.05) 60%,transparent 75%);animation:welcomeOrb 9s ease-in-out infinite;background-size:200% 200%}
+.welcome-gate::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 30%,rgba(255,255,255,.05) 60%,transparent 75%);animation:welcomeOrb 9s ease-in-out infinite;background-size:200% 200%}
 @keyframes welcomeOrb{0%,100%{transform:translate(0,0) scale(1);background-position:0% 0%}50%{transform:translate(-4%,3%) scale(1.1);background-position:100% 100%}}
 .welcome-logo{box-shadow:0 24px 60px rgba(0,0,0,.35),0 0 60px rgba(201,162,39,.25);animation:welcomeIn .7s ease both,logoFloat 5s ease-in-out 1s infinite}
 .welcome-bar{box-shadow:0 0 18px rgba(201,162,39,.4);position:relative}
@@ -2163,7 +2163,7 @@ html[data-theme="dark"] .tile-stat .val{background:linear-gradient(120deg,#9fe8b
 /* قفل التطبيق: خلفية حية أعمق + لمعة على البطاقة + أزرار رقمية بعمق */
 .lock-shell{animation:lockAurora 12s ease-in-out infinite alternate}
 @keyframes lockAurora{from{filter:brightness(1)}to{filter:brightness(1.04)}}
-.lock-shell::after{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(500px 400px at 80% 90%,rgba(201,162,39,.12),transparent 60%),radial-gradient(480px 420px at 15% 8%,rgba(11,107,58,.13),transparent 60%);animation:auroraDrift2 22s ease-in-out infinite alternate}
+.lock-shell::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(500px 400px at 80% 90%,rgba(201,162,39,.12),transparent 60%),radial-gradient(480px 420px at 15% 8%,rgba(11,107,58,.13),transparent 60%);animation:auroraDrift2 22s ease-in-out infinite alternate}
 .lock-card{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 30px 70px rgba(6,63,34,.18),0 70px 140px rgba(6,63,34,.1);border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
 .lock-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;background:linear-gradient(140deg,var(--gold),transparent 30%,transparent 70%,var(--green));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5}
 .lock-logo{box-shadow:0 10px 30px rgba(6,63,34,.15),0 0 40px rgba(201,162,39,.18);animation:logoFloat 5s ease-in-out infinite}
@@ -2289,3 +2289,12 @@ img.logo,.logo img,.brand .logo{filter:drop-shadow(0 4px 10px rgba(6,63,34,.18))
 .modal-card{border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
 .pin-dots span.on{box-shadow:0 0 10px rgba(11,107,58,.5)}
 .confirm-pop{animation:pop .2s var(--ease-out)}
+
+/* ═══════════ 2.43.0 مساعدة اختصارات لوحة المفاتيح ═══════════ */
+.keys-overlay{position:fixed;inset:0;z-index:140;background:rgba(8,30,20,.55);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;animation:fadeIn .18s ease}
+.keys-card{width:min(540px,100%);max-height:88vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px 22px;box-shadow:0 30px 80px rgba(6,63,34,.35);animation:pop .22s var(--ease-out)}
+.keys-grid{display:flex;flex-direction:column;gap:9px;margin-top:12px}
+.keys-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font-size:13.5px}
+.keys-row kbd{font-family:inherit;font-weight:800;background:var(--card);border:1.5px solid var(--line);border-bottom-width:3px;border-radius:8px;padding:3px 9px;font-size:12.5px;color:var(--green-dark);direction:ltr;white-space:nowrap}
+.keys-row span{color:var(--ink)}
+.keys-note{font-size:12.5px;color:var(--muted);margin:12px 0 0;line-height:1.8}

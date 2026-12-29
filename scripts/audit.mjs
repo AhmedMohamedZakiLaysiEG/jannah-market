@@ -72,5 +72,11 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   check('تجربة 3.0: ProgressRing وAnimatedBar وحركات riseIn معرّفة', ui.includes('export function ProgressRing') && ui.includes('export function AnimatedBar') && css.includes('@keyframes riseIn') && css.includes('--ease-out'));
 }
 
+{
+  const app = read('src/App.jsx');
+  const css = read('src/styles.css');
+  check('تجربة 2.43: مساعدة اختصارات وموردون بالبحث وبلا تجاوز أفقي', app.includes('keysHelpOpen') && app.includes("kind: 'supplier'") && !css.includes('position:fixed;inset:-') && !css.includes('inset:-30%'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

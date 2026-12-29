@@ -219,6 +219,7 @@ export default function App() {
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [posJump, setPosJump] = useState(null);
   const paletteInputRef = useRef(null);
+  const [keysHelpOpen, setKeysHelpOpen] = useState(false);
   const [uiPrefs, setUiPrefsState] = useState(() => loadUiPrefs());
   useEffect(() => { applyUiPrefs(uiPrefs); }, [uiPrefs]);
   const setUiPrefs = (patch) => { const next = saveUiPrefs(patch); setUiPrefsState(next); return next; };
@@ -832,8 +833,9 @@ export default function App() {
       const k = String(e.key || '');
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k' && e.shiftKey) { e.preventDefault(); setMenuOpen(false); setPaletteOpen(true); return; }
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k') { e.preventDefault(); setMenuOpen(false); setAssistantOpen(true); return; }
-      if (e.key === 'Escape') { setMenuOpen(false); setPaletteOpen(false); return; }
+      if (e.key === 'Escape') { setMenuOpen(false); setPaletteOpen(false); setKeysHelpOpen(false); return; }
       if (e.altKey && /^[1-6]$/.test(k)) { e.preventDefault(); go(['dashboard', 'pos', 'products', 'inventory', 'purchases', 'reports'][Number(k) - 1]); return; }
+      if (k === '?' && !typing() && !document.querySelector('.overlay, [role="dialog"]')) { e.preventDefault(); setKeysHelpOpen(true); return; }
       // تنقّل رقمي مباشر ١-٩/٠ عند عدم الكتابة بأي حقل وعدم وجود نوافذ مفتوحة
       if (!typing() && !e.ctrlKey && !e.metaKey && !e.altKey && VIEW_BY_KEY[k] && !document.querySelector('.overlay, [role="dialog"]')) { e.preventDefault(); go(VIEW_BY_KEY[k]); return; }
       if ((k === '/' || k === '÷') && !typing() && viewRef.current !== 'pos') { e.preventDefault(); setPaletteOpen(true); }
@@ -921,7 +923,9 @@ export default function App() {
       .map((pr) => ({ kind: 'product', id: pr.id, icon: pr.icon || '📦', title: pr.name, hint: `${money(pr.price)} · مخزون ${num(pr.stock, 0)}` }));
     const custs = db.customers.filter((c) => normalizeArabic(c.name || '').includes(q) || String(c.phone || '').includes(q)).slice(0, 5)
       .map((c) => ({ kind: 'customer', id: c.id, icon: '👤', title: c.name, hint: c.phone || 'عميل' }));
-    return [...matchedActions, ...prods, ...custs, ...views.filter((v) => !taken.has(v.id) && match(v.title))];
+    const sups = db.suppliers.filter((s) => normalizeArabic(s.name || '').includes(q) || String(s.phone || '').includes(q)).slice(0, 5)
+      .map((s) => ({ kind: 'supplier', id: s.id, icon: '🚚', title: s.name, hint: s.phone || 'مورد' }));
+    return [...matchedActions, ...prods, ...custs, ...sups, ...views.filter((v) => !taken.has(v.id) && match(v.title))];
   }, [db, paletteQuery, recentViews, syncInfo.enabled, themeMode, theme, currentEmp]);
   const choosePaletteItem = (it) => {
     if (!it) return;
@@ -935,7 +939,7 @@ export default function App() {
       else if (it.action === 'settings') go('settings');
     }
     else if (it.kind === 'view') go(it.id);
-    else if (it.kind === 'customer') go('people');
+    else if (it.kind === 'customer' || it.kind === 'supplier') go('people');
     else if (view === 'pos') window.dispatchEvent(new CustomEvent('jm-add-product', { detail: it.id }));
     else { setPosJump({ id: it.id, nonce: Date.now() }); go('pos'); }
   };
@@ -1003,6 +1007,11 @@ export default function App() {
           <span className="ic" aria-hidden="true">🔍</span>
           <span className="nl-txt">بحث شامل</span>
           <span className="side-kbd" aria-hidden="true">/</span>
+        </button>
+        <button type="button" className="nav-collapse-btn side-search-btn" onClick={() => setKeysHelpOpen(true)} aria-label="فتح مساعدة اختصارات لوحة المفاتيح">
+          <span className="ic" aria-hidden="true">⌨️</span>
+          <span className="nl-txt">اختصارات</span>
+          <span className="side-kbd" aria-hidden="true">?</span>
         </button>
         {db.settings.appPinHash && (
           <button type="button" className="nav-collapse-btn" onClick={lockNow} aria-label="قفل التطبيق الآن">
@@ -1105,6 +1114,7 @@ export default function App() {
               <button type="button" onClick={() => { setMenuOpen(false); setPaletteOpen(true); }}><span aria-hidden="true">🔍</span> بحث شامل</button>
               <button type="button" onClick={() => { setMenuOpen(false); if (syncInfo.storeId) void syncNow(); else go('settings'); }}><span aria-hidden="true">☁️</span> مزامنة الآن</button>
               <button type="button" onClick={() => { setMenuOpen(false); cycleTheme(); }}><span aria-hidden="true">🌓</span> تبديل المظهر</button>
+              <button type="button" onClick={() => { setMenuOpen(false); setKeysHelpOpen(true); }}><span aria-hidden="true">⌨️</span> اختصارات</button>
             </div>
             {recentViews.filter((id) => id !== view).length > 0 && (
               <div className="menu-recent">
@@ -1148,7 +1158,7 @@ export default function App() {
         <div className="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}>
           <div className="palette" role="dialog" aria-modal="true" aria-label="بحث شامل سريع">
             <div style={{ padding: 14, borderBottom: '1px solid var(--line)' }}>
-              <input ref={paletteInputRef} className="input" placeholder="🔍 ابحث عن صنف، قسم، عميل… جرّب: سكر" value={paletteQuery}
+              <input ref={paletteInputRef} className="input" placeholder="🔍 ابحث عن صنف، قسم، عميل، مورد… جرّب: سكر" value={paletteQuery}
                 onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0); }}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowDown') { e.preventDefault(); setPaletteIndex((i) => Math.min(paletteItems.length - 1, i + 1)); }
@@ -1169,6 +1179,29 @@ export default function App() {
         </div>
       )}
 
+
+      {keysHelpOpen && (
+        <div className="keys-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setKeysHelpOpen(false); }}>
+          <div className="keys-card" role="dialog" aria-modal="true" aria-label="اختصارات لوحة المفاتيح">
+            <div className="spread">
+              <h3 style={{ margin: 0 }}>⌨️ اختصارات لوحة المفاتيح</h3>
+              <button type="button" className="btn ghost sm" onClick={() => setKeysHelpOpen(false)} aria-label="إغلاق مساعدة الاختصارات">✕ إغلاق</button>
+            </div>
+            <div className="keys-grid">
+              <div className="keys-row"><kbd>Ctrl+K</kbd><span>فتح «جنة» — المساعدة الذكية</span></div>
+              <div className="keys-row"><kbd>Ctrl+Shift+K</kbd><span>البحث الشامل: أقسام وأصناف وعملاء وموردون</span></div>
+              <div className="keys-row"><kbd>/</kbd><span>البحث الشامل أيضاً (أثناء عدم الكتابة)</span></div>
+              <div className="keys-row"><kbd>1–9 · 0</kbd><span>تنقّل فوري بين الأقسام: ١ لوحة التحكم · ٢ الكاشير · ٣ الأصناف · ٤ المخزون · ٥ المشتريات · ٦ التقارير · ٧ المبيعات · ٨ العملاء · ٩ الموظفون · ٠ الخزنة</span></div>
+              <div className="keys-row"><kbd>Alt+1…6</kbd><span>الأقسام الرئيسية الستة</span></div>
+              <div className="keys-row"><kbd>↑↓ Enter</kbd><span>التنقل والفتح داخل البحث الشامل — واسم الصنف يُضاف للسلة فوراً من أي مكان</span></div>
+              <div className="keys-row"><kbd>Enter</kbd><span>في بحث الكاشير: إضافة الصنف مباشرة (يدعم 3× للكمية وباركود الميزان)</span></div>
+              <div className="keys-row"><kbd>?</kbd><span>فتح هذه المساعدة</span></div>
+              <div className="keys-row"><kbd>Esc</kbd><span>إغلاق النافذة العلوية</span></div>
+            </div>
+            <p className="keys-note">تلميح: مفاتيح الأرقام و«/» و«؟» تعمل أثناء عدم الكتابة في أي حقل — حتى لا تتعارض أبداً مع البحث أو الإدخال. وعلى الموبايل: اسحب أفقياً للتنقل بين الأقسام المتتالية.</p>
+          </div>
+        </div>
+      )}
 
       <div className={`print-area kind-${print?.kind || 'none'}`} key={print?.nonce || 0}>
         {print?.kind === 'receipt' && <Receipt db={db} sale={print.payload} />}
