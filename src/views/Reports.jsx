@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
-import { categoryProductivity, deadStockList, forecastSales } from '../lib/science.js';
+import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
 const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
@@ -50,6 +50,9 @@ export default function Reports({ db, printDoc, notify }) {
   const catProd = useMemo(() => categoryProductivity(db), [db]);
   const deadStock = useMemo(() => deadStockList(db, 90), [db]);
   const salesFc = useMemo(() => forecastSales(db), [db]);
+  const patterns = useMemo(() => hourlyPattern(db, 30), [db]);
+  const shrink = useMemo(() => shrinkageReport(db, 90), [db]);
+  const promoEff = useMemo(() => promoEffectiveness(db), [db]);
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
   const [to, setTo] = useState(todayStr());
@@ -220,6 +223,78 @@ export default function Reports({ db, printDoc, notify }) {
             </p>
           </>
         ) : <Empty icon="🔮" text="لا مبيعات كافية بعد لبناء توقع — سيظهر فوراً مع أول أسبوع مبيعات" />}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🕐 أنماط البيع بالساعة واليوم — ذروة التشغيل (آخر ٣٠ يوماً)</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          عزّز الكاشير عند الساعة <b>{num(patterns.peakHour, 0)}:٠٠</b> وخفّض العمالة في الهادئ — ذروة اليوم: <b>{WEEKDAY_NAMES[patterns.peakDay]}</b>. البيانات من {num(patterns.txns, 0)} فاتورة بإجمالي {money(patterns.total)} ج.م.
+        </p>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 120, direction: 'ltr' }}>
+          {patterns.byHour.map((h) => (
+            <div key={h.hour} title={`${h.hour}:00 — ${money(h.revenue)} (${num(h.count, 0)} فاتورة)`} style={{ flex: 1, height: `${Math.max(3, (h.revenue / Math.max(...patterns.byHour.map((x) => x.revenue), 1)) * 100)}%`, background: h.hour === patterns.peakHour ? 'var(--gold)' : 'var(--green)', borderRadius: '4px 4px 0 0', opacity: h.revenue ? 1 : 0.25 }} />
+          ))}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted)', direction: 'ltr', marginTop: 3 }}>
+          <span>00</span><span>06</span><span>12</span><span>18</span><span>23</span>
+        </div>
+        <div className="row" style={{ marginTop: 10 }}>
+          {patterns.byWeekday.map((w) => (
+            <span key={w.day} className={`badge ${w.day === patterns.peakDay ? 'gold' : 'grey'}`}>{WEEKDAY_NAMES[w.day]}: {money(w.revenue)}</span>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🔍 الانكماش والهدر (Shrinkage) — آخر ٩٠ يوماً</h3>
+        <div className="spread" style={{ flexWrap: 'wrap', gap: 10, fontSize: 14 }}>
+          <span>نسبة الانكماش: <b style={{ fontSize: 19, color: shrink.shrinkPct != null && shrink.shrinkPct > 3 ? 'var(--danger)' : shrink.shrinkPct != null && shrink.shrinkPct > 1.6 ? 'var(--gold)' : 'var(--green)' }}>{shrink.shrinkPct == null ? '—' : `${num(shrink.shrinkPct, 1)}٪`}</b></span>
+          <span>قيمة الفاقد: <b>{money(shrink.lossValue)}</b> ج.م</span>
+          <span style={{ color: 'var(--muted)' }}>فوائض جرد: {money(shrink.surplusValue)} ج.م</span>
+          <span style={{ color: 'var(--muted)' }}>صافي المبيعات: {money(shrink.netSales)} ج.م</span>
+        </div>
+        <p style={{ color: 'var(--muted)', fontSize: 12.5, lineHeight: 1.9 }}>
+          المرجع العالمي للبقالة: ١٫٦–٣٫١٪ من المبيعات، وأكبر مصدر عادةً الهالك والصلاحية — راقب الأسباب بالأسفل وعالج المتكرر لا العرضي.
+        </p>
+        {shrink.byReason.length ? (
+          <div className="tbl-wrap" style={{ maxHeight: 260, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>السبب</th><th>الكمية</th><th>العمليات</th><th>القيمة بالتكلفة</th></tr></thead>
+              <tbody>
+                {shrink.byReason.map((r) => (
+                  <tr key={r.reason}><td><b>{r.reason}</b></td><td>{num(r.qty, 1)}</td><td>{num(r.count, 0)}</td><td>{money(r.value)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <Empty text="لا تسويات مخزون مسجلة في ٩٠ يوماً" />}
+        {shrink.topLosses.length > 0 && <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--muted)' }}>أكبر الأصناف فاقداً: {shrink.topLosses.slice(0, 5).map((x) => `${x.name} (−${money(Math.abs(x.value))})`).join(' · ')}</div>}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🏷️ فعالية العروض الترويجية — الربح الحقيقي لا المبيعات</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          كل عرض مقابل خط أساس آخر ٢٨ يوماً قبله: رفع الكمية اليومية و<b>صافي الربح التقديري</b> بعد خصم ما مُنح على ما كان سيُباع أصلاً. عالمياً ~٤٥٪ فقط من رفع العروض حقيقي — العرض الخاسر أوقفه فوراً.
+        </p>
+        {promoEff.length === 0 ? <Empty icon="🏷️" text="لا عروض ترويجية معرّفة حالياً — حدّد سعر عرض وتواريخه من الأصناف وستظهر فعاليته هنا تلقائياً" /> : (
+          <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الصنف</th><th>نافذة العرض</th><th>أساسي/يوم</th><th>أثناء العرض/يوم</th><th>الرفع</th><th>هامش الوحدة بالعرض</th><th>صافي الربح التقديري</th></tr></thead>
+              <tbody>
+                {promoEff.map((r) => (
+                  <tr key={r.productId}>
+                    <td><b>{r.icon} {r.name}</b> {r.active && <span className="badge red">جارٍ 🏷️</span>}</td>
+                    <td style={{ fontSize: 12.5 }}>{fmtDate(r.from)} ← {fmtDate(r.to)}</td>
+                    <td>{num(r.baseDaily, 2)}</td><td>{num(r.promoDaily, 2)}</td>
+                    <td>{r.liftPct == null ? '—' : <span className={`badge ${r.liftPct >= 20 ? 'ok' : r.liftPct >= 0 ? 'warn' : 'red'}`}>{r.liftPct >= 0 ? '+' : ''}{num(r.liftPct, 1)}٪</span>}</td>
+                    <td>{money(r.promoMargin)}</td>
+                    <td><span className={`badge ${r.netGain >= 0 ? 'ok' : 'red'}`}>{money(r.netGain)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="grid g4" style={{ marginBottom: 16 }}>

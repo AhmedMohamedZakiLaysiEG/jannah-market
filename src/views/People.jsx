@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
-import { rfmSegmentation, RFM_SEGMENTS } from '../lib/science.js';
+import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
 import { smartFilter, findDuplicateParty } from '../lib/smartEntry.js';
@@ -10,6 +10,9 @@ export default function People({ db, mutate, notify }) {
   const [tab, setTab] = useState('customers');
   const rfm = useMemo(() => rfmSegmentation(db), [db]);
   const segBadge = { champions: 'gold', loyal: 'ok', bigSpenders: 'gold', new: 'warn', atRisk: 'red', hibernating: 'grey', regular: 'grey' };
+  const churns = useMemo(() => churnRisks(db), [db]);
+  const loyalty = useMemo(() => loyaltyStats(db), [db]);
+  const churnThreats = churns.filter((c) => c.level !== 'safe');
   const [q, setQ] = useState('');
   const [custForm, setCustForm] = useState(null);
   const [supForm, setSupForm] = useState(null);
@@ -187,6 +190,35 @@ export default function People({ db, mutate, notify }) {
                       <td style={{ fontSize: 12.5 }}>{RFM_SEGMENTS[r.segment]?.action}
                         {r.segment === 'atRisk' && r.phone ? <> {' '}<a className="btn ghost sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={waLinkForPhone(r.phone, `مرحباً ${r.name}، وحشتنا في ${db.settings.storeName || 'جنة ماركت'} 🌿 ليك عندنا عرض خاص لأحلى العملاء — نورنا قريباً!`)}>💬 استرجاع بواتساب</a></> : null}
                       </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h3 style={{ margin: '18px 0 4px' }}>🚨 مخاطر تسرب العملاء (Churn) + الولاء بالأرقام</h3>
+          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
+            نقارن أيام «آخر شراء» بالفاصل المعتاد بين مشتريات كل عميل: من تجاوز ضعفي فاصلته المعتاد فهو غالباً غادر دون إخبارك — استرجعه برسالة قبل أن يعتاد منافسك.
+          </p>
+          <div className="grid g4" style={{ marginBottom: 12 }}>
+            <div className="stat"><div className="lbl">عملاء لديهم نقاط</div><div className="val">{num(loyalty.members, 0)}</div><div className="hint">من {num(loyalty.customers, 0)} عميل مسجل</div></div>
+            <div className="stat gold"><div className="lbl">نقاط قائمة لم تُستبدل</div><div className="val">{num(loyalty.outstandingPoints, 0)}</div><div className="hint">التزام مستقبلي على المتجر</div></div>
+            <div className="stat"><div className="lbl">قيمة الالتزام بالنقاط</div><div className="val">{money(loyalty.liabilityValue)}</div><div className="hint">النقاط × قيمة النقطة بالإعدادات</div></div>
+            <div className="stat"><div className="lbl">معدل استبدال النقاط</div><div className="val">{loyalty.redemptionRate == null ? '—' : `${num(loyalty.redemptionRate, 1)}٪`}</div><div className="hint">المُستبدل ÷ المُكتسب تاريخياً</div></div>
+          </div>
+          {churnThreats.length === 0 ? <Empty icon="💚" text="لا مؤشرات تسرب حالياً — عملاؤك في مواعيدهم المعتادة" /> : (
+            <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>العميل</th><th>الخطر</th><th>آخر شراء</th><th>فاصل معتاد</th><th>مشتريات</th><th>الإجراء</th></tr></thead>
+                <tbody>
+                  {churnThreats.slice(0, 15).map((c) => (
+                    <tr key={c.id}>
+                      <td><b>{c.name}</b></td>
+                      <td><span className={`badge ${CHURN_LEVELS[c.level]?.cls || 'grey'}`}>{CHURN_LEVELS[c.level]?.label}{c.ratio != null ? ` ×${num(c.ratio, 1)}` : ''}</span></td>
+                      <td>منذ {num(c.recencyDays, 0)} يوم</td>
+                      <td>{c.avgInterval == null ? 'شراء واحد' : `كل ${num(c.avgInterval, 1)} يوم`}</td>
+                      <td>{num(c.purchases, 0)}</td>
+                      <td>{(c.level === 'gone' || c.level === 'threat') && c.phone ? <a className="btn ghost sm" style={{ textDecoration: 'none' }} target="_blank" rel="noreferrer" href={waLinkForPhone(c.phone, `مرحباً ${c.name}، وحشتنا في ${db.settings.storeName || 'جنة ماركت'} 🌿 ليك عندنا عرض خاص لأحلى العملاء — نورنا قريباً!`)}>💬 استرجاع بواتساب</a> : <span style={{ color: 'var(--muted)', fontSize: 12 }}>مراقبة</span>}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil, todayStr, addDays } from '../lib/utils.js';
+import { pricingSuggestions } from '../lib/science.js';
 import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry, LiveScanModal, compressImageToBase64 } from '../components/ui.jsx';
 import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
@@ -14,6 +15,13 @@ const emptyForm = (cats) => ({ name: '', barcode: '', sku: '', categoryId: cats[
 
 export default function Products({ db, mutate, notify, printDoc }) {
   const [tab, setTab] = useState('products');
+  const pricing = useMemo(() => pricingSuggestions(db), [db]);
+  const applyPricing = (s) => mutate((d) => {
+    const pr = d.products.find((x) => x.id === s.productId);
+    if (!pr) return;
+    if (s.type === 'raise') pr.price = s.suggested;
+    else { pr.promoPrice = s.suggested; pr.promoFrom = todayStr(); pr.promoTo = addDays(todayStr(), 14); }
+  });
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(120);
   const [catF, setCatF] = useState('all');
@@ -409,6 +417,32 @@ export default function Products({ db, mutate, notify, printDoc }) {
         <button type="button" className={tab === 'products' ? 'on' : ''} onClick={() => setTab('products')}>📦 الأصناف ({num(db.products.length, 0)})</button>
         <button type="button" className={tab === 'cats' ? 'on' : ''} onClick={() => setTab('cats')}>🗂️ التصنيفات ({db.categories.length})</button>
       </div>
+
+      {tab === 'products' && pricing.length > 0 && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          <h3 style={{ marginTop: 0 }}>🧠 مقترحات تسعير ذكية — للمراجعة والتطبيق بنقرة</h3>
+          <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
+            قواعد شفافة من دوران مخزونك وغطائه وهامشك: رفع طفيف لما يوشك على النفاد بطلب مرتفع أو بهامش ضعيف رغم الدوران، وعرض مؤقت ١٤ يوماً لما تجمّد بلا دوران. راجع السبب قبل التطبيق.
+          </p>
+          <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الصنف</th><th>الإجراء المقترح</th><th>الحالي</th><th>المقترح</th><th>البيانات</th><th>السبب</th><th></th></tr></thead>
+              <tbody>
+                {pricing.map((s) => (
+                  <tr key={s.productId}>
+                    <td><b>{s.icon} {s.name}</b></td>
+                    <td><span className={`badge ${s.type === 'raise' ? 'gold' : 'red'}`}>{s.type === 'raise' ? 'رفع السعر' : 'عرض مؤقت ١٤ يوم'}</span></td>
+                    <td>{money(s.current)}</td><td><b>{money(s.suggested)}</b></td>
+                    <td style={{ fontSize: 12.5 }}>مباع ٣٠ يوم: {num(s.velocity30, 0)}{s.coverDays != null ? ` · غطاء ${num(s.coverDays, 0)} يوم` : ''}</td>
+                    <td style={{ fontSize: 12.5 }}>{s.reason}</td>
+                    <td><button type="button" className="btn gold sm" onClick={() => { applyPricing(s); notify(s.type === 'raise' ? 'تم رفع السعر المقترح ✅' : 'تم تفعيل العرض المؤقت ١٤ يوماً ✅'); }}>تطبيق</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {tab === 'cats' ? (
         <div className="card">

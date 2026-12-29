@@ -309,3 +309,265 @@ export function decodeScaleBarcode(code, products) {
   if (!(qty > 0)) return null;
   return { product, qty, embeddedPrice, plu };
 }
+
+// ─── جولة 2.22: تنبؤ التسرب، أنماط الذروة، الانكماش، فعالية العروض، استثناءات الكاشير، تسعير مقترح، ولاء ───
+
+// ─── مخاطر تسرب العملاء (Churn): آخر شراء مقابل الفاصل المعتاد بين مشترياته ───
+export const CHURN_LEVELS = {
+  safe: { label: 'آمن', cls: 'ok' },
+  watch: { label: 'تحت المراقبة', cls: 'warn' },
+  threat: { label: 'مهدّد بالتسرب', cls: 'warn' },
+  gone: { label: 'محتمل المغادرة', cls: 'red' },
+};
+
+export function churnRisks(db) {
+  const byId = new Map((db?.customers || []).filter((c) => c?.id).map((c) => [c.id, c]));
+  const buys = new Map();
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return' || !s.customerId || !byId.has(s.customerId)) return;
+    const day = dayStrOf(s.date);
+    if (!day) return;
+    if (!buys.has(s.customerId)) buys.set(s.customerId, []);
+    buys.get(s.customerId).push(day);
+  });
+  const today = todayStr();
+  const rows = [];
+  buys.forEach((days, id) => {
+    const uniq = [...new Set(days)].sort();
+    const c = byId.get(id);
+    const last = uniq[uniq.length - 1];
+    const recency = Math.max(0, Math.floor((Date.parse(today) - Date.parse(last)) / 86400000));
+    let avgInterval = null;
+    if (uniq.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < uniq.length; i++) sum += (Date.parse(uniq[i]) - Date.parse(uniq[i - 1])) / 86400000;
+      avgInterval = sum / (uniq.length - 1);
+    }
+    let ratio = null, level = 'safe';
+    if (avgInterval && avgInterval > 0) {
+      ratio = Math.round((recency / avgInterval) * 100) / 100;
+      level = ratio >= 2 ? 'gone' : ratio >= 1.5 ? 'threat' : ratio >= 1 ? 'watch' : 'safe';
+    } else if (uniq.length === 1 && recency > 90) level = 'gone';
+    else if (recency > 180) level = 'watch';
+    rows.push({
+      id, name: c.name || '', phone: c.phone || '', purchases: uniq.length,
+      avgInterval: avgInterval == null ? null : Math.round(avgInterval * 10) / 10,
+      recencyDays: recency, ratio, level,
+    });
+  });
+  const rank = { gone: 0, threat: 1, watch: 2, safe: 3 };
+  rows.sort((a, b) => (rank[a.level] - rank[b.level]) || ((b.ratio || 0) - (a.ratio || 0)));
+  return rows;
+}
+
+// ─── أنماط المبيعات بالساعة واليوم (التشغيل حسب الذروة) ───
+export const WEEKDAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+export function hourlyPattern(db, days = 30) {
+  const today = todayStr();
+  const from = addDays(today, -(days - 1));
+  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, revenue: 0, count: 0 }));
+  const byWeekday = Array.from({ length: 7 }, (_, d) => ({ day: d, revenue: 0, count: 0 }));
+  let total = 0, txns = 0;
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    const d = dayStrOf(s.date);
+    if (!d || d < from) return;
+    const dt = new Date(s.date);
+    if (Number.isNaN(dt.getTime())) return;
+    const rev = Number(s.total) || 0;
+    byHour[dt.getHours()].revenue += rev;
+    byHour[dt.getHours()].count++;
+    byWeekday[dt.getDay()].revenue += rev;
+    byWeekday[dt.getDay()].count++;
+    total += rev;
+    txns++;
+  });
+  const peakHour = byHour.reduce((a, x) => (x.revenue > byHour[a].revenue ? x.hour : a), 0);
+  const peakDay = byWeekday.reduce((a, x) => (x.revenue > byWeekday[a].revenue ? x.day : a), 0);
+  return {
+    byHour: byHour.map((x) => ({ ...x, revenue: r2(x.revenue) })),
+    byWeekday: byWeekday.map((x) => ({ ...x, revenue: r2(x.revenue) })),
+    peakHour, peakDay, total: r2(total), txns, days,
+  };
+}
+
+// ─── الانكماش والهدر: تسويات المخزون السالبة بالتكلفة كنسبة من صافي المبيعات ───
+export function shrinkageReport(db, days = 90) {
+  const today = todayStr();
+  const from = addDays(today, -(days - 1));
+  const costOf = new Map((db?.products || []).filter((p) => p?.id).map((p) => [p.id, Number(p.cost) || 0]));
+  let netSales = 0;
+  (db?.sales || []).forEach((s) => {
+    const d = dayStrOf(s.date);
+    if (!d || d < from) return;
+    netSales += s.type === 'return' ? -Math.abs(Number(s.total) || 0) : (Number(s.total) || 0);
+  });
+  const byReason = new Map();
+  const byProduct = new Map();
+  let negValue = 0, posValue = 0, count = 0;
+  (db?.movements || []).forEach((m) => {
+    if (m.type !== 'ADJUST') return;
+    const d = dayStrOf(m.date);
+    if (!d || d < from) return;
+    const reason = String(m.reason || 'أخرى');
+    if (reason.startsWith('مرتجع شراء')) return; // إرجاع موثّق للمورّد لا انكماشاً
+    const qty = Number(m.qty) || 0;
+    const val = qty * (costOf.get(m.productId) || 0);
+    count++;
+    if (val < 0) negValue += val; else posValue += val;
+    const r = byReason.get(reason) || { reason, value: 0, qty: 0, count: 0 };
+    r.value += val; r.qty += qty; r.count++;
+    byReason.set(reason, r);
+    if (val < 0) {
+      const pr = byProduct.get(m.productId) || { productId: m.productId, name: m.productName || 'صنف محذوف', value: 0, qty: 0 };
+      pr.value += val; pr.qty += qty;
+      byProduct.set(m.productId, pr);
+    }
+  });
+  const neg = Math.abs(r2(negValue));
+  return {
+    netSales: r2(netSales), lossValue: neg, surplusValue: r2(posValue), netAdjust: r2(negValue + posValue),
+    shrinkPct: netSales > 0 ? Math.round((neg / netSales) * 1000) / 10 : null,
+    movements: count,
+    byReason: [...byReason.values()].map((x) => ({ ...x, value: r2(x.value) })).sort((a, b) => a.value - b.value),
+    topLosses: [...byProduct.values()].map((x) => ({ ...x, value: r2(x.value) })).sort((a, b) => a.value - b.value).slice(0, 8),
+  };
+}
+
+// ─── فعالية العروض: الرفع التدريجي مقابل خط الأساس وصافي الربح التقديري ───
+export function promoEffectiveness(db) {
+  const today = todayStr();
+  const itemsByProduct = new Map();
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    const d = dayStrOf(s.date);
+    if (!d) return;
+    (s.items || []).forEach((it) => {
+      if (!it?.productId) return;
+      if (!itemsByProduct.has(it.productId)) itemsByProduct.set(it.productId, []);
+      itemsByProduct.get(it.productId).push({ day: d, qty: Number(it.qty) || 0, price: Number(it.price) || 0 });
+    });
+  });
+  const rows = [];
+  (db?.products || []).forEach((p) => {
+    const promo = Number(p.promoPrice) || 0;
+    const price = Number(p.price) || 0;
+    const from = String(p.promoFrom || '');
+    if (!(promo > 0) || promo >= price || !from) return;
+    const to = String(p.promoTo || '') || today;
+    const baseFrom = addDays(from, -28);
+    let baseQty = 0, promoQty = 0;
+    (itemsByProduct.get(p.id) || []).forEach((x) => {
+      if (x.day >= from && x.day <= to && Math.abs(x.price - promo) < 0.01) promoQty += x.qty;
+      else if (x.day >= baseFrom && x.day < from) baseQty += x.qty;
+    });
+    const promoDays = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1);
+    const baseDaily = baseQty / 28;
+    const promoDaily = promoQty / promoDays;
+    const liftPct = baseDaily > 0 ? Math.round(((promoDaily - baseDaily) / baseDaily) * 1000) / 10 : null;
+    const promoMargin = promo - (Number(p.cost) || 0);
+    const incrementalUnits = promoQty - baseDaily * promoDays;
+    const discountGiven = (price - promo) * baseDaily * promoDays;
+    rows.push({
+      productId: p.id, name: p.name, icon: p.icon || '📦', from, to,
+      active: today >= from && today <= to,
+      price, promoPrice: promo,
+      baseDaily: Math.round(baseDaily * 100) / 100, promoDaily: Math.round(promoDaily * 100) / 100,
+      promoQty, liftPct, promoMargin: r2(promoMargin),
+      netGain: r2(incrementalUnits * promoMargin - discountGiven),
+    });
+  });
+  return rows.sort((a, b) => b.netGain - a.netGain);
+}
+
+// ─── استثناءات الكاشير (EBR): مرتجعات وخصومات عالية لكل ١٠٠٠ فاتورة ───
+export function posExceptions(db, days = 30) {
+  const today = todayStr();
+  const from = addDays(today, -(days - 1));
+  const empName = new Map((db?.employees || []).filter((e) => e?.id).map((e) => [e.id, e.name]));
+  const by = new Map();
+  const ensure = (id) => {
+    if (!by.has(id)) by.set(id, { cashierId: id, cashierName: empName.get(id) || 'كاشير محذوف', txns: 0, returns: 0, returnsValue: 0, highDiscount: 0, discountValue: 0, redeemedPoints: 0 });
+    return by.get(id);
+  };
+  const flagged = [];
+  (db?.sales || []).forEach((s) => {
+    const d = dayStrOf(s.date);
+    if (!d || d < from) return;
+    const c = ensure(s.cashierId || '');
+    if (s.type === 'return') { c.returns++; c.returnsValue += Math.abs(Number(s.total) || 0); return; }
+    c.txns++;
+    const sub = Number(s.subtotal) || 0, disc = Number(s.discount) || 0;
+    c.discountValue += disc;
+    c.redeemedPoints += Number(s.pointsRedeemed) || 0;
+    const pct = sub > 0 ? disc / sub : 0;
+    if (pct > 0.2) {
+      c.highDiscount++;
+      flagged.push({ number: s.invoiceNo || s.number || '—', cashierName: c.cashierName, discountPct: Math.round(pct * 1000) / 10, discount: r2(disc), date: d });
+    }
+  });
+  const rows = [...by.values()].map((c) => ({
+    ...c, returnsValue: r2(c.returnsValue), discountValue: r2(c.discountValue),
+    excPer1000: c.txns ? Math.round(((c.returns + c.highDiscount) / c.txns) * 1000) : 0,
+  })).sort((a, b) => b.excPer1000 - a.excPer1000);
+  const totals = rows.reduce((a, c) => { a.txns += c.txns; a.returns += c.returns; a.highDiscount += c.highDiscount; return a; }, { txns: 0, returns: 0, highDiscount: 0 });
+  flagged.sort((a, b) => b.discountPct - a.discountPct);
+  return { byCashier: rows, totals, flagged: flagged.slice(0, 8), days };
+}
+
+// ─── مقترحات تسعير ذكية: قائمة توصيات للمراجعة البشرية (رفع/تخفيض مبرر) ───
+export function pricingSuggestions(db) {
+  const today = todayStr();
+  const from30 = addDays(today, -29);
+  const lead = Number(db?.settings?.leadDays) > 0 ? Number(db.settings.leadDays) : 3;
+  const sold30 = new Map();
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    const d = dayStrOf(s.date);
+    if (!d || d < from30) return;
+    (s.items || []).forEach((it) => { if (it?.productId) sold30.set(it.productId, (sold30.get(it.productId) || 0) + (Number(it.qty) || 0)); });
+  });
+  const rows = [];
+  (db?.products || []).forEach((p) => {
+    if (!p || p.active === false) return;
+    const price = Number(p.price) || 0, cost = Number(p.cost) || 0, stock = Number(p.stock) || 0;
+    if (!(price > 0) || !(cost >= 0)) return;
+    const q30 = sold30.get(p.id) || 0;
+    const velocity = q30 / 30;
+    const cover = velocity > 0 ? stock / velocity : null;
+    const marginPct = price > 0 ? ((price - cost) / price) * 100 : 0;
+    const base = { productId: p.id, name: p.name, icon: p.icon || '📦', current: price, coverDays: cover == null ? null : Math.round(cover), velocity30: q30 };
+    if (stock > 0 && velocity > 0 && cover != null && cover < lead + 3) {
+      rows.push({ ...base, type: 'raise', suggested: Math.round(price * 1.05 * 100) / 100, weight: velocity * (cover < 2 ? 3 : 1), reason: `غطاء المخزون ${Math.round(cover)} يوم فقط مع طلب مرتفع — رفع طفيف يحمي الهامش ولا يكسر البيع` });
+    } else if (stock > 0 && marginPct >= 0 && marginPct < 8 && velocity >= 1) {
+      rows.push({ ...base, type: 'raise', suggested: Math.round(cost * 1.2 * 100) / 100, weight: velocity, reason: `هامش ربح ضعيف (${Math.round(marginPct)}٪) رغم دوران سريع — التسعير الحالي يسرّب الربح` });
+    } else if (stock > 0 && cover != null && cover > 120 && stock * cost >= 300) {
+      rows.push({ ...base, type: 'cut', suggested: Math.round(price * 0.9 * 100) / 100, weight: (stock * cost) / 100, reason: `بطيء الدوران: غطاء ${Math.round(cover)} يوم وقيمة مجمّدة ${Math.round(stock * cost)} ج.م — عرض مؤقت للتحريك` });
+    }
+  });
+  return rows.sort((a, b) => b.weight - a.weight).slice(0, 12);
+}
+
+// ─── الولاء بالأرقام: الالتزام القائم (نقاط لم تُستبدل بعد) ومعدل الاستبدال ───
+export function loyaltyStats(db) {
+  const pv = Number(db?.settings?.pointValue) > 0 ? Number(db.settings.pointValue) : 1;
+  let outstanding = 0, members = 0;
+  (db?.customers || []).forEach((c) => {
+    const pts = Number(c?.points) || 0;
+    outstanding += pts;
+    if (pts > 0) members++;
+  });
+  let earned = 0, redeemed = 0;
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    earned += Number(s.pointsEarned) || 0;
+    redeemed += Number(s.pointsRedeemed) || 0;
+  });
+  return {
+    customers: (db?.customers || []).length, members,
+    outstandingPoints: outstanding, liabilityValue: r2(outstanding * pv),
+    earned, redeemed,
+    redemptionRate: earned > 0 ? Math.round((redeemed / earned) * 1000) / 10 : null,
+  };
+}

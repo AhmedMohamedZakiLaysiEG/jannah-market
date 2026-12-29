@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
-import { cashierKpis } from '../lib/science.js';
+import { cashierKpis, posExceptions } from '../lib/science.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -35,6 +35,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
     return { mine, rets, byPay, total: mine.reduce((a, s) => a + s.total, 0) - rets.reduce((a, s) => a + s.total, 0) };
   }, [db.sales, shiftEmp, shiftDate]);
   const ckKpis = useMemo(() => cashierKpis(db), [db]);
+  const exc = useMemo(() => posExceptions(db, 30), [db]);
 
   const printShift = () => {
     const emp = db.employees.find((e) => e.id === shiftEmp);
@@ -128,6 +129,30 @@ export default function Employees({ db, mutate, notify, printDoc }) {
               </tbody>
             </table>
           </div>
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <h3>🚨 استثناءات الكاشير (EBR) — آخر {num(exc.days, 0)} يوماً</h3>
+          <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
+            المرتجعات والخصومات فوق ٢٠٪ لكل ١٠٠٠ فاتورة — منهجية منع الانكماش العالمية تراجع الأعلى انحرافاً عن زملائه دورياً؛ الاستثناء قرينة للمراجعة لا إدانة.
+          </p>
+          <div className="tbl-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
+            <table>
+              <thead><tr><th>الكاشير</th><th>فواتير</th><th>مرتجعات</th><th>قيمتها</th><th>خصومات &gt;٢٠٪</th><th>لكل ١٠٠٠ فاتورة</th></tr></thead>
+              <tbody>
+                {exc.byCashier.map((k) => (
+                  <tr key={k.cashierId || 'none'}>
+                    <td><b>{k.cashierName}</b></td><td>{num(k.txns, 0)}</td>
+                    <td>{k.returns ? <span className="badge warn">{num(k.returns, 0)}</span> : num(0, 0)}</td>
+                    <td>{money(k.returnsValue)}</td><td>{num(k.highDiscount, 0)}</td>
+                    <td><span className={`badge ${k.excPer1000 >= 120 ? 'red' : k.excPer1000 >= 60 ? 'warn' : 'ok'}`}>{num(k.excPer1000, 0)}</span></td>
+                  </tr>
+                ))}
+                {exc.byCashier.length === 0 && <tr><td colSpan={6}><Empty text="لا عمليات بعد" /></td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {exc.flagged.length > 0 && <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--muted)' }}>أعلى الخصومات الفردية: {exc.flagged.slice(0, 5).map((f) => `${f.number} — ${f.cashierName} (${num(f.discountPct, 1)}٪)`).join(' · ')}</div>}
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>
