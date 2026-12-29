@@ -1817,3 +1817,49 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 @media print{.settings-page{background:none!important;border:0!important;border-radius:0!important}}
 /* إصلاح 2.38: صندوق الجاهزية زجاجي داكن متناغم مع الهيرو */
 .settings-page .set-ready{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.18);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+
+/* ═══════════ 2.39.0 تحويل شامل: غسلة لونية لكل شاشة + ميداليات + حياة الكاشير ═══════════ */
+/* هالة لون القسم تحيط بكل شاشة (تتغير مع data-view) */
+.app-shell{background:radial-gradient(880px 340px at 82% -120px,color-mix(in srgb,var(--acc) 13%,transparent),transparent 70%),radial-gradient(760px 360px at 4% 112%,color-mix(in srgb,var(--acc2) 11%,transparent),transparent 70%)}
+/* بطاقات الإحصاء: أيقونة ميدالية متدرجة بدل العلامة المائية */
+.app-shell .stat{padding-inline-end:62px}
+.app-shell .stat .big-ic{top:12px;bottom:auto;inset-inline-end:12px;width:47px;height:47px;display:grid;place-items:center;font-size:23px;opacity:1;border-radius:16px;background:linear-gradient(145deg,#17a758,#0b6b3a);box-shadow:0 10px 22px rgba(11,107,58,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+.app-shell .stat.gold .big-ic{background:var(--grad-gold);box-shadow:0 10px 22px rgba(201,162,39,.42),inset 0 1px 0 rgba(255,255,255,.45)}
+.app-shell .stat.blue .big-ic{background:linear-gradient(145deg,#38bdf8,#0284c7);box-shadow:0 10px 22px rgba(2,132,199,.35)}
+.app-shell .stat.red .big-ic{background:linear-gradient(145deg,#f87171,#b91c1c);box-shadow:0 10px 22px rgba(185,28,28,.32)}
+.app-shell .stat.clickable:hover .big-ic{transform:rotate(-8deg) scale(1.14)}
+/* السايدبار: أيقونات ميدالية زجاجية + توهج للشعار */
+.nav button{padding:7px 10px;min-height:52px}
+.nav button .ic{width:37px;height:37px;flex:0 0 37px;display:grid;place-items:center;font-size:19px;border-radius:13px;background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 4px 10px rgba(0,0,0,.14);transition:transform .22s var(--ease-out),background .25s}
+.nav button:hover .ic{transform:rotate(-8deg) scale(1.12);background:rgba(255,255,255,.22)}
+.nav button.active .ic{background:linear-gradient(145deg,#ecc65c,#c9a227);box-shadow:0 8px 18px rgba(201,162,39,.5),inset 0 1px 0 rgba(255,255,255,.5)}
+.brand .logo{border-radius:16px;box-shadow:0 10px 26px rgba(0,0,0,.35),0 0 0 2px rgba(255,255,255,.28)}
+.brand .logo img{border-radius:14px}
+/* عناوين البطاقات العامة: شارة عمودية أسمك متوهجة */
+.card:not(.set-card) h3::before{width:5.5px;height:1.3em;border-radius:99px;box-shadow:0 2px 10px color-mix(in srgb,var(--acc) 50%,transparent);transition:transform .25s var(--ease-out)}
+.card:not(.set-card):hover h3::before{transform:translateY(-50%) scaleY(1.22)}
+.card{border-radius:20px}
+/* الرسم البياني: أعمدة أغنى وتوهج لليوم */
+.chart .bar{border-radius:12px 12px 7px 7px;box-shadow:inset 0 2px 0 rgba(255,255,255,.35)}
+.chart .col:hover .bar{transform:scaleY(1.05)}
+.chart .bar.today{box-shadow:0 0 20px color-mix(in srgb,var(--gold) 55%,transparent),inset 0 2px 0 rgba(255,255,255,.4)}
+/* بلاطات الكاشير: حياة لونية حسب تصنيف الصنف */
+.pos-item{border-radius:19px;animation:riseIn .38s var(--ease-out) backwards}
+.pos-products .pos-item:nth-child(2){animation-delay:.04s}.pos-products .pos-item:nth-child(3){animation-delay:.08s}
+.pos-products .pos-item:nth-child(4){animation-delay:.12s}.pos-products .pos-item:nth-child(5){animation-delay:.16s}
+.pos-products .pos-item:nth-child(6){animation-delay:.2s}
+.pos-item .ic{background:linear-gradient(150deg,color-mix(in srgb,var(--catc,#0b6b3a) 27%,#fff),color-mix(in srgb,var(--catc,#0b6b3a) 9%,#fff));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--catc,#0b6b3a) 20%,transparent);transition:transform .2s var(--ease-out)}
+.pos-item:hover .ic{transform:scale(1.09) rotate(-4deg)}
+.pos-item.in-cart{border-color:var(--catc,#0b6b3a);box-shadow:0 10px 24px color-mix(in srgb,var(--catc,#0b6b3a) 32%,transparent)}
+.pos-item .pr{display:inline-block;margin-top:5px;background:color-mix(in srgb,var(--green-light) 78%,#fff);border-radius:99px;padding:2px 11px}
+.pos-count{position:absolute;top:8px;inset-inline-end:8px;min-width:27px;height:27px;padding:0 8px;border-radius:99px;background:var(--grad-gold);color:#3a2d02;font-size:12.5px;font-weight:900;display:grid;place-items:center;box-shadow:0 6px 14px rgba(201,162,39,.5);animation:countPop .32s var(--ease-out)}
+@keyframes countPop{0%{transform:scale(1.75)}100%{transform:scale(1)}}
+/* النوافذ: دخول أرقى */
+.modal{animation:modalIn .32s var(--ease-out) backwards;border-radius:24px}
+@keyframes modalIn{from{opacity:0;transform:translateY(14px) scale(.95)}to{opacity:1;transform:none}}
+/* الجداول: إطار فاخر ورأس ثابت بخلفية حقيقية */
+.tbl-wrap{border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 28px rgba(6,63,34,.07);background:var(--card)}
+.tbl-wrap thead th{background:color-mix(in srgb,var(--green-light) 55%,var(--card))}
+/* التنبيهات المؤقتة: لمسة ذهبية جانبية */
+.toast{border-inline-start:5px solid var(--gold)}
+.toast.err{border-inline-start-color:#fff}

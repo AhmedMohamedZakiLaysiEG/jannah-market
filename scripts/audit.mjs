@@ -54,5 +54,7 @@ check('الوضع الأمني وتقدم التبويب وتصدير الملخ
 
 check('تحويل 2.38: صفحة الإعدادات والهيرو الداكن والميداليات', read('src/views/Settings.jsx').includes('settings-page') && read('src/views/Settings.jsx').includes('set-sec-ic') && read('src/styles.css').includes('.settings-page .set-hero{'));
 
+check('تحويل 2.39: هالة القسم وميداليات الستات والكاشير', cssAll.includes('.app-shell{background:radial-gradient') && cssAll.includes('.app-shell .stat .big-ic{top:12px') && cssAll.includes('.pos-item .ic{background:linear-gradient(150deg'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
