@@ -56,5 +56,7 @@ check('تحويل 2.38: صفحة الإعدادات والهيرو الداكن 
 
 check('تحويل 2.39: هالة القسم وميداليات الستات والكاشير', cssAll.includes('.app-shell{background:radial-gradient') && cssAll.includes('.app-shell .stat .big-ic{top:12px') && cssAll.includes('.pos-item .ic{background:linear-gradient(150deg'));
 
+check('هيكل 2.40: الهيرو والبينتو والجلد والميداليات', read('src/views/Dashboard.jsx').includes('dash-hero') && read('src/views/Dashboard.jsx').includes('dash-stats') && read('src/styles.css').includes('.dash-stats') && read('src/styles.css').includes('--bg:#edf3ec'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

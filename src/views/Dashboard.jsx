@@ -64,10 +64,10 @@ export default function Dashboard({ db, go, askJanna }) {
   return (
     <div>
       <LiveClock />
-      <div className="spread" style={{ margin: '4px 0 14px', flexWrap: 'wrap', gap: 8 }}>
+      <div className="spread dash-hero" style={{ margin: '4px 0 14px', flexWrap: 'wrap', gap: 8 }}>
         <div>
-          <div style={{ fontSize: 21, fontWeight: 900, lineHeight: 1.35 }}>{greeting} {hourNow < 12 ? '☀️' : hourNow < 18 ? '🌤️' : '🌙'} — {db.settings.storeName || 'جنة ماركت'}</div>
-          <div style={{ color: 'var(--muted)', fontSize: 13 }}>{todayLong}{data.todayCount > 0 ? ` · ${num(data.todayCount, 0)} فاتورة اليوم بمبيعات ${money(data.todayNet)}` : ' · يوم جديد مليء بالخير 🌿'}</div>
+          <div className="dash-greet-t" style={{ fontSize: 21, fontWeight: 900, lineHeight: 1.35 }}>{greeting} {hourNow < 12 ? '☀️' : hourNow < 18 ? '🌤️' : '🌙'} — {db.settings.storeName || 'جنة ماركت'}</div>
+          <div className="dash-greet-s" style={{ color: 'var(--muted)', fontSize: 13 }}>{todayLong}{data.todayCount > 0 ? ` · ${num(data.todayCount, 0)} فاتورة اليوم بمبيعات ${money(data.todayNet)}` : ' · يوم جديد مليء بالخير 🌿'}</div>
         </div>
         {data.monthlyTarget > 0 && data.targetPct >= 100 && <span className="badge gold" style={{ fontSize: 13, padding: '6px 12px' }}>🎉 حققت هدف الشهر!</span>}
       </div>
@@ -79,7 +79,7 @@ export default function Dashboard({ db, go, askJanna }) {
       )}
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
-          <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>
+          <h3 style={{ marginTop: 0 }}><span className="acc-ic" aria-hidden="true">👋</span> <span>أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</span></h3>
           <p style={{ color: 'var(--ink)', lineHeight: 1.9, marginTop: 0 }}>ابدأ بإضافة موظف الكاشير وأصنافك، ثم يمكنك البيع فوراً من شاشة الكاشير.</p>
           <div className="row">
             <button type="button" className="btn" onClick={() => go('employees')}>👔 أولاً: إضافة موظف كاشير</button>
@@ -88,7 +88,7 @@ export default function Dashboard({ db, go, askJanna }) {
           </div>
         </div>
       )}
-      <div className="grid g4" style={{ marginBottom: 16 }}>
+      <div className="grid g4 dash-stats" style={{ marginBottom: 16 }}>
         <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" />
         <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" />
         <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
@@ -101,7 +101,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="spread">
-          <h3 style={{ margin: 0 }}>🎯 إدارة الشهر بالأهداف والأرقام</h3>
+          <h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">🎯</span> <span>إدارة الشهر بالأهداف والأرقام</span></h3>
           {data.monthlyTarget > 0
             ? <span style={{ fontSize: 13.5 }}>تحقق الهدف: <b>{num(data.targetPct, 0)}٪</b> من {money(data.monthlyTarget)}</span>
             : <button type="button" className="btn ghost sm" onClick={() => go('settings')}>حدّد هدف مبيعات شهري من الإعدادات ←</button>}
@@ -121,7 +121,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
         <div className="card" style={{ marginBottom: 0 }}>
-          <h3>📊 مبيعات آخر ٧ أيام</h3>
+          <h3><span className="acc-ic" aria-hidden="true">📊</span> <span>مبيعات آخر ٧ أيام</span></h3>
           <div className="chart">
             {data.days.map((d) => (
               <div className="col" key={d.day} title={`${fmtDate(d.day)}: ${money(d.v)}`}>
@@ -138,7 +138,7 @@ export default function Dashboard({ db, go, askJanna }) {
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>
-          <h3>🏆 الأكثر مبيعاً</h3>
+          <h3><span className="acc-ic" aria-hidden="true">🏆</span> <span>الأكثر مبيعاً</span></h3>
           {data.top.length === 0 ? <Empty icon="🛒" text="لا توجد مبيعات بعد — ابدأ من شاشة الكاشير" /> : data.top.map((t, i) => (
             <div className="leader" key={i}>
               <div className={'rk' + (i === 0 ? ' medal1' : i === 1 ? ' medal2' : i === 2 ? ' medal3' : '')}>{i + 1}</div>
@@ -155,7 +155,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', marginTop: 16 }}>
         <div className="card" style={{ marginBottom: 0 }}>
-          <div className="spread"><h3 style={{ margin: 0 }}>🚨 مركز التنبيهات ({data.low.length})</h3>
+          <div className="spread"><h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">🚨</span> <span>مركز التنبيهات ({data.low.length})</span></h3>
             <button type="button" className="btn ghost sm" onClick={() => go('inventory')}>المخزون ←</button></div>
           {alerts.length > 0 && (
             <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -183,7 +183,7 @@ export default function Dashboard({ db, go, askJanna }) {
         </div>
 
         <div className="card" style={{ marginBottom: 0 }}>
-          <div className="spread"><h3 style={{ margin: 0 }}>🧾 أحدث الفواتير</h3>
+          <div className="spread"><h3 style={{ margin: 0 }}><span className="acc-ic" aria-hidden="true">🧾</span> <span>أحدث الفواتير</span></h3>
             <button type="button" className="btn ghost sm" onClick={() => go('sales')}>كل الفواتير ←</button></div>
           <div className="tbl-wrap" style={{ marginTop: 8 }}>
             <table>
@@ -220,7 +220,7 @@ export default function Dashboard({ db, go, askJanna }) {
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
-        <h3>⚡ إجراءات سريعة</h3>
+        <h3><span className="acc-ic" aria-hidden="true">⚡</span> <span>إجراءات سريعة</span></h3>
         <div className="row qa-grid">
           <button type="button" className="btn qa-btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
           <button type="button" className="btn gold qa-btn" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>

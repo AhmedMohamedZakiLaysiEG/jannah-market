@@ -1863,3 +1863,38 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 /* التنبيهات المؤقتة: لمسة ذهبية جانبية */
 .toast{border-inline-start:5px solid var(--gold)}
 .toast.err{border-inline-start-color:#fff}
+
+/* ═══════════ 2.40.0 جلد هيكلي جديد + هيرو ترحيب + بينتو ═══════════ */
+/* جلد «بورسلين زمردي»: أبيض نقي وظلال أعمق في كل التطبيق (النهاري) */
+:root{--bg:#edf3ec;--card:#ffffff;--line:#dde7db;--gold-soft:#faf0d2;--radius:20px;--shadow:0 2px 8px rgba(6,63,34,.06),0 18px 42px rgba(6,63,34,.1);--shadow-lg:0 28px 64px rgba(6,63,34,.18)}
+.btn{border-radius:13px}
+.btn.sm{border-radius:11px}
+.input,.select,textarea.input{border-radius:15px}
+/* شريط ترحيب لوحة التحكم: زمردي داكن بهالة حية */
+.dash-hero{position:relative;overflow:hidden;background:linear-gradient(128deg,#03231a,#07351f 45%,#0b6b3a 85%,#0d9488 135%);border:1px solid rgba(255,255,255,.15);border-radius:22px;padding:20px 22px;box-shadow:0 26px 52px rgba(3,38,24,.34)}
+.dash-hero::before,.dash-hero::after{content:"";position:absolute;border-radius:50%;filter:blur(44px);pointer-events:none}
+.dash-hero::before{width:300px;height:300px;top:-150px;inset-inline-start:-70px;background:radial-gradient(circle,color-mix(in srgb,var(--gold) 60%,transparent),transparent 70%);opacity:.55;animation:auroraA 17s ease-in-out infinite alternate}
+.dash-hero::after{width:320px;height:320px;bottom:-170px;inset-inline-end:-80px;background:radial-gradient(circle,color-mix(in srgb,#2dd4bf 50%,transparent),transparent 70%);opacity:.5;animation:auroraB 22s ease-in-out infinite alternate}
+.dash-hero>*{position:relative;z-index:1}
+.dash-greet-t{color:#fff}
+.dash-greet-s{color:#b9e4cf!important}
+/* بينتو إحصاءات لوحة التحكم (شاشات واسعة) */
+.dash-stats .val{font-size:clamp(19px,1.55vw,24px)}
+@media (min-width:1024px){
+  .dash-stats{grid-template-columns:repeat(6,1fr)}
+  .dash-stats>*:nth-child(1){grid-column:span 2}
+  .dash-stats>*:nth-child(2){grid-column:span 2}
+  .dash-stats>*:nth-child(5){grid-column:span 2}
+  .dash-stats>*:nth-child(8){grid-column:span 2}
+  .dash-stats>*:nth-child(1),.dash-stats>*:nth-child(2){min-height:122px}
+}
+/* ميداليات عناوين البطاقات العامة */
+.card>h3 .acc-ic{display:inline-grid;place-items:center;width:40px;height:40px;flex:0 0 40px;border-radius:13px;font-size:20px;vertical-align:middle;margin-inline-end:4px;background:linear-gradient(145deg,var(--acc2),var(--acc));box-shadow:0 8px 20px color-mix(in srgb,var(--acc) 38%,transparent),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .3s var(--ease-out)}
+.card:hover>h3 .acc-ic{transform:rotate(-8deg) scale(1.1)}
+.card>h3:has(.acc-ic){padding-inline-start:0}
+.card>h3:has(.acc-ic)::before{display:none}
+/* أزرار تصنيفات الكاشير: رقائق زجاجية بتدرج عند التفعيل */
+.cat-chips button{border-radius:99px!important;border:1.5px solid var(--line);background:var(--card);padding:8px 16px;font-weight:800;box-shadow:0 4px 12px rgba(6,63,34,.06);transition:transform .16s var(--ease-out),background .2s,color .2s,border-color .2s,box-shadow .2s}
+.cat-chips button:hover{transform:translateY(-2px);border-color:var(--gold)}
+.cat-chips button:active{transform:scale(.94)}
+.cat-chips button.on,.cat-chips button.sel{background:var(--grad-green);color:#fff;border-color:transparent;box-shadow:0 10px 22px rgba(11,107,58,.34)}
