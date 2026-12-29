@@ -41,7 +41,15 @@ export const defaultSyncState = () => ({
   updatedAt: 0,
   hash: '',
   lastSyncAt: 0,
+  provisionAttempts: 0,
+  lastProvisionAt: 0,
 });
+
+// بيانات تشغيلية حقيقية؟ (للتفعيل التلقائي للمزامنة عند أول قيد فعلي على جهاز جديد)
+export const dbHasRealData = (dbObj) => !!dbObj && (
+  (dbObj.sales || []).length + (dbObj.purchases || []).length
+  + (dbObj.expenses || []).length + (dbObj.cashPayments || []).length
+) > 0;
 
 export const getSyncState = () => {
   const ls = storage();
@@ -50,6 +58,8 @@ export const getSyncState = () => {
     const raw = JSON.parse(ls.getItem(SYNC_KEY) || 'null');
     if (raw && typeof raw === 'object') {
       const st = { ...defaultSyncState(), ...raw };
+      // المزامنة التلقائية قاعدة لا خيار: وجود كود ربط يعني مفعّلة دائماً (تُستأنف تلقائياً بعد أي إيقاف قديم)
+      if (st.storeId) st.enabled = true;
       if (!st.deviceId) st.deviceId = genDeviceId();
       if (st.storeId) st.storeId = normalizeStoreCode(st.storeId) || String(st.storeId);
       return st;

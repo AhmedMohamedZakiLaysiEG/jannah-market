@@ -13,6 +13,12 @@
         "updatedAt": {
           ".validate": "newData.isNumber() && newData.val() > 0"
         },
+        "by": {
+          ".validate": "newData.isString() && newData.val().length < 200"
+        },
+        "v": {
+          ".validate": "newData.isNumber() && newData.val() >= 1"
+        },
         "$other": {
           ".validate": false
         }

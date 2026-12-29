@@ -84,7 +84,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     uxSec: { tab: 'store', title: 'تجربة الاستخدام والواجهة', desc: 'حجم النص والكثافة والحركة وأهداف اللمس في كل الشاشات', kws: 'تجربة استخدام واجهة خط حجم نص كثافة حركة لمس مريح مدمج أزرار سهولة وصول' },
     loyalty: { tab: 'store', title: 'نظام نقاط الولاء', desc: 'اكتساب النقاط وقيمتها عند الاستبدال', kws: 'ولاء نقاط استبدال مكافآت عميل' },
     couponsSec: { tab: 'store', title: 'أكواد الخصم والعروض', desc: 'أكواد تعمل بالكاشير بتواريخ صلاحية', kws: 'أكواد خصم عروض كوبونات قسائم كود' },
-    syncCloud: { tab: 'sync', title: 'المزامنة السحابية', desc: 'ربط الموبايل بالموقع على بيانات واحدة', kws: 'مزامنة سحابة ربط أجهزة كود متجر تزامن اندرويد ايفون رفع سحب' },
+    syncCloud: { tab: 'sync', title: 'المزامنة السحابية', desc: 'مزامنة تلقائية كاملة بين أجهزتك — بلا أزرار وبلا فقدان بيانات', kws: 'مزامنة سحابة ربط أجهزة كود متجر تزامن اندرويد ايفون رفع سحب' },
     otaSec: { tab: 'sync', title: 'تحديثات التطبيق التلقائية', desc: 'نسخة واحدة دائماً في أحدث إصدار عبر OTA', kws: 'تحديثات تطبيق تلقائية نسخة جديدة تنزيل ترقية apk' },
     backupSec: { tab: 'sync', title: 'النسخ الاحتياطي واستعادة البيانات', desc: 'نقاط استعادة وملفات نسخ كاملة', kws: 'نسخ احتياطي استعادة ملف تنزيل استيراد تصدير نقطة' },
     driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', desc: 'رفع دوري تلقائي لنسخك إلى درايف', kws: 'جوجل درايف سحابة رفع تلقائي google درايف' },
@@ -155,7 +155,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   // ─── مؤشر جاهزية الإعدادات + حالة كل قسم + كشف التغييرات غير المحفوظة ───
   const readinessItems = [
     { key: 'store', done: Boolean(db.settings.storeName && db.settings.phone && db.settings.address), label: db.settings.storeName && db.settings.phone && db.settings.address ? 'بيانات المتجر مكتملة' : 'أكمل بيانات المتجر الأساسية', section: 'storeData' },
-    { key: 'sync', done: Boolean(sync?.info?.enabled), label: sync?.info?.enabled ? 'المزامنة السحابية مفعّلة' : 'فعّل المزامنة بين أجهزتك', section: 'syncCloud' },
+    { key: 'sync', done: Boolean(sync?.info?.storeId), label: sync?.info?.storeId ? 'المزامنة التلقائية مفعّلة ✓' : 'اربط أجهزتك أو سجّل أول قيد لتفعيلها', section: 'syncCloud' },
     { key: 'lock', done: pinActive, label: pinActive ? 'قفل التطبيق مفعّل' : 'فعّل قفل التطبيق برقم سري', section: 'appLock' },
     { key: 'manager', done: managerPinActive, label: managerPinActive ? 'اعتماد المدير مفعّل' : 'فعّل اعتماد المدير للعمليات الحساسة', section: 'managerSec' },
     { key: 'backup', done: lastSnapAt > 0 || Boolean(db.settings.lastDriveBackup), label: lastSnapAt ? 'لديك نسخة استعادة محفوظة' : 'أنشئ أول نقطة استعادة', section: 'backupSec' },
@@ -285,15 +285,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   }, []);
 
   const syncStateText = !sync?.info?.storeId
-    ? 'غير مفعّلة بعد'
-    : !sync.info.enabled
-      ? 'متوقفة مؤقتاً (الكود محفوظ)'
-      : sync.status === 'syncing'
-        ? 'جارٍ التزامن الآن…'
-        : sync.status === 'error'
-          ? 'يوجد خطأ — تحقق من الإنترنت ثم اضغط «مزامنة الآن»'
-          : 'مفعّلة ومتزامنة ✓';
+    ? 'غير مفعّلة بعد على هذا الجهاز — اربط كود متجرك بالأسفل، أو سجّل أول قيد حقيقي وستُفعَّل تلقائياً'
+    : sync.status === 'syncing'
+      ? 'المزامنة التلقائية تعمل الآن…'
+      : sync.status === 'error'
+        ? 'تعذّر الاتصال مؤقتاً — ستُعاد المحاولة تلقائياً بتراجع زمني، وبياناتك محفوظة بأمان على الجهاز ولن تُفقد'
+        : 'مفعّلة تلقائياً بالكامل ✓ — رفع فوري عند أي تعديل، وسحب ودمج كل ٢٠ ثانية بلا أي أزرار';
   const lastSyncText = sync?.info?.lastSyncAt ? fmtDateTime(new Date(sync.info.lastSyncAt).toISOString()) : '—';
+  const lastLocalSnapText = useMemo(() => { try { const s = listSnapshots(); return s.length ? fmtDateTime(new Date(s[0].at).toISOString()) : '—'; } catch { return '—'; } }, [db]);
+  const lastDriveText = db.settings.lastDriveBackup ? fmtDateTime(new Date(db.settings.lastDriveBackup).toISOString()) : 'غير مهيّأ بعد';
 
   const copySyncCode = async () => {
     try { await navigator.clipboard.writeText(sync.info.storeId); notify('تم نسخ كود الربط ✅ الصقه على الجهاز الآخر'); }
@@ -662,11 +662,23 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
 <div id={"setsec-syncCloud"} data-set-section="syncCloud" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>☁️ المزامنة السحابية (الموبايل ↔ الموقع)</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>
-              اربط نسخة الـAPK على الموبايل بنسخة الموقع <b dir="ltr">ganaamarket.web.app</b> بكود ربط واحد:
-              أي تعديل (بيع، صنف، مصروف…) على أي جهاز يصل إلى الآخر خلال ثوانٍ أثناء فتح التطبيق،
-              وبدون إنترنت تُحفظ البيانات محلياً ثم تُزامَن تلقائياً عند عودة الاتصال.
+              <b>المزامنة تلقائية بالكامل</b> بعد الربط مرة واحدة بكود المتجر: كل تعديل (بيع، صنف، مصروف…) يُرفع خلال ثوانٍ،
+              وأي تعديل من جهاز آخر (الموبايل APK أو الموقع أو ويندوز) يصلك خلال ٢٠ ثانية — بلا أزرار وبلا تدخل منك.
+              عند اختلاف الأجهزة لا يُستبدل شيء أبداً: <b>دمج ثلاثي آمن</b> يحتفظ بكل القيود والسجلات من الجانبين مع تحقق من كل رفع وإعادة محاولة تلقائية عند انقطاع الاتصال،
+              وبدون إنترنت تُحفظ البيانات محلياً بـ٤ طبقات حماية.
             </p>
-            <div className="alertbox ok">الحالة: <b>{syncStateText}</b> · آخر مزامنة: {lastSyncText}</div>
+            <div className="alertbox ok">الحالة: <b>{syncStateText}</b> · آخر مزامنة سحابية: {lastSyncText}</div>
+            <div style={{ marginTop: 10 }}>
+              {[
+                ['💾 آخر نسخة احتياطية محلية تلقائية', lastLocalSnapText, 'لقطة كل ٥ دقائق + قبل أي دمج أو استبدال — تُستعاد من قسم النسخ بالأسفل'],
+                ['🗄️ مرآة التخزين الدائم (هذا الجهاز)', idbInfo ? fmtDateTime(new Date(idbInfo.at).toISOString()) : '—', 'تعمل مهما كبرت البيانات أو امتلأت مساحة المتصفح'],
+                ['☁️ آخر نسخ احتياطي إلى جوجل درايف', lastDriveText, 'تلقائي حسب الفاصل المحدد بقسم النسخ الاحتياطي بالأسفل'],
+              ].map(([label, val, hint]) => (
+                <div key={label} className="spread" style={{ padding: '6px 0', borderTop: '1px dashed var(--line)' }}>
+                  <span style={{ fontSize: 13 }}><b>{label}:</b> {val}<br /><span style={{ color: 'var(--muted)', fontSize: 12 }}>{hint}</span></span>
+                </div>
+              ))}
+            </div>
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '8px 0 0' }}>
               ☁️ خدمة المزامنة عبر Vercel:{' '}
               {apiHealth === 'online'
@@ -681,25 +693,21 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                 <Field label="🔑 كود ربط هذا المتجر (سري — لا تشاركه مع أحد)"><input className="input sync-code" dir="ltr" readOnly value={sync.info.storeId} onFocus={(e) => e.target.select()} /></Field>
                 <div className="row">
                   <button type="button" className="btn sm" onClick={copySyncCode}>📋 نسخ الكود</button>
-                  {sync.info.enabled
-                    ? <button type="button" className="btn ghost sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅')}>🔄 مزامنة الآن</button>
-                    : <button type="button" className="btn sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onResume(), 'تم استئناف المزامنة ☁️')}>▶️ استئناف المزامنة</button>}
-                  {sync.info.enabled && <button type="button" className="btn ghost sm" onClick={() => { sync.onDisable(); notify('تم إيقاف المزامنة — الكود محفوظ ويمكن الاستئناف لاحقاً'); }}>⏸️ إيقاف المزامنة</button>}
+                  <button type="button" className="btn ghost sm" disabled={syncBusy} onClick={() => runSyncAction(() => sync.onSyncNow(), 'تمت المزامنة الآن ✅')}>🔄 مزامنة الآن (اختياري)</button>
                   <a className="btn ghost sm" href={`https://ganaamarket.web.app/#sync=${sync.info.storeId}`} target="_blank" rel="noreferrer">🌐 فتح الموقع بالكود جاهزاً</a>
                 </div>
                 <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9, marginBottom: 0 }}>
-                  على الجهاز الآخر افتح «الإعدادات ← المزامنة السحابية»، الصق هذا الكود، واختر «سحب نسخة السحابة» ليأخذ بياناتك الحالية —
-                  بعدها كل جهازين مربوطين بنفس الكود يعملان على نسخة واحدة دائماً.
+                  على الجهاز الآخر افتح «الإعدادات ← المزامنة السحابية»، الصق هذا الكود واضغط «ربط ودمج بأمان» —
+                  بعدها يعمل كل جهاز مربوط بنفس الكود على نسخة واحدة دائماً وبمزامنة تلقائية كاملة، بلا أي فقدان لأي قيد من أي جهاز.
                 </p>
               </>
             ) : (
               <>
                 <Field label="🔑 كود الربط من جهاز آخر (انسخه من إعدادات ذلك الجهاز)"><input className="input sync-code" dir="ltr" value={pairCode} onChange={(e) => setPairCode(e.target.value)} placeholder="jm-…" /></Field>
                 <div className="row">
-                  <ConfirmButton label="⬇️ سحب نسخة السحابة إلى هذا الجهاز" className="btn sm" title="استبدال بيانات هذا الجهاز؟" text="سيتم استبدال بيانات هذا الجهاز الحالية بنسخة السحابة المرتبطة بالكود. نزّل نسخة احتياطية JSON أولاً إن كانت لديك بيانات على هذا الجهاز لا تريد فقدها." onConfirm={() => runSyncAction(() => sync.onPair(pairCode, 'pull'), 'تم الربط وسحب بيانات السحابة بنجاح ☁️')} />
-                  <ConfirmButton label="⬆️ رفع بيانات هذا الجهاز إلى السحابة" className="btn danger sm" title="استبدال نسخة السحابة؟" text="سيتم رفع بيانات هذا الجهاز فوق نسخة السحابة الحالية (استبدال كامل لنسخة الأجهزة الأخرى). استخدم هذا الخيار إذا كانت بيانات هذا الجهاز هي الأحدث." onConfirm={() => runSyncAction(() => sync.onPair(pairCode, 'push'), 'تم رفع بياناتك إلى السحابة واستبدال النسخة السحابية ☁️')} />
+                  <ConfirmButton label="🔗 ربط الكود ودمج البيانات بأمان" className="btn sm" title="ربط ودمج بأمان — بلا أي استبدال" text="سيُدمج كل ما على هذا الجهاز مع نسخة السحابة المرتبطة بالكود دون حذف أو استبدال أي شيء من الجانبين، وتُحفظ نسخة احتياطية من الجانبين قبل الدمج. بعد الربط تصبح المزامنة تلقائية بالكامل للأبد." onConfirm={() => runSyncAction(() => sync.onPair(pairCode), 'تم الربط والدمج بأمان — بيانات الجهازين مدموجة كاملة الآن ☁️')} />
                 </div>
-                <div className="alertbox warn" style={{ marginTop: 12 }}>ليس لديك كود بعد؟ أنشئ متجراً جديداً من هذا الجهاز — ستُرفع بياناته الحالية ويظهر كود ربط يمكنك إدخاله على أي جهاز آخر (الموبايل أو الموقع).</div>
+                <div className="alertbox warn" style={{ marginTop: 12 }}>ليس لديك كود بعد؟ أنشئ متجراً جديداً من هذا الجهاز واربط أجهزتك الأخرى به — أو تجاهل كل شيء: سجّل أول قيد حقيقي (بيع/شراء/مصروف) وسيُنشأ كود المزامنة ويُفعَّل تلقائياً دون لمس أي زر.</div>
                 <ConfirmButton label="✨ إنشاء متجر جديد ورفع بيانات هذا الجهاز" className="btn sm gold" title="إنشاء متجر مزامنة جديد؟" text="سيتم إنشاء كود ربط جديد ورفع بيانات هذا الجهاز الحالية إلى السحابة. ستجد الكود بالأعلى لربط الأجهزة الأخرى به." onConfirm={() => runSyncAction(() => sync.onCreate(), 'تم إنشاء متجر المزامنة ورفع البيانات ☁️ انسخ كود الربط للأجهزة الأخرى')} />
               </>
             )}
@@ -930,7 +938,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
 <div id={"setsec-backupSec"} data-set-section="backupSec" className="card set-card" style={{ marginBottom: 0 }}>
             <h3>📦 النسخ الاحتياطي واستعادة البيانات</h3>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.8 }}>كل بياناتك محفوظة على جهازك (محلياً)، ومع تفعيل المزامنة السحابية بالأعلى توجد نسخة إضافية في السحابة. صدّر نسخة احتياطية JSON بانتظام أيضاً كأرشيف مستقل، واستعدها في أي وقت أو على جهاز آخر.</p>
-            <p style={{ fontSize: 13.5, color: 'var(--ink)', fontWeight: 700, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال وعند إغلاق التطبيق — وعند اختلاف الأجهزة تُدمج القيود (مبيعات/مشتريات/مصروفات…) بأمان بدل الاستبدال، فلا يُفقد أي قيد أُدخل على أي جهاز.</p>
+            <p style={{ fontSize: 13.5, color: 'var(--ink)', fontWeight: 700, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>🛡️ الحماية التلقائية مفعّلة دائماً: لقطة محلية كل ٥ دقائق عند أي تغيير + عند التشغيل والإغلاق وقبل أي مزامنة أو استبدال (تُحفظ نسخة السحابة الواردة أيضاً قبل أي رفع فوقها) — آخر ١٠ لقطات محفوظة دائماً، ولا تُفقد أي بيانات أبداً. والمزامنة السحابية (عند تفعيل الربط بالأعلى) تعمل عند كل تعديل وكل ٢٠ ثانية وعند عودة الاتصال وعند إغلاق التطبيق — وعند اختلاف الأجهزة تُدمج كل البيانات (قيوداً وسجلات وإعدادات) بدمج ثلاثي آمن بدل أي استبدال — مع تحقق من نجاح كل رفع وإعادة محاولة تلقائية عند الانقطاع، فلا يُفقد أي قيد أُدخل على أي جهاز أبداً.</p>
             <p style={{ fontSize: 13, color: 'var(--ink)', background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', margin: '0 0 12px' }}>
               🗄️ التخزين الدائم الاحتياطي (IndexedDB): {idbInfo ? <>مفعّل — آخر مرآة تلقائية لقاعدة بياناتك بتاريخ {fmtDateTime(new Date(idbInfo.at).toISOString())}، ويعمل حتى لو امتلأت مساحة المتصفح أو كبرت البيانات جداً جداً.</> : 'سيظهر هنا آخر حفظ تلقائي بمجرد أول تعديل على البيانات — طبقة حماية إضافية تعمل بجانب الحفظ المحلي والمزامنة السحابية.'}
             </p>

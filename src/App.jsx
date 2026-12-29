@@ -1,9 +1,9 @@
 import { Component, Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs } from './lib/data.js';
-import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
+import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs3 } from './lib/data.js';
+import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode, dbHasRealData } from './lib/sync.js';
 import { productAlerts, money, num } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
-import { idbGet, idbSetDb } from './lib/idb.js';
+import { idbGet, idbSet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
@@ -225,6 +225,10 @@ export default function App() {
   const syncTimerRef = useRef(null);
   const syncInFlightRef = useRef(false);
   const syncNowRef = useRef(null);
+  const syncBaseRef = useRef(null); // { storeId, db } آخر حالة متفق عليها مع السحابة — أساس الدمج الثلاثي
+  const syncRetryRef = useRef(null);
+  const syncBackoffRef = useRef(0);
+  const provisioningRef = useRef(false);
 
   useEffect(() => {
     const serDb = JSON.stringify(db);
@@ -257,12 +261,14 @@ export default function App() {
     // مرآة دائمة في IndexedDB بعد ٤٠٠ms من آخر تعديل — تعمل مهما كبرت البيانات
     if (idbTimerRef.current) clearTimeout(idbTimerRef.current);
     idbTimerRef.current = setTimeout(() => { idbSetDb(db).catch(() => { }); }, 400);
-    if (syncInfoRef.current.enabled) {
+    if (syncInfoRef.current.storeId) {
       if (serDb !== lastSyncedRef.current) {
         lastLocalEditRef.current = Date.now();
         if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
         syncTimerRef.current = setTimeout(() => { void syncNowRef.current?.(); }, 800);
       }
+    } else {
+      maybeAutoProvision(db);
     }
   }, [db]);
 
@@ -377,6 +383,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     const fire = () => {
+      try { if (!syncInfoRef.current.storeId) maybeAutoProvision(dbRef.current); } catch { }
       try { void syncNowRef.current?.(); } catch { }
       if (isNativeOta()) void checkAndDownloadOta(notify).catch(() => { });
     };
@@ -440,65 +447,133 @@ export default function App() {
     replaceDB(node.db);
     const ser = JSON.stringify(dbRef.current);
     lastSyncedRef.current = ser;
-    updateSyncInfo({ rev: node.rev || 0, updatedAt: node.updatedAt || 0, lastSyncAt: Date.now(), hash: fingerprint(ser) });
+    saveSyncBase(syncInfoRef.current.storeId, dbRef.current);
+    updateSyncInfo({ rev: node.rev || 0, updatedAt: node.updatedAt || 0, lastSyncAt: Date.now(), hash: fingerprint(ser), enabled: true });
   };
 
+  // نسخة الأساس: تُحفظ في مرآة دائمة بعد كل مزامنة ناجحة لتكون مرجع الدمج الثلاثي — بلا أساس لا دمج آمن
+  const saveSyncBase = (storeId, dbObj) => {
+    try {
+      const clone = cloneDB(dbObj);
+      syncBaseRef.current = { storeId: storeId || '', db: clone };
+      idbSet('sync-base', { storeId: storeId || '', db: clone, at: Date.now() }).catch(() => { });
+    } catch { }
+  };
+  const baseForStore = (storeId) => (syncBaseRef.current && syncBaseRef.current.storeId === storeId ? syncBaseRef.current.db : null);
+  useEffect(() => {
+    (async () => {
+      try {
+        const rec = await idbGet('sync-base');
+        if (rec && rec.db && typeof rec.db === 'object') syncBaseRef.current = { storeId: rec.storeId || '', db: rec.db };
+      } catch { }
+    })();
+  }, []);
+
+  // إعادة محاولة تلقائية بتراجع زمني عند أي فشل (انقطاع/سحابة) — طالما بقيت تعديلات غير مرفوعة
+  const cancelSyncRetry = () => {
+    if (syncRetryRef.current) { clearTimeout(syncRetryRef.current); syncRetryRef.current = null; }
+    syncBackoffRef.current = 0;
+  };
+  const scheduleSyncRetry = () => {
+    if (!syncInfoRef.current.storeId) return;
+    if (syncRetryRef.current) clearTimeout(syncRetryRef.current);
+    const steps = [4000, 12000, 30000, 90000, 180000];
+    const delay = steps[Math.min(syncBackoffRef.current, steps.length - 1)];
+    syncBackoffRef.current += 1;
+    syncRetryRef.current = setTimeout(() => { syncRetryRef.current = null; void syncNowRef.current?.(); }, delay);
+  };
+
+  const afterSync = (syncedDb, node) => {
+    const ser = JSON.stringify(syncedDb);
+    lastSyncedRef.current = ser;
+    saveSyncBase(syncInfoRef.current.storeId, syncedDb);
+    updateSyncInfo({ rev: node.rev || 0, updatedAt: node.updatedAt || 0, lastSyncAt: Date.now(), hash: fingerprint(ser), enabled: true });
+    setSyncStatus('synced');
+    cancelSyncRetry();
+  };
+
+  // التحقق بعد الرفع: رقم المراجعة بالسحابة يجب أن يساوي ما رفعناه — وإلا فقد سبقنا جهاز آخر فندمج من جديد
+  const verifyPushed = async (storeId, rev) => {
+    try {
+      const meta = await fetchRemoteMeta(storeId);
+      return !meta || meta.rev === rev;
+    } catch { return true; }
+  };
+
+  // محرك المزامنة التلقائية: سحب ← دمج ثلاثي (أبداً لا استبدال أعمى) ← رفع ← تحقق — وحلقات إعادة عند السباق بين الأجهزة
   const syncNow = async () => {
-    const st = syncInfoRef.current;
-    if (!st.enabled || !st.storeId) { setSyncStatus('off'); return false; }
+    const st0 = syncInfoRef.current;
+    if (!st0.storeId) { setSyncStatus('off'); return false; }
     if (syncInFlightRef.current) return false;
     syncInFlightRef.current = true;
     setSyncStatus('syncing');
     try {
-      const serNow = JSON.stringify(dbRef.current);
-      const dirty = st.hash ? fingerprint(serNow) !== st.hash : (lastSyncedRef.current !== null && serNow !== lastSyncedRef.current);
-      if (!dirty && (st.rev || 0) > 0) {
-        try {
-          const meta = await fetchRemoteMeta(st.storeId);
-          if (meta && meta.rev === (st.rev || 0)) {
-            lastSyncedRef.current = serNow;
-            setSyncStatus('synced');
-            return true;
-          }
-        } catch { /* fall through to the full fetch */ }
-      }
-      const remote = await fetchRemote(st.storeId);
-      if (remote && remote.rev > (st.rev || 0)) {
-        const localNewer = dirty && lastLocalEditRef.current > remote.updatedAt;
-        if (!localNewer) {
-          if (dirty) {
-            // عندنا قيود محلية غير مُزامَنة: دمج آمن بدل الاستبدال — دفاتر القيود تُدمج بالاتحاد فلا يُفقد أي قيد، وتُحفظ نسخة ما قبل الدمج كنقطة استعادة
-            const merged = mergeDBs(remote.db, dbRef.current);
-            replaceDB(merged);
-            const remoteSer = JSON.stringify(remote.db);
-            lastSyncedRef.current = remoteSer;
-            updateSyncInfo({ rev: remote.rev, updatedAt: remote.updatedAt, lastSyncAt: Date.now(), hash: fingerprint(remoteSer) });
-            notify('☁️ تمت مزامنة بيانات هذا الجهاز مع السحابة بأمان — كل قيودك وسجلاتك محفوظة ومدموجة، وحُفظت نسخة احتياطية من نسختك السابقة في الإعدادات', 'ok');
-          } else {
-            applyRemote(remote);
-          }
-          setSyncStatus('synced');
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const st = syncInfoRef.current;
+        const localDb = dbRef.current;
+        const serNow = JSON.stringify(localDb);
+        const dirty = st.hash ? fingerprint(serNow) !== st.hash : lastSyncedRef.current !== serNow;
+        if (!dirty && attempt === 0) {
+          try {
+            const meta = await fetchRemoteMeta(st.storeId);
+            if (meta && meta.rev === (st.rev || 0)) {
+              lastSyncedRef.current = serNow;
+              cancelSyncRetry();
+              setSyncStatus('synced');
+              return true;
+            }
+          } catch { /* نفشل بالأمان: نكمل للسحب الكامل بالأسفل */ }
+        }
+        const remote = await fetchRemote(st.storeId);
+        const knownRev = st.rev || 0;
+        if (!remote) {
+          // السحابة فارغة تماماً (جهاز أول): الرفع الكامل آمن لأنه لا يطمس شيئاً
+          const pushed = cloneDB(localDb);
+          const node = await pushRemote(st.storeId, pushed, st.deviceId, knownRev);
+          if (!(await verifyPushed(st.storeId, node.rev))) continue;
+          afterSync(pushed, node);
           return true;
         }
-      }
-      if (dirty || !remote) {
-        if (remote && remote.rev > (st.rev || 0)) {
-          try { createSnapshot(remote.db, 'نسخة السحابة الواردة — محفوظة قبل الرفع المحلي فوقها'); } catch { }
+        const remoteAdvanced = remote.rev > knownRev;
+        if (dirty && remoteAdvanced) {
+          // الجانبان تقدّما: دمج ثلاثي بلا أي استبدال — مع لقطتي أمان من الجانبين قبل أي شيء
+          try { createSnapshot(remote.db, 'نسخة السحابة الواردة — قبل الدمج التلقائي'); } catch { }
+          try { createSnapshot(localDb, 'نسخة هذا الجهاز — قبل الدمج التلقائي مع السحابة'); } catch { }
+          const merged = mergeDBs3(baseForStore(st.storeId), remote.db, localDb);
+          replaceDB(merged);
+          const pushed = cloneDB(dbRef.current);
+          const node = await pushRemote(st.storeId, pushed, st.deviceId, remote.rev);
+          if (!(await verifyPushed(st.storeId, node.rev))) continue;
+          afterSync(pushed, node);
+          if (attempt === 0) notify('☁️ تم دمج بيانات هذا الجهاز مع السحابة تلقائياً بأمان — كل القيود من الجانبين محفوظة');
+          return true;
         }
-        const snapshot = cloneDB(dbRef.current);
-        const node = await pushRemote(st.storeId, snapshot, st.deviceId, remote ? remote.rev : (st.rev || 0));
-        const serSnap = JSON.stringify(snapshot);
-        lastSyncedRef.current = serSnap;
-        updateSyncInfo({ rev: node.rev, updatedAt: node.updatedAt, lastSyncAt: Date.now(), hash: fingerprint(serSnap) });
+        if (dirty) {
+          // السحابة عند نفس الأساس أو خلفه: رفعنا لا يطمس أي عمل جديد من جهاز آخر
+          const pushed = cloneDB(localDb);
+          const node = await pushRemote(st.storeId, pushed, st.deviceId, remote.rev);
+          if (!(await verifyPushed(st.storeId, node.rev))) continue;
+          afterSync(pushed, node);
+          return true;
+        }
+        if (remoteAdvanced) {
+          try { createSnapshot(remote.db, 'نسخة السحابة المستلمة تلقائياً'); } catch { }
+          applyRemote(remote);
+          cancelSyncRetry();
+          return true;
+        }
+        lastSyncedRef.current = serNow;
+        cancelSyncRetry();
         setSyncStatus('synced');
         return true;
       }
-      lastSyncedRef.current = serNow;
-      setSyncStatus('synced');
-      return true;
-    } catch (e) {
-      console.error('Sync failed:', e);
       setSyncStatus('error');
+      scheduleSyncRetry();
+      return false;
+    } catch (e) {
+      console.warn('Sync failed (سيُعاد تلقائياً):', e?.message || e);
+      setSyncStatus('error');
+      scheduleSyncRetry();
       return false;
     } finally {
       syncInFlightRef.current = false;
@@ -521,10 +596,7 @@ export default function App() {
       updateSyncInfo({ storeId, deviceId, enabled: true, rev: 0, updatedAt: 0, hash: '' });
       const snapshot = cloneDB(dbRef.current);
       const node = await pushRemote(storeId, snapshot, deviceId, 0);
-      const ser = JSON.stringify(snapshot);
-      lastSyncedRef.current = ser;
-      updateSyncInfo({ rev: node.rev, updatedAt: node.updatedAt, lastSyncAt: Date.now(), hash: fingerprint(ser) });
-      setSyncStatus('synced');
+      afterSync(snapshot, node);
       return storeId;
     } catch (e) {
       setSyncStatus('error');
@@ -532,33 +604,51 @@ export default function App() {
     } finally { syncInFlightRef.current = false; }
   };
 
-  const pairSync = async (rawCode, mode = 'pull') => {
-    const storeId = normalizeStoreCode(rawCode);
-    if (!isValidStoreCode(storeId)) throw new Error('كود الربط غير صحيح — الصق الكود كما هو (يبدأ بـ jm-)');
+  // الربط بكود قائم: دمج ثلاثي دائم بين هذا الجهاز والسحابة — لا سحبَ أعمى ولا رفعَ أعمى (صفر فقدان)
+  const pairSync = async (rawCode) => {
+    const storeIdNew = normalizeStoreCode(rawCode);
+    if (!isValidStoreCode(storeIdNew)) throw new Error('كود الربط غير صحيح — الصق الكود كما هو (يبدأ بـ jm-)');
     if (syncInFlightRef.current) throw new Error('المزامنة جارية الآن — انتظر ثوانٍ ثم حاول مرة أخرى');
     syncInFlightRef.current = true;
     setSyncStatus('syncing');
     try {
-      const remote = await fetchRemote(storeId);
+      const remote = await fetchRemote(storeIdNew);
       if (!remote) throw new Error('لم يتم العثور على متجر بهذا الكود في السحابة — تأكد من الكود، وفعالية المزامنة على الجهاز الآخر');
       const deviceId = syncInfoRef.current.deviceId || genDeviceId();
-      updateSyncInfo({ storeId, deviceId, enabled: true });
-      if (mode === 'push') {
-        try { createSnapshot(remote.db, 'نسخة السحابة قبل رفع هذا الجهاز فوقها'); } catch { }
-        const snapshot = cloneDB(dbRef.current);
-        const node = await pushRemote(storeId, snapshot, deviceId, remote.rev);
-        const ser = JSON.stringify(snapshot);
-        lastSyncedRef.current = ser;
-        updateSyncInfo({ rev: node.rev, updatedAt: node.updatedAt, lastSyncAt: Date.now(), hash: fingerprint(ser) });
-      } else {
-        applyRemote(remote);
-      }
-      setSyncStatus('synced');
-      return storeId;
+      try { createSnapshot(remote.db, 'نسخة السحابة — قبل الربط والدمج'); } catch { }
+      try { createSnapshot(dbRef.current, 'نسخة هذا الجهاز — قبل الربط والدمج'); } catch { }
+      const sameStore = syncInfoRef.current.storeId === storeIdNew;
+      const merged = mergeDBs3(sameStore ? baseForStore(storeIdNew) : null, remote.db, dbRef.current);
+      replaceDB(merged);
+      updateSyncInfo({ storeId: storeIdNew, deviceId, enabled: true, provisionAttempts: 0 });
+      const pushed = cloneDB(dbRef.current);
+      const node = await pushRemote(storeIdNew, pushed, deviceId, remote.rev);
+      afterSync(pushed, node);
+      // إن سبقنا جهاز آخر أثناء الرفع، دورة المزامنة التالية تدمج في ثوانٍ
+      setTimeout(() => { void syncNowRef.current?.(); }, 800);
+      return storeIdNew;
     } catch (e) {
       setSyncStatus('error');
       throw e instanceof Error && e.message ? e : new Error('تعذّر الربط — تحقق من الإنترنت والكود');
     } finally { syncInFlightRef.current = false; }
+  };
+
+  // تفعيل تلقائي شامل: جهاز جديد بلا كود — عند أول قيد حقيقي (بيع/شراء/مصروف/دفعة) يُنشأ كود
+  // مزامنة ويُرتبط تلقائياً (حتى ٦ محاولات، بإعادة عند عودة الاتصال) — الربط اليدوي يبقى متاحاً للانضمام لمتجر قائم
+  const maybeAutoProvision = (dbObj) => {
+    try {
+      const st = syncInfoRef.current;
+      if (st.storeId || provisioningRef.current) return;
+      if ((Number(st.provisionAttempts) || 0) >= 6) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (!dbHasRealData(dbObj)) return;
+      provisioningRef.current = true;
+      updateSyncInfo({ provisionAttempts: (Number(st.provisionAttempts) || 0) + 1, lastProvisionAt: Date.now() });
+      createSync()
+        .then(() => { notify('☁️ تم تفعيل المزامنة السحابية التلقائية على هذا الجهاز — كل تعديلاتك تُرفع وتُسحب تلقائياً من الآن'); })
+        .catch(() => { /* صامت: تُعاد المحاولة عند التعديل التالي أو عودة الاتصال */ })
+        .finally(() => { provisioningRef.current = false; });
+    } catch { provisioningRef.current = false; }
   };
 
   const resumeSync = async () => {
@@ -568,6 +658,7 @@ export default function App() {
   };
 
   const disableSync = () => {
+    cancelSyncRetry();
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     updateSyncInfo({ enabled: false });
     setSyncStatus('off');

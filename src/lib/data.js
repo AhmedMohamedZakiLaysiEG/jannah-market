@@ -119,29 +119,114 @@ export const normalizeDB = (raw) => {
   return db;
 };
 
-// ─── دمج آمن لقاعدتي بيانات (محلي + سحابة) عند المزامنة ───
-// الدفاتر الإلحاقية (مبيعات/مشتريات/مصروفات/حركات/دفعات/فواتير معلّقة) تُدمج
-// بالاتحاد حسب المعرّف فلا يُفقد أي قيد أُدخل على أي جهاز. بقية الجداول وسلاسل
-// الترقيم تأتي من النسخة الحديثة (السحابة) مع ضمان عدم تراجع تسلسل الفواتير.
+// ─── دمج ثلاثي آمن (صفر فقدان بيانات) ───
+// نسخة الأساس = آخر حالة متفق عليها بين هذا الجهاز والسحابة. لكل سجل في كل جدول:
+//   • الجانبان متساويان ← أيٌّ منهما
+//   • تغيّر جانب واحد فقط عن الأساس ← يُؤخذ المتغيّر
+//   • تغيّر الجانبان ← الأحدث زمنياً بحقل السجل (updatedAt/date…) وإلا نسخة هذا الجهاز
+//   • حُذف من جانب وبقي دون تغيير بالآخر ← الحذف نافذ (نية مؤكدة بالأساس)
+//   • حُذف من جانب وتغيّر بالآخر ← يبقى المتغيّر (انحياز صريح لعدم الفقدان)
+// بلا أساس (أول دمج): اتحاد كامل — لا يُحذف أي سجل من أي جانب.
 const cloneSafe = (v) => { try { return structuredClone(v); } catch { return JSON.parse(JSON.stringify(v)); } };
 const LEDGER_KEYS = ['sales', 'purchases', 'expenses', 'movements', 'cashPayments', 'heldBills', 'shifts', 'auditLog'];
+const recTs = (r) => {
+  if (!r || typeof r !== 'object') return 0;
+  for (const k of ['updatedAt', 'modifiedAt', 'ts', 'createdAt', 'openedAt', 'date']) {
+    const t = Date.parse(r[k] || '');
+    if (Number.isFinite(t)) return t;
+  }
+  return 0;
+};
+const sameRec = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-export const mergeDBs = (remoteDb, localDb) => {
-  const merged = normalizeDB(cloneSafe(remoteDb && typeof remoteDb === 'object' ? remoteDb : {}));
+export const mergeDBs3 = (baseDb, remoteDb, localDb) => {
+  const base = baseDb && typeof baseDb === 'object' ? normalizeDB(cloneSafe(baseDb)) : null;
+  const remote = normalizeDB(cloneSafe(remoteDb && typeof remoteDb === 'object' ? remoteDb : {}));
   const local = normalizeDB(cloneSafe(localDb && typeof localDb === 'object' ? localDb : {}));
-  for (const k of LEDGER_KEYS) {
-    const seen = new Set((merged[k] || []).map((x) => x?.id).filter(Boolean));
-    for (const item of local[k] || []) {
-      if (item?.id && !seen.has(item.id)) { merged[k].push(item); seen.add(item.id); }
+  const byId = (arr) => { const m = new Map(); (arr || []).forEach((x) => { if (x && x.id) m.set(x.id, x); }); return m; };
+  const merged = cloneSafe(remote);
+  for (const k of ARRAY_KEYS) {
+    const bm = base ? byId(base[k]) : null;
+    const rm = byId(remote[k]);
+    const lm = byId(local[k]);
+    const ids = new Set([...rm.keys(), ...lm.keys(), ...(bm ? bm.keys() : [])]);
+    const out = [];
+    for (const id of ids) {
+      const b = bm ? bm.get(id) : undefined;
+      const r = rm.get(id);
+      const l = lm.get(id);
+      let pick;
+      if (r !== undefined && l !== undefined) {
+        if (sameRec(r, l)) pick = r;
+        else if (b !== undefined && sameRec(l, b)) pick = r;
+        else if (b !== undefined && sameRec(r, b)) pick = l;
+        else {
+          const tr = recTs(r), tl = recTs(l);
+          pick = tr !== tl ? (tr > tl ? r : l) : l;
+        }
+      } else if (r !== undefined || l !== undefined) {
+        const only = r !== undefined ? r : l;
+        if (b !== undefined && sameRec(only, b)) pick = undefined; // حُذف من جانب وبقي دون تغيير ← حذف مقصود
+        else pick = only;
+      }
+      if (pick !== undefined) out.push(cloneSafe(pick));
     }
+    merged[k] = out;
   }
   for (const k of ['sales', 'purchases', 'expenses', 'movements', 'cashPayments']) {
     if (Array.isArray(merged[k])) merged[k].sort((a, b) => String(a?.date || '').localeCompare(String(b?.date || '')));
   }
+  // الحضور: دمج مفتاح-مفتاح بنفس قواعد الأساس
+  {
+    const ba = base ? base.attendance : {};
+    const ra = remote.attendance || {};
+    const la = local.attendance || {};
+    const att = {};
+    for (const key of new Set([...Object.keys(ra), ...Object.keys(la), ...Object.keys(ba)])) {
+      const b = ba[key], r = ra[key], l = la[key];
+      if (r !== undefined && l !== undefined) att[key] = sameRec(r, l) ? r : (b !== undefined && sameRec(l, b) ? r : (b !== undefined && sameRec(r, b) ? l : l));
+      else if (r !== undefined || l !== undefined) {
+        const only = r !== undefined ? r : l;
+        if (!(b !== undefined && sameRec(only, b))) att[key] = only;
+      }
+    }
+    merged.attendance = att;
+  }
+  // الإعدادات: مفتاحاً مفتاحاً — والفترات المقفلة وشهور الضريبة والتسويات تُدمج بالاتحاد فلا تُفقد أبداً
+  {
+    const bs = base ? base.settings : {};
+    const rs = remote.settings || {};
+    const ls = local.settings || {};
+    const st = { ...rs };
+    for (const key of Object.keys(ls)) {
+      const b = bs[key], r = rs[key], l = ls[key];
+      if (sameRec(r, l)) st[key] = l;
+      else if (b !== undefined && sameRec(l, b)) st[key] = r;
+      else if (b !== undefined && sameRec(r, b)) st[key] = l;
+      else if (key === 'closedPeriods') {
+        const byMonth = new Map();
+        [...(Array.isArray(r) ? r : []), ...(Array.isArray(l) ? l : [])].forEach((pp) => { const m = typeof pp === 'string' ? pp : pp?.month; if (m) byMonth.set(m, pp); });
+        st[key] = [...byMonth.values()];
+      } else if (key === 'vatFiledMonths') {
+        st[key] = [...new Set([...(Array.isArray(r) ? r : []), ...(Array.isArray(l) ? l : [])])];
+      } else if (key === 'bankSettlements' && r && l && typeof r === 'object' && typeof l === 'object') {
+        const out = { ...r };
+        for (const d of Object.keys(l)) {
+          const bb = bs[key] ? bs[key][d] : undefined;
+          out[d] = (bb !== undefined && sameRec(l[d], bb) && r[d] !== undefined) ? r[d] : l[d];
+        }
+        st[key] = out;
+      } else st[key] = l;
+    }
+    merged.settings = st;
+  }
+  // حراس التسلسل: لا تراجع أبداً في ترقيم الفواتير وأوامر الشراء
   let maxInv = 0, maxPo = 0;
   (merged.sales || []).forEach((s) => { const m = /^INV-(\d+)/.exec(s.invoiceNo || ''); if (m) maxInv = Math.max(maxInv, Number(m[1])); });
-  (merged.purchases || []).forEach((p) => { const m = /^PO-(\d+)/.exec(p.poNo || ''); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
-  merged.settings.invoiceSeq = Math.max(n2(merged.settings.invoiceSeq), n2(local.settings.invoiceSeq), maxInv + 1);
-  merged.settings.purchaseSeq = Math.max(n2(merged.settings.purchaseSeq), n2(local.settings.purchaseSeq), maxPo + 1);
+  (merged.purchases || []).forEach((pp) => { const m = /^PO-(\d+)/.exec(pp.poNo || ''); if (m) maxPo = Math.max(maxPo, Number(m[1])); });
+  merged.settings.invoiceSeq = Math.max(n2(remote.settings.invoiceSeq), n2(local.settings.invoiceSeq), maxInv + 1);
+  merged.settings.purchaseSeq = Math.max(n2(remote.settings.purchaseSeq), n2(local.settings.purchaseSeq), maxPo + 1);
   return merged;
 };
+
+export const mergeDBs = (remoteDb, localDb) => mergeDBs3(null, remoteDb, localDb);
