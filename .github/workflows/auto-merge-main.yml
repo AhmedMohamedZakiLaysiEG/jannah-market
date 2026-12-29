@@ -1,8 +1,8 @@
 name: Auto-merge to main
 
-# يضمن دمج كل دفع من فروع التطوير (arena/*) إلى main تلقائياً وبشكل مستمر.
-#  يُشغَّل على كل دفع للفرع التطويري: ينشئ PR إلى main (إن لم يكن موجوداً) ثم يدمجه.
-#  هذا يجعل الدمج في main دائماً ومستداماً — لا حاجة لفعل يدوي في كل مرة.
+# يضمن دمج كل دفع من فروع التطوير (arena/*) إلى main تلقائياً وبشكل مستمر ومستدام.
+#  يُشغَّل على كل دفع للفرع التطويري: يتحقق أن الدفع يمكن دمجه كـ fast-forward،
+#  ثم يدفع الـ HEAD مباشرة إلى main. لا حاجة لفعل يدوي في كل مرة.
 
 on:
   push:
@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   merge:
@@ -28,11 +27,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      - name: Merge branch into main
+      - name: Merge branch into main (fast-forward)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           BRANCH="${GITHUB_REF_NAME}"
+          REPO="${GITHUB_REPOSITORY}"
 
           # تجاهل أي دفع ليس من فرع تطويري (arena/*)
           case "$BRANCH" in
@@ -40,39 +41,22 @@ jobs:
             *) echo "تخطّي: $BRANCH ليس فرع تطوير (arena/*)"; exit 0 ;;
           esac
 
-          # التحقق مما إذا كان الفرع محدثاً بالفعل مع main (لا شيء جديد للدمج):
-          # HEAD كـ ancestor لـ origin/main يعني أن كل تغييرات الفرع موجودة بالفعل في main.
-          if git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+          # تحديث المرجع المحليّ لـ main من origin
+          git fetch origin main --quiet
+
+          # التحقق من أن main يمكن تحديثه كـ fast-forward (الفرع منبثق من main أو متوازٍ معه):
+          # إذا كان main ancestor لـ HEAD، فالدمج تلقائي سليم.
+          if ! git merge-base --is-ancestor origin/main HEAD; then
+            echo "تخطّي: $BRANCH ليس منبثقاً من main (لا يمكن fast-forward)."
+            exit 0
+          fi
+
+          # إذا كان الفرع محدثاً بالفعل مع main — لا شيء جديد
+          if git merge-base --is-ancestor HEAD origin/main; then
             echo "تخطّي: $BRANCH محدث بالفعل مع main."
             exit 0
           fi
 
-          # البحث عن PR مفتوح موجود لنفس الفرع
-          PR_NUMBER=$(gh pr list \
-            --head "$BRANCH" \
-            --base main \
-            --state open \
-            --json number \
-            --jq '.[0].number' 2>/dev/null || echo "")
-
-          if [ -n "$PR_NUMBER" ]; then
-            PR_STATE=$(gh pr view "$PR_NUMBER" --json state --jq '.state' 2>/dev/null || echo "")
-            if [ "$PR_STATE" = "MERGED" ] || [ "$PR_STATE" = "CLOSED" ]; then
-              echo "تخطّي: PR #$PR_NUMBER مغلق/مدمَج بالفعل."
-              exit 0
-            fi
-            echo "PR موجود: #$PR_NUMBER — تم الدمج."
-          else
-            PR_NUMBER=$(gh pr create \
-              --base main \
-              --head "$BRANCH" \
-              --title "دمج تلقائي: $BRANCH → main" \
-              --body "دمج تلقائي للفرع التطويري **$BRANCH** إلى main. يُنشَأ و يُدمَج تلقائياً بواسطة workflow auto-merge-main.yml." \
-              --json number \
-              --jq '.number')
-            echo "تم إنشاء PR: #$PR_NUMBER"
-          fi
-
-          # الدمج التلقائي
-          gh pr merge "$PR_NUMBER" --merge
-          echo "✅ تم دمج $BRANCH في main تلقائياً."
+          # دفع fast-forward مباشر إلى main
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" HEAD:main
+          echo "✅ تم دمج $BRANCH في main تلقائياً (fast-forward)."
