@@ -155,14 +155,14 @@ export default function Purchases({ db, mutate, notify }) {
     if (lines.some((l) => !(parseFloat(l.cost) > 0))) return notify('أدخل تكلفة وحدة صحيحة أكبر من صفر لكل بند', 'err');
     const total = Math.round(lines.reduce((a, l) => a + parseFloat(l.qty) * parseFloat(l.cost), 0) * 100) / 100;
     const paid = Math.min(Math.max(0, parseFloat(showForm.paid) || 0), total);
-    if (showForm.receiveNow) {
+    if (showForm.receiveNow && !db.settings.requirePoApproval) {
       const missing = lines.filter((l) => !db.products.some((p) => p.id === l.productId));
       if (missing.length) return notify(`لا يمكن الاستلام — أصناف غير موجودة بالمخزون: ${missing.map((l) => l.name).join('، ')}`, 'err');
     }
     const po = {
       id: uid('po'), poNo: `PO-${db.settings.purchaseSeq}`, date: new Date().toISOString(),
-      supplierId: showForm.supplierId, status: showForm.receiveNow ? 'مستلم' : 'قيد الانتظار',
-      paid: showForm.receiveNow ? paid : 0, total, notes: showForm.notes || '',
+      supplierId: showForm.supplierId, status: showForm.receiveNow && !db.settings.requirePoApproval ? 'مستلم' : db.settings.requirePoApproval ? 'بانتظار الاعتماد' : 'قيد الانتظار',
+      paid: showForm.receiveNow && !db.settings.requirePoApproval ? paid : 0, total, notes: showForm.notes || '',
       items: lines.map((l) => ({ productId: l.productId, name: l.name, qty: parseFloat(l.qty), cost: parseFloat(l.cost) || 0, expiry: l.expiry || '', returnedQty: 0 })),
     };
     mutate((d) => {
@@ -170,7 +170,7 @@ export default function Purchases({ db, mutate, notify }) {
       d.purchases.push(po);
       if (po.status === 'مستلم') receiveInto(d, po, paid);
     });
-    notify(showForm.receiveNow ? `تم استلام ${po.poNo} وتحديث المخزون 📥` : `تم إنشاء ${po.poNo} بانتظار التوصيل`);
+    notify(db.settings.requirePoApproval ? `تم إنشاء ${po.poNo} — بانتظار اعتماد المدير 👨‍💼` : showForm.receiveNow ? `تم استلام ${po.poNo} وتحديث المخزون 📥` : `تم إنشاء ${po.poNo} بانتظار التوصيل`);
     setShowForm(null);
   };
 
@@ -194,6 +194,17 @@ export default function Purchases({ db, mutate, notify }) {
 
   // استلام بكميات فعلية قابلة للتعديل (مطابقة ثلاثية: أمر الشراء ← فاتورة المورد ← العدّ الفعلي)
   // أي نقص توريد يُوثَّق على الأمر ويُعدَّل إجمالي المستحق للمورد بقيمة المستلم فقط.
+  const approvePO = (po) => {
+    mutate((d) => {
+      const x = d.purchases.find((p) => p.id === po.id);
+      if (!x || x.status !== 'بانتظار الاعتماد') return;
+      x.status = 'قيد الانتظار';
+      x.approvedAt = new Date().toISOString();
+      x.approvedBy = 'اعتماد مدير 👨‍💼';
+    });
+    notify(`تم اعتماد ${po.poNo} — جاهز للاستلام 👨‍💼`);
+  };
+
   const receivePO = (po, recvMap) => {
     const lines = po.items.map((it, i) => {
       const raw = recvMap && recvMap[i] !== undefined && recvMap[i] !== '' ? parseFloat(recvMap[i]) : it.qty;
@@ -308,6 +319,7 @@ export default function Purchases({ db, mutate, notify }) {
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                       <button type="button" className="btn ghost sm" onClick={() => openDetail(po)}>👁️ تفاصيل</button>
+                      {po.status === 'بانتظار الاعتماد' && <button type="button" className="btn gold sm" onClick={() => approvePO(po)}>👨‍💼 اعتماد</button>}
                       {po.status === 'قيد الانتظار' && <button type="button" className="btn sm" onClick={() => receivePO(po)}>📥 استلام</button>}
                       {po.status === 'مستلم' && po.total > po.paid && <button type="button" className="btn gold sm" onClick={() => { setPayFor(po); setPayAmt(String(po.total - po.paid)); }}>💸 سداد</button>}
                     </div>
@@ -332,7 +344,7 @@ export default function Purchases({ db, mutate, notify }) {
             </Field>
             <Field label="ملاحظات"><input className="input" value={showForm.notes} onChange={(e) => setShowForm({ ...showForm, notes: e.target.value })} placeholder="ملاحظات" /></Field>
             <Field label="مدفوع مقدماً عند الاستلام (ج.م)"><input className="input" type="number" value={showForm.paid} onChange={(e) => setShowForm({ ...showForm, paid: e.target.value })} /></Field>
-            <Field label="حالة الأمر"><select className="select" value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">استلام فوري (يحدّث المخزون)</option><option value="0">طلب معلّق (بانتظار الوصول)</option></select></Field>
+            <Field label="حالة الأمر"><select className="select" disabled={!!db.settings.requirePoApproval} value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">{db.settings.requirePoApproval ? 'استلام فوري (معطّل — اعتماد المدير مطلوب)' : 'استلام فوري (يحدّث المخزون)'}</option><option value="0">طلب معلّق (بانتظار الوصول)</option></select></Field>
           </div>
 
           {recentPurchased.length > 0 && (

@@ -22,6 +22,7 @@ const SETTING_DEFAULTS = {
   invoiceSeq: 1, purchaseSeq: 1, openingBalance: 0, pointsPer100: 1, pointValue: 1,
   driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
   leadDays: 3, orderCost: 50, holdingPct: 25, monthlyTarget: 0, appPinHash: '',
+  managerPinHash: '', sensitiveDiscountPct: 30, sensitiveReturnValue: 5000, requirePoApproval: false,
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 

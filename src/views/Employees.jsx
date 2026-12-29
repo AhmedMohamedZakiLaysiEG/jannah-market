@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
-import { cashierKpis, posExceptions } from '../lib/science.js';
+import { cashierKpis, posExceptions, labourProductivity } from '../lib/science.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -36,6 +36,8 @@ export default function Employees({ db, mutate, notify, printDoc }) {
   }, [db.sales, shiftEmp, shiftDate]);
   const ckKpis = useMemo(() => cashierKpis(db), [db]);
   const exc = useMemo(() => posExceptions(db, 30), [db]);
+  const labour = useMemo(() => labourProductivity(db, 30), [db]);
+  const labourMap = useMemo(() => new Map(labour.map((l) => [l.employeeId, l])), [labour]);
 
   const printShift = () => {
     const emp = db.employees.find((e) => e.id === shiftEmp);
@@ -116,16 +118,16 @@ export default function Employees({ db, mutate, notify, printDoc }) {
           <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0 }}>قياس علمي للمسؤولية: مبيعات وربح ومرتجعات ومتوسط فاتورة لكل كاشير — راجع الأنماط المتكررة (مرتجعات عالية أو متوسطات منخفضة باستمرار) لا حدثاً واحداً.</p>
           <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
             <table>
-              <thead><tr><th>الكاشير</th><th>فواتير</th><th>مرتجعات</th><th>صافي المبيعات</th><th>الربح التقديري</th><th>متوسط الفاتورة</th><th>أصناف مباعة</th></tr></thead>
+              <thead><tr><th>الكاشير</th><th>فواتير</th><th>مرتجعات</th><th>صافي المبيعات</th><th>الربح التقديري</th><th>متوسط الفاتورة</th><th>ساعات (٣٠ يوم)</th><th>مبيعات/ساعة</th><th>أصناف مباعة</th></tr></thead>
               <tbody>
                 {ckKpis.map((k) => (
                   <tr key={k.cashierId || 'none'}>
                     <td><b>{k.cashierName}</b></td><td>{num(k.sales, 0)}</td>
                     <td>{k.returns ? <span className="badge warn">{num(k.returns, 0)}</span> : num(0, 0)}</td>
-                    <td>{money(k.net)}</td><td>{money(k.profit)}</td><td>{money(k.avgBasket)}</td><td>{num(k.items, 0)}</td>
+                    <td>{money(k.net)}</td><td>{money(k.profit)}</td><td>{money(k.avgBasket)}</td><td>{num(labourMap.get(k.cashierId)?.hours ?? 0, 1)}</td><td>{labourMap.get(k.cashierId)?.salesPerHour != null ? money(labourMap.get(k.cashierId).salesPerHour) : '—'}</td><td>{num(k.items, 0)}</td>
                   </tr>
                 ))}
-                {ckKpis.length === 0 && <tr><td colSpan={7}><Empty text="لا مبيعات بعد" /></td></tr>}
+                {ckKpis.length === 0 && <tr><td colSpan={9}><Empty text="لا مبيعات بعد" /></td></tr>}
               </tbody>
             </table>
           </div>

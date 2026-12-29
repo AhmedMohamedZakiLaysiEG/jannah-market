@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, exportCSV, parseCSVProducts, daysUntil, todayStr, addDays } from '../lib/utils.js';
-import { pricingSuggestions } from '../lib/science.js';
+import { pricingSuggestions, productCard } from '../lib/science.js';
 import { Modal, Empty, ConfirmButton, Field, Barcode, CameraScanModal, SmartEntry, LiveScanModal, compressImageToBase64 } from '../components/ui.jsx';
 import { parseCloudActions, matchProductByName, normalizeArabic } from '../lib/assistant.js';
 import { SYNC_API_URL } from '../lib/sync.js';
@@ -15,6 +15,8 @@ const emptyForm = (cats) => ({ name: '', barcode: '', sku: '', categoryId: cats[
 
 export default function Products({ db, mutate, notify, printDoc }) {
   const [tab, setTab] = useState('products');
+  const [cardFor, setCardFor] = useState(null);
+  const card360 = useMemo(() => (cardFor ? productCard(db, cardFor) : null), [db, cardFor]);
   const pricing = useMemo(() => pricingSuggestions(db), [db]);
   const applyPricing = (s) => mutate((d) => {
     const pr = d.products.find((x) => x.id === s.productId);
@@ -444,6 +446,33 @@ export default function Products({ db, mutate, notify, printDoc }) {
         </div>
       )}
 
+      {card360 && (
+        <Modal title={`📋 كارت الصنف — ${card360.product.icon || '📦'} ${card360.product.name}`} sub="الخط الزمني الموحد من كل مستندات المتجر: فواتير بيع ومرتجعات، أوامر شراء، وتسويات مخزون" onClose={() => setCardFor(null)} wide>
+          <div className="grid g4" style={{ marginBottom: 12 }}>
+            <div className="stat"><div className="lbl">إجمالي المبيعات</div><div className="val">{num(card360.soldQty, 1)}</div><div className="hint">وحدة عبر كل الفواتير</div></div>
+            <div className="stat"><div className="lbl">إجمالي المشتريات</div><div className="val">{num(card360.boughtQty, 1)}</div><div className="hint">وحدة عبر أوامر الشراء</div></div>
+            <div className="stat gold"><div className="lbl">المخزون الحالي</div><div className="val">{num(card360.product.stock, 1)}</div><div className="hint">بالتكلفة {money((Number(card360.product.stock) || 0) * (Number(card360.product.cost) || 0))}</div></div>
+            <div className="stat"><div className="lbl">أحداث بالكارت</div><div className="val">{num(card360.events, 0)}</div><div className="hint">يُعرض آخر ٦٠ حدثاً بالجدول</div></div>
+          </div>
+          {card360.timeline.length === 0 ? <Empty icon="📋" text="لا حركات مسجلة لهذا الصنف بعد" /> : (
+            <div className="tbl-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
+              <table>
+                <thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>الكمية</th><th>السعر / التكلفة</th></tr></thead>
+                <tbody>
+                  {card360.timeline.map((row, i) => (
+                    <tr key={i}>
+                      <td style={{ fontSize: 12.5 }}>{fmtDate(row.date)}</td>
+                      <td><span className={`badge ${row.kind === 'sale' ? 'ok' : row.kind === 'purchase' ? 'gold' : row.kind === 'return' ? 'red' : 'grey'}`}>{row.kind === 'sale' ? 'بيع' : row.kind === 'purchase' ? 'شراء' : row.kind === 'return' ? 'مرتجع' : 'تسوية'}</span></td>
+                      <td>{row.ref}</td><td>{num(row.qty, 1)}</td><td>{money(row.price)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Modal>
+      )}
+
       {tab === 'cats' ? (
         <div className="card">
           <div className="spread" style={{ marginBottom: 12 }}>
@@ -529,6 +558,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
                       <td>{alerts.map((a, i) => <span key={i} className={`badge ${a.type === 'out' || a.type === 'expired' ? 'red' : a.type === 'expiry' ? 'gold' : a.type === 'grey' ? 'grey' : 'warn'}`}>{a.label}</span>)}</td>
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
+                          <button type="button" className="btn ghost sm" title="كارت الصنف ٣٦٠" onClick={() => setCardFor(p.id)}>📋</button>
                           <button type="button" className="btn ghost sm" onClick={() => setForm({ ...p })}>✏️</button>
                           <button type="button" className="btn ghost sm" title="طباعة ملصق" onClick={() => printDoc('labels', [{ product: p, qty: 1 }])}>🏷️</button>
                           <ConfirmButton label="🗑" className="btn danger sm" title={`حذف «${p.name}»؟`} onConfirm={() => {

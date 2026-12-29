@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat } from '../components/ui.jsx';
 import { analyzeStore } from '../lib/analyses.js';
-import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness } from '../lib/science.js';
+import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
 
 const safeFileName = (t) => String(t || 'report').replace(/[^\u0600-\u06FF0-9A-Za-z _-]/g, '').trim().replace(/\s+/g, '-') || 'report';
@@ -53,6 +53,8 @@ export default function Reports({ db, printDoc, notify }) {
   const patterns = useMemo(() => hourlyPattern(db, 30), [db]);
   const shrink = useMemo(() => shrinkageReport(db, 90), [db]);
   const promoEff = useMemo(() => promoEffectiveness(db), [db]);
+  const instKpis = useMemo(() => institutionalKpis(db), [db]);
+  const vat = useMemo(() => vatReport(db, 6), [db]);
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
   const [to, setTo] = useState(todayStr());
@@ -295,6 +297,44 @@ export default function Reports({ db, printDoc, notify }) {
             </table>
           </div>
         )}
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🏛️ مؤشرات مؤسسية تنفيذية — صحة المتجر كله في ٨ أرقام</h3>
+        <div className="grid g4" style={{ marginBottom: 4 }}>
+          <div className="stat"><div className="lbl">دوران المخزون (سنوياً)</div><div className="val">{instKpis.turnoverAnnual == null ? '—' : `${num(instKpis.turnoverAnnual, 1)}×`}</div><div className="hint">بقالة قوية: ٨–١٤ مرة</div></div>
+          <div className="stat gold"><div className="lbl">أيام بقاء المخزون DIO</div><div className="val">{instKpis.dio == null ? '—' : `${num(instKpis.dio, 0)} يوم`}</div><div className="hint">بقالة مثالية: ١٨–٤٥ يوماً</div></div>
+          <div className="stat"><div className="lbl">هامش الربح (٣٠ يوم)</div><div className="val">{instKpis.marginPct == null ? '—' : `${num(instKpis.marginPct, 1)}٪`}</div><div className="hint">صافي ٣٠ يوم: {money(instKpis.net30)}</div></div>
+          <div className="stat blue"><div className="lbl">نمو المبيعات الشهري</div><div className="val">{instKpis.growthPct == null ? '—' : `${instKpis.growthPct >= 0 ? '+' : ''}${num(instKpis.growthPct, 1)}٪`}</div><div className="hint">هذا الشهر مقابل السابق</div></div>
+          <div className="stat"><div className="lbl">أيام التحصيل DSO</div><div className="val">{instKpis.dso == null ? '—' : `${num(instKpis.dso, 0)} يوم`}</div><div className="hint">آجل العملاء: {money(instKpis.receivables)}</div></div>
+          <div className="stat"><div className="lbl">أيام السداد للموردين DPO</div><div className="val">{instKpis.dpo == null ? '—' : `${num(instKpis.dpo, 0)} يوم`}</div><div className="hint">مستحق للموردين: {money(instKpis.payables)}</div></div>
+          <div className="stat gold"><div className="lbl">دورة النقدية CCC</div><div className="val">{instKpis.ccc == null ? '—' : `${num(instKpis.ccc, 0)} يوم`}</div><div className="hint">= DIO + DSO − DPO — الأقصر أفضل</div></div>
+          <div className="stat"><div className="lbl">نفاذ البيع ٣٠ يوماً</div><div className="val">{instKpis.sellThrough30 == null ? '—' : `${num(instKpis.sellThrough30, 1)}٪`}</div><div className="hint">مباع ÷ (مباع + مخزون حالي)</div></div>
+        </div>
+        <p style={{ color: 'var(--muted)', fontSize: 12.5, lineHeight: 1.9, margin: '6px 0 0' }}>
+          المنهجية: الدوران = تكلفة البضاعة المباعة ٣٠ يوماً ÷ متوسط المخزون بالتكلفة × ١٢. كل المقامات بالتكلفة لا بأسعار البيع (الخلط يضخّم النسبة بمقدار الهامش). DIO فوق ٤٥ يوماً يعني سيولة مجمدة في الرفوف.
+        </p>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>🧾 ضريبة القيمة المضافة — ملخص تقديري ({num(vat.rate, 0)}٪{vat.incl ? ' شامل الضريبة' : ' تُضاف للأسعار'})</h3>
+        <p style={{ color: 'var(--muted)', fontSize: 13, lineHeight: 1.9, marginTop: 0 }}>
+          ضريبة مخرجات مبيعاتك مقابل ضريبة مدفوعة مسجلة على المشتريات المستلمة — الصافي هو المستحق للدولة شهرياً، والسالب «رصيد دائن» يُرحّل. هذا تقدير من بيانات النظام لمتابعة سيولتك الضريبية — راجع محاسبك قبل أي إقرار رسمي.
+        </p>
+        <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
+          <table>
+            <thead><tr><th>الشهر</th><th>المبيعات</th><th>ضريبة المخرجات</th><th>المشتريات المستلمة</th><th>ضريبة مدفوعة</th><th>المستحق للدولة</th></tr></thead>
+            <tbody>
+              {vat.rows.map((r) => (
+                <tr key={r.month}>
+                  <td><b>{r.month}</b></td><td>{money(r.salesGross)}</td><td>{money(r.outputVat)}</td><td>{money(r.purchasesGross)}</td><td>{money(r.inputVat)}</td>
+                  <td><span className={`badge ${r.netDue >= 0 ? 'red' : 'ok'}`}>{r.netDue >= 0 ? money(r.netDue) : `رصيد دائن ${money(Math.abs(r.netDue))}`}</span></td>
+                </tr>
+              ))}
+              <tr><td><b>إجمالي {num(vat.rows.length, 0)} أشهر</b></td><td></td><td><b>{money(vat.totals.outputVat)}</b></td><td></td><td><b>{money(vat.totals.inputVat)}</b></td><td><b>{money(vat.totals.netDue)}</b></td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div className="grid g4" style={{ marginBottom: 16 }}>

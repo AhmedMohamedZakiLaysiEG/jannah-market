@@ -1309,3 +1309,8 @@ button,input,select,textarea,a,label{touch-action:manipulation}
   .btn.gold::after{display:none}
   html,.main{scroll-behavior:auto}
 }
+
+/* ─── 2.24.0 مؤسسية: اهتزاز رفض الرقم السري ─── */
+.shake-x{animation:shakeX .4s ease}
+@keyframes shakeX{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
+@media(prefers-reduced-motion:reduce){.shake-x{animation:none}}

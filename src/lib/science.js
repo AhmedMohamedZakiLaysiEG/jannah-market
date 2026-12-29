@@ -571,3 +571,163 @@ export function loyaltyStats(db) {
     redemptionRate: earned > 0 ? Math.round((redeemed / earned) * 1000) / 10 : null,
   };
 }
+
+// ─── جولة 2.24 مؤسسية: مؤشرات تنفيذية، ضريبة قيمة مضافة، كارت صنف ٣٦٠، إنتاجية عمالة ───
+
+// ─── مؤشرات مؤسسية: دوران المخزون وDIO وهامش ونمو وDSO/DPO/CCC ونفاذ البيع ───
+export function institutionalKpis(db) {
+  const today = todayStr();
+  const from30 = addDays(today, -29);
+  const monthCur = today.slice(0, 7);
+  const monthPrev = (() => { const d = new Date(`${monthCur}-02T12:00:00`); d.setMonth(d.getMonth() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+  let cogs30 = 0, net30 = 0, soldUnits30 = 0, curMonthNet = 0, prevMonthNet = 0, purch30 = 0;
+  (db?.sales || []).forEach((s) => {
+    const d = dayStrOf(s.date);
+    if (!d) return;
+    const sign = s.type === 'return' ? -1 : 1;
+    const net = sign * Math.abs(Number(s.total) || 0);
+    let cogs = 0;
+    (s.items || []).forEach((it) => {
+      cogs += (Number(it.qty) || 0) * (Number(it.cost) || 0);
+      if (d >= from30) soldUnits30 += sign * (Number(it.qty) || 0);
+    });
+    if (d >= from30) { cogs30 += sign * cogs; net30 += net; }
+    const m = d.slice(0, 7);
+    if (m === monthCur) curMonthNet += net;
+    else if (m === monthPrev) prevMonthNet += net;
+  });
+  (db?.purchases || []).forEach((p) => {
+    if (p.status !== 'مستلم') return;
+    const d = dayStrOf(p.date);
+    if (d && d >= from30) purch30 += Number(p.total) || 0;
+  });
+  const active = (db?.products || []).filter((p) => p.active !== false);
+  const invCostNow = active.reduce((a, p) => a + (Number(p.stock) || 0) * (Number(p.cost) || 0), 0);
+  const stockUnits = active.reduce((a, p) => a + (Number(p.stock) || 0), 0);
+  const avgInv = (invCostNow + Math.max(0, invCostNow + cogs30)) / 2;
+  const turnover30 = avgInv > 0 ? cogs30 / avgInv : null;
+  const receivables = (db?.customers || []).reduce((a, c) => a + Math.max(0, Number(c.balance) || 0), 0);
+  const payables = (db?.suppliers || []).reduce((a, s) => a + Math.max(0, Number(s.balance) || 0), 0);
+  const dio = turnover30 && turnover30 > 0 ? Math.round(30 / turnover30) : null;
+  const dso = net30 > 0 ? Math.round((receivables / net30) * 30) : null;
+  const dpoBase = purch30 > 0 ? purch30 : cogs30;
+  const dpo = dpoBase > 0 ? Math.round((payables / dpoBase) * 30) : null;
+  const ccc = dio != null && dso != null && dpo != null ? dio + dso - dpo : null;
+  return {
+    cogs30: r2(cogs30), net30: r2(net30), invCostNow: r2(invCostNow),
+    turnoverAnnual: turnover30 == null ? null : Math.round(turnover30 * 12 * 10) / 10,
+    dio,
+    marginPct: net30 > 0 ? Math.round(((net30 - cogs30) / net30) * 1000) / 10 : null,
+    growthPct: prevMonthNet > 0 ? Math.round(((curMonthNet - prevMonthNet) / prevMonthNet) * 1000) / 10 : null,
+    curMonthNet: r2(curMonthNet), prevMonthNet: r2(prevMonthNet),
+    receivables: r2(receivables), payables: r2(payables), dso, dpo, ccc,
+    sellThrough30: (soldUnits30 + stockUnits) > 0 ? Math.round((Math.max(0, soldUnits30) / (Math.max(0, soldUnits30) + stockUnits)) * 1000) / 10 : null,
+    stockUnits,
+  };
+}
+
+// ─── تقرير ضريبة القيمة المضافة (تقديري من بيانات النظام): مخرجات − مدفوعة ───
+export function vatReport(db, months = 6) {
+  const rate = Number(db?.settings?.taxRate) > 0 ? Number(db.settings.taxRate) : 14;
+  const incl = db?.settings?.taxIncluded !== false;
+  const today = todayStr();
+  const rows = [];
+  for (let i = months - 1; i >= 0; i--) {
+    const d = new Date(`${today.slice(0, 7)}-02T12:00:00`);
+    d.setMonth(d.getMonth() - i);
+    rows.push({ month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, salesGross: 0, outputVat: 0, purchasesGross: 0, inputVat: 0 });
+  }
+  const byKey = new Map(rows.map((r) => [r.month, r]));
+  (db?.sales || []).forEach((s) => {
+    const d = dayStrOf(s.date);
+    if (!d) return;
+    const r = byKey.get(d.slice(0, 7));
+    if (!r) return;
+    const sign = s.type === 'return' ? -1 : 1;
+    r.salesGross += sign * Math.abs(Number(s.total) || 0);
+    let vat = Number(s.tax) || 0;
+    if (!(vat > 0)) vat = incl ? Math.abs(Number(s.total) || 0) * rate / (100 + rate) : 0;
+    r.outputVat += sign * Math.abs(vat);
+  });
+  (db?.purchases || []).forEach((p) => {
+    if (p.status === 'ملغي') return;
+    const d = dayStrOf(p.date);
+    if (!d) return;
+    const r = byKey.get(d.slice(0, 7));
+    if (!r) return;
+    const gross = Number(p.total) || 0;
+    r.purchasesGross += gross;
+    r.inputVat += incl ? gross * rate / (100 + rate) : gross * rate / 100;
+  });
+  rows.forEach((r) => {
+    r.salesGross = r2(r.salesGross); r.outputVat = r2(r.outputVat);
+    r.purchasesGross = r2(r.purchasesGross); r.inputVat = r2(r.inputVat);
+    r.netDue = r2(r.outputVat - r.inputVat);
+  });
+  const totals = rows.reduce((a, r) => { a.outputVat += r.outputVat; a.inputVat += r.inputVat; a.netDue += r.netDue; return a; }, { outputVat: 0, inputVat: 0, netDue: 0 });
+  return { rows, totals: { outputVat: r2(totals.outputVat), inputVat: r2(totals.inputVat), netDue: r2(totals.netDue) }, rate, incl };
+}
+
+// ─── كارت صنف موحد ٣٦٠: خط زمني بيع/شراء/تسويات ───
+export function productCard(db, productId) {
+  const p = (db?.products || []).find((x) => x.id === productId);
+  if (!p) return null;
+  const timeline = [];
+  (db?.sales || []).forEach((s) => {
+    (s.items || []).forEach((it) => {
+      if (it.productId !== productId) return;
+      timeline.push({ date: s.date, kind: s.type === 'return' ? 'return' : 'sale', ref: s.invoiceNo || '—', qty: Number(it.qty) || 0, price: Number(it.price) || 0, cost: Number(it.cost) || 0 });
+    });
+  });
+  (db?.purchases || []).forEach((po) => {
+    (po.items || []).forEach((it) => {
+      if (it.productId !== productId) return;
+      timeline.push({ date: po.date, kind: 'purchase', ref: po.poNo || '—', qty: Number(it.qty) || 0, price: Number(it.cost) || 0, cost: Number(it.cost) || 0 });
+    });
+  });
+  (db?.movements || []).forEach((m) => {
+    if (m.productId !== productId) return;
+    timeline.push({ date: m.date, kind: 'move', ref: m.reason || 'تسوية', qty: Number(m.qty) || 0, price: Number(p.cost) || 0, cost: Number(p.cost) || 0 });
+  });
+  timeline.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const soldQty = timeline.filter((t) => t.kind === 'sale').reduce((a, t) => a + t.qty, 0);
+  const boughtQty = timeline.filter((t) => t.kind === 'purchase').reduce((a, t) => a + t.qty, 0);
+  return { product: p, timeline: timeline.slice(0, 60), soldQty, boughtQty, events: timeline.length };
+}
+
+// ─── إنتاجية العمالة: مبيعات وربح لكل ساعة وردية فعلية ───
+export function labourProductivity(db, days = 30) {
+  const today = todayStr();
+  const from = addDays(today, -(days - 1));
+  const empName = new Map((db?.employees || []).filter((e) => e?.id).map((e) => [e.id, e.name]));
+  const hours = new Map();
+  (db?.shifts || []).forEach((sh) => {
+    if (!sh.closedAt || !sh.openedAt || !sh.cashierId) return;
+    const d = dayStrOf(sh.closedAt);
+    if (!d || d < from) return;
+    const h = (Date.parse(sh.closedAt) - Date.parse(sh.openedAt)) / 3600000;
+    if (h > 0) hours.set(sh.cashierId, (hours.get(sh.cashierId) || 0) + h);
+  });
+  const salesBy = new Map();
+  (db?.sales || []).forEach((s) => {
+    if (s.type === 'return') return;
+    const d = dayStrOf(s.date);
+    if (!d || d < from) return;
+    const cur = salesBy.get(s.cashierId || '') || { net: 0, profit: 0, txns: 0 };
+    cur.net += Number(s.total) || 0;
+    cur.profit += Number(s.profit) || 0;
+    cur.txns++;
+    salesBy.set(s.cashierId || '', cur);
+  });
+  const ids = new Set([...hours.keys(), ...salesBy.keys()]);
+  return [...ids].map((id) => {
+    const h = hours.get(id) || 0;
+    const s = salesBy.get(id) || { net: 0, profit: 0, txns: 0 };
+    return {
+      employeeId: id, name: empName.get(id) || 'بدون اسم',
+      hours: Math.round(h * 10) / 10, net: r2(s.net), profit: r2(s.profit), txns: s.txns,
+      salesPerHour: h > 0 ? Math.round((s.net / h) * 10) / 10 : null,
+      profitPerHour: h > 0 ? Math.round((s.profit / h) * 10) / 10 : null,
+    };
+  }).sort((a, b) => (b.salesPerHour || 0) - (a.salesPerHour || 0));
+}

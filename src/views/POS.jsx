@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
 import jsQR from 'jsqr';
-import { Modal, Receipt, Empty, InvoiceShareButtons } from '../components/ui.jsx';
+import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 import { catalogByBarcode } from '../lib/catalog.js';
 import { openShiftFor, shiftTotals } from '../lib/shifts.js';
@@ -106,6 +106,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState(null);
   const [manualDisc, setManualDisc] = useState('');
+  const [pinGate, setPinGate] = useState(false);
   const [discType, setDiscType] = useState('fixed');
   const [tendered, setTendered] = useState('');
   const [redeemPoints, setRedeemPoints] = useState(0);
@@ -301,7 +302,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     notify(missing ? `تم استرجاع الفاتورة — حُذف ${missing} صنف لم يعد موجوداً بالمخزون` : 'تم استرجاع الفاتورة المعلّقة', missing ? 'err' : 'ok');
   };
 
-  const checkout = () => {
+  const checkout = (force = false) => {
     if (!cart.length) return notify('أضف أصنافاً إلى السلة أولاً', 'err');
     if (!cashierId) return notify('اختر الكاشير المسؤول عن الوردية', 'err');
     if (payment === 'آجل' && !customer) return notify('اختر عميلاً مسجلاً للبيع الآجل', 'err');
@@ -313,6 +314,10 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       if (!p) return notify(`الصنف «${c.name}» لم يعد موجوداً — احذفه من السلة (🗑) ثم أعد المحاولة`, 'err');
       if (c.qty > p.stock) return notify(`المخزون لا يكفي: ${p.name} (متاح ${num(p.stock, 1)})`, 'err');
       if (c.price < 0) return notify(`سعر «${p.name}» سالب — صحّح السعر أولاً`, 'err');
+    }
+    if (force !== true && db.settings.managerPinHash) {
+      const gatePct = subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0;
+      if (gatePct > (Number(db.settings.sensitiveDiscountPct) || 30)) { setPinGate(true); return; }
     }
     const pointsEarned = Math.floor(Math.max(0, total) / 100) * (s.pointsPer100 || 1);
     const sale = {
@@ -588,6 +593,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
+      {pinGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — خصم حساس" sub={`نسبة الخصم (${num(subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0, 0)}٪) تتجاوز حد الاعتماد (${num(Number(db.settings.sensitiveDiscountPct) || 30, 0)}٪) — أدخل رقم المدير للمتابعة.`} onClose={() => setPinGate(false)} onSuccess={() => { setPinGate(false); checkout(true); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p, qty = 1) => { scanFeedback(); addToCart(p, qty); notify(qty !== 1 ? `⚖️ باركود ميزان: ${p.name} × ${qty}` : `تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );

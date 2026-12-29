@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDateTime, todayStr, dayStrOf, exportCSV } from '../lib/utils.js';
-import { Modal, Empty, Receipt, InvoiceA4, InvoiceShareButtons } from '../components/ui.jsx';
+import { Modal, Empty, Receipt, InvoiceA4, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
 
 export default function Sales({ db, mutate, notify, printDoc }) {
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(120);
   const [payF, setPayF] = useState('all');
+  const [pinGate, setPinGate] = useState(false);
   const [dateF, setDateF] = useState('');
   const [detail, setDetail] = useState(null);
   const [returnFor, setReturnFor] = useState(null);
@@ -37,7 +38,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
     setRetMap(m); setReturnFor(sale);
   };
 
-  const doReturn = () => {
+  const doReturn = (force = false) => {
     const sale = returnFor;
     const lines = sale.items.map((it, i) => ({ it, idx: i, qty: parseFloat(retMap[i]) || 0 })).filter((x) => x.qty > 0);
     if (!lines.length) return notify('حدد كمية مرتجعة لصنف واحد على الأقل', 'err');
@@ -62,6 +63,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
       refundTax = Math.round(refundTax * scale * 100) / 100;
       refundTotal = remainingRefund;
     }
+    if (force !== true && db.settings.managerPinHash && refundTotal > (Number(db.settings.sensitiveReturnValue) || 5000)) { setPinGate(true); return; }
     const refundProfit = (saleIncluded ? refundNet - refundTax : refundNet) - refundCogs * (1 - ratio);
     const retSuffix = priorReturns.length ? String(priorReturns.length + 1) : '';
     const retRecord = {
@@ -201,6 +203,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
           </div>
         </Modal>
       )}
+      {pinGate && returnFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — مرتجع كبير" sub="قيمة هذا المرتجع تتجاوز حد الاعتماد المؤسسي — أدخل رقم المدير للتنفيذ." onClose={() => setPinGate(false)} onSuccess={() => { setPinGate(false); doReturn(true); }} />}
     </div>
   );
 }

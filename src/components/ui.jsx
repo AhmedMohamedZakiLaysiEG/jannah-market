@@ -1,3 +1,4 @@
+import { verifyPin } from '../lib/auth.js';
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
@@ -51,6 +52,35 @@ export function Modal({ title, sub, onClose, children, wide }) {
         {children}
       </div>
     </div>
+  );
+}
+
+export function PinPromptModal({ hash, title = 'اعتماد المدير مطلوب 👨‍💼', sub = 'هذه العملية حساسة وتتطلب رقم المدير السري (فصل مهام مؤسسي).', onSuccess, onClose }) {
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
+  const submit = (e) => {
+    e.preventDefault();
+    if (verifyPin(pin, hash)) { onSuccess && onSuccess(); return; }
+    setErr('الرقم السري للمدير غير صحيح — حاول مرة أخرى');
+    setShakeKey((k) => k + 1);
+    setPin('');
+  };
+  return (
+    <Modal title={title} sub={sub} onClose={onClose}>
+      <form onSubmit={submit}>
+        <div key={shakeKey} className={shakeKey ? 'shake-x' : ''}>
+          <Field label="الرقم السري للمدير">
+            <input className="input" type="password" inputMode="text" autoComplete="off" placeholder="رقم المدير السري" value={pin} onChange={(e) => { setPin(e.target.value); setErr(''); }} />
+          </Field>
+        </div>
+        {err && <div className="alertbox warn" style={{ marginTop: 8 }}>{err}</div>}
+        <div className="row" style={{ marginTop: 14 }}>
+          <button type="submit" className="btn gold">👨‍💼 اعتماد وتنفيذ</button>
+          <button type="button" className="btn ghost" onClick={onClose}>إلغاء</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

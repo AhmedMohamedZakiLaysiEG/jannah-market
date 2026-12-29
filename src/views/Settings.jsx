@@ -74,6 +74,11 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     notify('حُفظت قيم التخطيط — ستُستخدم فوراً في توصيات الشراء وأهداف لوحة التحكم 🎯');
   };
   const [pinForm, setPinForm] = useState({ cur: '', next: '', confirm: '' });
+  const [mPinForm, setMPinForm] = useState({ cur: '', next: '', confirm: '' });
+  const managerPinActive = !!db.settings.managerPinHash;
+  const [sensDisc, setSensDisc] = useState(String(db.settings.sensitiveDiscountPct ?? 30));
+  const [sensRet, setSensRet] = useState(String(db.settings.sensitiveReturnValue ?? 5000));
+  const [reqApproval, setReqApproval] = useState(!!db.settings.requirePoApproval);
   const pinActive = !!db.settings.appPinHash;
   const applyPin = () => {
     if (pinActive && !verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
@@ -88,6 +93,27 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     mutate((d) => { d.settings.appPinHash = ''; });
     setPinForm({ cur: '', next: '', confirm: '' });
     notify('تم إلغاء قفل التطبيق 🔓');
+  };
+  const applyManagerPin = () => {
+    if (managerPinActive && !verifyPin(mPinForm.cur, db.settings.managerPinHash)) return notify('رقم المدير الحالي غير صحيح', 'err');
+    if (!mPinForm.next || mPinForm.next.length < 4) return notify('رقم المدير الجديد يجب أن يكون ٤ أحرف على الأقل', 'err');
+    if (mPinForm.next !== mPinForm.confirm) return notify('تأكيد رقم المدير غير مطابق', 'err');
+    mutate((d) => { d.settings.managerPinHash = hashPin(mPinForm.next); });
+    setMPinForm({ cur: '', next: '', confirm: '' });
+    notify('تم حفظ رقم اعتماد المدير 👨‍💼');
+  };
+  const disableManagerPin = () => {
+    if (!verifyPin(mPinForm.cur, db.settings.managerPinHash)) return notify('أدخل رقم المدير الحالي أولاً لإلغائه', 'err');
+    mutate((d) => { d.settings.managerPinHash = ''; });
+    setMPinForm({ cur: '', next: '', confirm: '' });
+    notify('أُلغي اعتماد المدير — الضوابط معطّلة');
+  };
+  const saveSensitive = () => {
+    const dp = parseFloat(sensDisc), rv = parseFloat(sensRet);
+    if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
+    if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
+    mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; });
+    notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
   };
   const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } window.location.reload(); };
   const [auditFilter, setAuditFilter] = useState('all');
@@ -467,6 +493,28 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               {pinActive && <ConfirmButton label="🔓 إلغاء القفل نهائياً" className="btn ghost sm" title="إلغاء قفل التطبيق؟" text="سيُحذف الرقم السري ولن يُطلب عند فتح التطبيق بعد الآن. يمكنك إعادة تفعيله في أي وقت." onConfirm={disablePin} />}
               {pinActive && <button type="button" className="btn ghost sm" onClick={lockNow}>🔒 قفل الآن</button>}
             </div>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>👨‍💼 اعتماد المدير للعمليات الحساسة (فصل مهام Maker-Checker)</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              الضابط المؤسسي الأول: الخصومات فوق الحد، والمرتجعات فوق القيمة، لا تُنفّذ إلا برقم المدير — فلا يستطيع كاشير منفرد تمرير خصم كبير أو مرتجعاً ضخماً دون علم الإدارة.
+              و«اعتماد أوامر الشراء» يجعل كل طلب شراء يمر بموافقتك قبل الاستلام وتحديث المخزون. بدون رقم مدير لا تُفرض أي بوابات (توافق خلفي كامل).
+            </p>
+            <div className="form-grid">
+              {managerPinActive && <Field label="رقم المدير الحالي"><input className="input" type="password" autoComplete="off" value={mPinForm.cur} onChange={(e) => setMPinForm({ ...mPinForm, cur: e.target.value })} /></Field>}
+              <Field label="رقم المدير الجديد (٤+)"><input className="input" type="password" autoComplete="off" value={mPinForm.next} onChange={(e) => setMPinForm({ ...mPinForm, next: e.target.value })} /></Field>
+              <Field label="تأكيد رقم المدير الجديد"><input className="input" type="password" autoComplete="off" value={mPinForm.confirm} onChange={(e) => setMPinForm({ ...mPinForm, confirm: e.target.value })} /></Field>
+              <Field label="حد نسبة الخصم للاعتماد (٪)"><input className="input" type="number" min="0" max="100" step="1" value={sensDisc} onChange={(e) => setSensDisc(e.target.value)} /></Field>
+              <Field label="حد قيمة المرتجع للاعتماد (ج.م)"><input className="input" type="number" min="0" step="50" value={sensRet} onChange={(e) => setSensRet(e.target.value)} /></Field>
+              <Field label="اعتماد أوامر الشراء قبل الاستلام"><select className="select" value={reqApproval ? '1' : '0'} onChange={(e) => setReqApproval(e.target.value === '1')}><option value="1">مفعّل — كل أمر ينتظر اعتمادك</option><option value="0">معطّل — استلام مباشر</option></select></Field>
+            </div>
+            <div className="row">
+              <button type="button" className="btn sm gold" onClick={applyManagerPin}>{managerPinActive ? '🔑 تغيير رقم المدير' : '👨‍💼 تفعيل اعتماد المدير'}</button>
+              <button type="button" className="btn sm" onClick={saveSensitive}>💾 حفظ حدود الاعتماد</button>
+              {managerPinActive && <ConfirmButton label="إلغاء اعتماد المدير" className="btn ghost sm" title="إلغاء بوابات المدير؟" text="ستُحذف بوابات الاعتماد ولن تُطلب أرقام سرية للخصومات والمرتجعات بعد الآن. يمكنك إعادة التفعيل في أي وقت." onConfirm={disableManagerPin} />}
+            </div>
+            <p style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 0' }}>رقم المدير مستقل عن قفل التطبيق ويُخزّن كهاش فقط — لا يظهر نصه في أي نسخة احتياطية.</p>
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>
