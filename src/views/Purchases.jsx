@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, addDays, todayStr, resolveProductByCode } from '../lib/utils.js';
-import { Modal, Empty, Field, ConfirmButton, CameraScanModal } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, CameraScanModal, PinPromptModal } from '../components/ui.jsx';
 import { smartFilter, lastPurchaseCost, weightedAvgCost, findExactProductByName, genUniqueBarcode } from '../lib/smartEntry.js';
 import { smartIcon } from '../lib/smart.js';
 import { supplierScorecards } from '../lib/science.js';
@@ -11,6 +11,8 @@ export default function Purchases({ db, mutate, notify }) {
   const [detailId, setDetailId] = useState(null);
   const detail = db.purchases.find((p) => p.id === detailId) || null;
   const [payFor, setPayFor] = useState(null);
+  const [approveFor, setApproveFor] = useState(null);
+  const [payPinGate, setPayPinGate] = useState(false);
   const [payAmt, setPayAmt] = useState('');
   const [retQty, setRetQty] = useState({});
   const [recvQty, setRecvQty] = useState({});
@@ -155,14 +157,17 @@ export default function Purchases({ db, mutate, notify }) {
     if (lines.some((l) => !(parseFloat(l.cost) > 0))) return notify('أدخل تكلفة وحدة صحيحة أكبر من صفر لكل بند', 'err');
     const total = Math.round(lines.reduce((a, l) => a + parseFloat(l.qty) * parseFloat(l.cost), 0) * 100) / 100;
     const paid = Math.min(Math.max(0, parseFloat(showForm.paid) || 0), total);
-    if (showForm.receiveNow && !db.settings.requirePoApproval) {
+    const apprThresh = Number(db.settings.poApprovalThreshold) || 0;
+    const needsApproval = !!db.settings.requirePoApproval && !(apprThresh > 0 && total <= apprThresh);
+    if (showForm.receiveNow && !needsApproval) {
       const missing = lines.filter((l) => !db.products.some((p) => p.id === l.productId));
       if (missing.length) return notify(`لا يمكن الاستلام — أصناف غير موجودة بالمخزون: ${missing.map((l) => l.name).join('، ')}`, 'err');
     }
     const po = {
       id: uid('po'), poNo: `PO-${db.settings.purchaseSeq}`, date: new Date().toISOString(),
-      supplierId: showForm.supplierId, status: showForm.receiveNow && !db.settings.requirePoApproval ? 'مستلم' : db.settings.requirePoApproval ? 'بانتظار الاعتماد' : 'قيد الانتظار',
-      paid: showForm.receiveNow && !db.settings.requirePoApproval ? paid : 0, total, notes: showForm.notes || '',
+      supplierId: showForm.supplierId, status: showForm.receiveNow && !needsApproval ? 'مستلم' : needsApproval ? 'بانتظار الاعتماد' : 'قيد الانتظار',
+      paid: showForm.receiveNow && !needsApproval ? paid : 0, total, notes: showForm.notes || '',
+      approvedBy: !needsApproval && db.settings.requirePoApproval && apprThresh > 0 ? 'اعتماد تلقائي — تحت حد القيمة 👨‍💼' : '',
       items: lines.map((l) => ({ productId: l.productId, name: l.name, qty: parseFloat(l.qty), cost: parseFloat(l.cost) || 0, expiry: l.expiry || '', returnedQty: 0 })),
     };
     mutate((d) => {
@@ -170,7 +175,7 @@ export default function Purchases({ db, mutate, notify }) {
       d.purchases.push(po);
       if (po.status === 'مستلم') receiveInto(d, po, paid);
     });
-    notify(db.settings.requirePoApproval ? `تم إنشاء ${po.poNo} — بانتظار اعتماد المدير 👨‍💼` : showForm.receiveNow ? `تم استلام ${po.poNo} وتحديث المخزون 📥` : `تم إنشاء ${po.poNo} بانتظار التوصيل`);
+    notify(needsApproval ? `تم إنشاء ${po.poNo} — بانتظار اعتماد المدير 👨‍💼` : showForm.receiveNow ? `تم استلام ${po.poNo} وتحديث المخزون 📥` : `تم إنشاء ${po.poNo} بانتظار التوصيل`);
     setShowForm(null);
   };
 
@@ -194,13 +199,14 @@ export default function Purchases({ db, mutate, notify }) {
 
   // استلام بكميات فعلية قابلة للتعديل (مطابقة ثلاثية: أمر الشراء ← فاتورة المورد ← العدّ الفعلي)
   // أي نقص توريد يُوثَّق على الأمر ويُعدَّل إجمالي المستحق للمورد بقيمة المستلم فقط.
-  const approvePO = (po) => {
+  const approvePO = (po, forcePin = false) => {
+    if (forcePin !== true && db.settings.managerPinHash) { setApproveFor(po); return; }
     mutate((d) => {
       const x = d.purchases.find((p) => p.id === po.id);
       if (!x || x.status !== 'بانتظار الاعتماد') return;
       x.status = 'قيد الانتظار';
       x.approvedAt = new Date().toISOString();
-      x.approvedBy = 'اعتماد مدير 👨‍💼';
+      x.approvedBy = forcePin === true ? 'اعتماد مدير برقم سري 👨‍💼' : 'اعتماد مدير 👨‍💼';
     });
     notify(`تم اعتماد ${po.poNo} — جاهز للاستلام 👨‍💼`);
   };
@@ -230,9 +236,10 @@ export default function Purchases({ db, mutate, notify }) {
     setDetailId(null);
   };
 
-  const payPO = () => {
+  const payPO = (force = false) => {
     const amt = parseFloat(payAmt);
     if (!amt || amt <= 0) return notify('أدخل مبلغاً صحيحاً', 'err');
+    if (force !== true && db.settings.managerPinHash && amt > (Number(db.settings.sensitiveReturnValue) || 5000)) { setPayPinGate(true); return; }
     mutate((d) => {
       const po = d.purchases.find((p) => p.id === payFor.id); if (!po) return;
       const real = Math.max(0, Math.min(amt, po.total - po.paid));
@@ -344,7 +351,7 @@ export default function Purchases({ db, mutate, notify }) {
             </Field>
             <Field label="ملاحظات"><input className="input" value={showForm.notes} onChange={(e) => setShowForm({ ...showForm, notes: e.target.value })} placeholder="ملاحظات" /></Field>
             <Field label="مدفوع مقدماً عند الاستلام (ج.م)"><input className="input" type="number" value={showForm.paid} onChange={(e) => setShowForm({ ...showForm, paid: e.target.value })} /></Field>
-            <Field label="حالة الأمر"><select className="select" disabled={!!db.settings.requirePoApproval} value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">{db.settings.requirePoApproval ? 'استلام فوري (معطّل — اعتماد المدير مطلوب)' : 'استلام فوري (يحدّث المخزون)'}</option><option value="0">طلب معلّق (بانتظار الوصول)</option></select></Field>
+            <Field label="حالة الأمر"><select className="select" disabled={!!db.settings.requirePoApproval} value={showForm.receiveNow ? '1' : '0'} onChange={(e) => setShowForm({ ...showForm, receiveNow: e.target.value === '1' })}><option value="1">{db.settings.requirePoApproval ? `استلام فوري (يخضع لحد الاعتماد ${Number(db.settings.poApprovalThreshold) > 0 ? money(Number(db.settings.poApprovalThreshold)) : ''})` : 'استلام فوري (يحدّث المخزون)'}</option><option value="0">طلب معلّق (بانتظار الوصول)</option></select></Field>
           </div>
 
           {recentPurchased.length > 0 && (
@@ -517,6 +524,8 @@ export default function Purchases({ db, mutate, notify }) {
           <button type="button" className="btn block" onClick={payPO}>💸 تأكيد السداد</button>
         </Modal>
       )}
+      {approveFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — أمر شراء" sub={`اعتماد أمر الشراء ${approveFor.poNo} بقيمة ${money(approveFor.total)} يتطلب رقم المدير السري.`} onClose={() => setApproveFor(null)} onSuccess={() => { const po = approveFor; setApproveFor(null); approvePO(po, true); }} />}
+      {payPinGate && payFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — سداد كبير" sub={`هذا السداد يتجاوز حد الاعتماد (${money(Number(db.settings.sensitiveReturnValue) || 5000)}) — أدخل رقم المدير للتنفيذ.`} onClose={() => setPayPinGate(false)} onSuccess={() => { setPayPinGate(false); payPO(true); }} />}
     </div>
   );
 }

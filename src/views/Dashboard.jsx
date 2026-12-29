@@ -59,6 +59,8 @@ export default function Dashboard({ db, go, askJanna }) {
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const alerts = useMemo(() => buildAlerts(db), [db]);
 
+  const pendingApprovals = (db.purchases || []).filter((p) => p.status === 'بانتظار الاعتماد').length;
+
   return (
     <div>
       <LiveClock />
@@ -69,6 +71,12 @@ export default function Dashboard({ db, go, askJanna }) {
         </div>
         {data.monthlyTarget > 0 && data.targetPct >= 100 && <span className="badge gold" style={{ fontSize: 13, padding: '6px 12px' }}>🎉 حققت هدف الشهر!</span>}
       </div>
+      {pendingApprovals > 0 && (
+        <div className="alertbox warn" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+          <span>👨‍💼 <b>بانتظار اعتمادك: {num(pendingApprovals, 0)} أمر شراء</b> — راجِع واعتمِد من المشتريات قبل الاستلام وتحديث المخزون.</span>
+          <button type="button" className="btn gold sm" onClick={() => go('purchases')}>مراجعة الاعتمادات</button>
+        </div>
+      )}
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>

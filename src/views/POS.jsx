@@ -107,6 +107,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
   const [coupon, setCoupon] = useState(null);
   const [manualDisc, setManualDisc] = useState('');
   const [pinGate, setPinGate] = useState(false);
+  const [creditGate, setCreditGate] = useState(false);
   const [discType, setDiscType] = useState('fixed');
   const [tendered, setTendered] = useState('');
   const [redeemPoints, setRedeemPoints] = useState(0);
@@ -306,8 +307,10 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     if (!cart.length) return notify('أضف أصنافاً إلى السلة أولاً', 'err');
     if (!cashierId) return notify('اختر الكاشير المسؤول عن الوردية', 'err');
     if (payment === 'آجل' && !customer) return notify('اختر عميلاً مسجلاً للبيع الآجل', 'err');
-    if (payment === 'آجل' && customer.creditLimit > 0 && customer.balance + total > customer.creditLimit)
-      return notify(`تجاوز حد الائتمان للعميل (${money(customer.creditLimit)})`, 'err');
+    if (payment === 'آجل' && customer.creditLimit > 0 && customer.balance + total > customer.creditLimit) {
+      if (force !== true && db.settings.managerPinHash) { setCreditGate(true); return; }
+      if (force !== true) return notify(`تجاوز حد الائتمان للعميل (${money(customer.creditLimit)}) — يحتاج اعتماد مدير من الإعدادات`, 'err');
+    }
     if (payment === 'نقدي' && tenderedNum > 0 && tenderedNum < total) return notify('المبلغ المُسلّم أقل من الإجمالي', 'err');
     for (const c of cart) {
       const p = db.products.find((x) => x.id === c.productId);
@@ -328,6 +331,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       profit: Math.round(profit * 100) / 100, payment, tendered: payment === 'نقدي' ? tenderedNum : 0, change: Math.max(0, Math.round(change * 100) / 100),
       customerId: customerId || '', cashierId, shiftId: openShiftFor(db, cashierId)?.id || '', status: 'مكتملة', type: 'sale', taxIncluded: !!s.taxIncluded,
       pointsEarned, pointsRedeemed: redeemPts,
+      creditOverride: payment === 'آجل' && !!customer && Number(customer.creditLimit) > 0 && (Number(customer.balance) || 0) + total > Number(customer.creditLimit),
     };
     mutate((d) => {
       d.settings.invoiceSeq += 1;
@@ -594,6 +598,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
       {pinGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — خصم حساس" sub={`نسبة الخصم (${num(subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0, 0)}٪) تتجاوز حد الاعتماد (${num(Number(db.settings.sensitiveDiscountPct) || 30, 0)}٪) — أدخل رقم المدير للمتابعة.`} onClose={() => setPinGate(false)} onSuccess={() => { setPinGate(false); checkout(true); }} />}
+      {creditGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — تجاوز حد الائتمان" sub="هذا البيع الآجل يتجاوز حد ائتمان العميل — أدخل رقم المدير للتنفيذ وتوثيق التجاوز بالفاتورة." onClose={() => setCreditGate(false)} onSuccess={() => { setCreditGate(false); checkout(true); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p, qty = 1) => { scanFeedback(); addToCart(p, qty); notify(qty !== 1 ? `⚖️ باركود ميزان: ${p.name} × ${qty}` : `تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );

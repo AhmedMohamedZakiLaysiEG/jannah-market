@@ -116,7 +116,11 @@ export default function Products({ db, mutate, notify, printDoc }) {
         const p = d.products.find((x) => x.id === form.id);
         if (!p) return;
         const before = Number(p.stock) || 0;
+        const hist = Array.isArray(p.priceHistory) ? [...p.priceHistory] : [];
+        if (Number(p.price) !== price) hist.push({ at: new Date().toISOString(), field: 'price', from: Number(p.price) || 0, to: price });
+        if (Number(p.cost) !== cost) hist.push({ at: new Date().toISOString(), field: 'cost', from: Number(p.cost) || 0, to: cost });
         Object.assign(p, payload);
+        if (hist.length) p.priceHistory = hist.slice(-24);
         if (stock !== before) d.movements.push({ id: uid('mov'), date: new Date().toISOString(), productId: p.id, productName: p.name, type: 'ADJUST', qty: Math.round((stock - before) * 100) / 100, reason: 'تعديل كمية من شاشة الأصناف', balanceAfter: stock });
       });
       notify('تم تحديث الصنف ✅');
@@ -454,6 +458,21 @@ export default function Products({ db, mutate, notify, printDoc }) {
             <div className="stat gold"><div className="lbl">المخزون الحالي</div><div className="val">{num(card360.product.stock, 1)}</div><div className="hint">بالتكلفة {money((Number(card360.product.stock) || 0) * (Number(card360.product.cost) || 0))}</div></div>
             <div className="stat"><div className="lbl">أحداث بالكارت</div><div className="val">{num(card360.events, 0)}</div><div className="hint">يُعرض آخر ٦٠ حدثاً بالجدول</div></div>
           </div>
+          {card360.priceHistory.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <b>🏷️ سجل تغيّرات الأسعار والتكاليف (حوكمة تسعير)</b>
+              <div className="tbl-wrap" style={{ marginTop: 6 }}>
+                <table>
+                  <thead><tr><th>التاريخ</th><th>الحقل</th><th>من</th><th>إلى</th></tr></thead>
+                  <tbody>
+                    {card360.priceHistory.slice(0, 8).map((h, i) => (
+                      <tr key={i}><td style={{ fontSize: 12.5 }}>{fmtDate(h.at)}</td><td>{h.field === 'price' ? 'سعر البيع' : 'التكلفة'}</td><td>{money(h.from)}</td><td><b>{money(h.to)}</b></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
           {card360.timeline.length === 0 ? <Empty icon="📋" text="لا حركات مسجلة لهذا الصنف بعد" /> : (
             <div className="tbl-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
               <table>

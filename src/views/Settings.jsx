@@ -118,6 +118,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [sensDisc, setSensDisc] = useState(String(db.settings.sensitiveDiscountPct ?? 30));
   const [sensRet, setSensRet] = useState(String(db.settings.sensitiveReturnValue ?? 5000));
   const [reqApproval, setReqApproval] = useState(!!db.settings.requirePoApproval);
+  const [poThresh, setPoThresh] = useState(String(db.settings.poApprovalThreshold ?? 0));
   const pinActive = !!db.settings.appPinHash;
   const applyPin = () => {
     if (pinActive && !verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
@@ -148,10 +149,11 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     notify('أُلغي اعتماد المدير — الضوابط معطّلة');
   };
   const saveSensitive = () => {
-    const dp = parseFloat(sensDisc), rv = parseFloat(sensRet);
+    const dp = parseFloat(sensDisc), rv = parseFloat(sensRet), pt = parseFloat(poThresh) || 0;
     if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
     if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
-    mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; });
+    if (!(pt >= 0)) return notify('حد الاعتماد التلقائي يجب أن يكون صفراً أو أكثر', 'err');
+    mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; d.settings.poApprovalThreshold = pt; });
     flashSaved('sens');
     notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
   };
@@ -592,6 +594,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <Field label="حد نسبة الخصم للاعتماد (٪)"><input className="input" type="number" min="0" max="100" step="1" value={sensDisc} onChange={(e) => setSensDisc(e.target.value)} /></Field>
               <Field label="حد قيمة المرتجع للاعتماد (ج.م)"><input className="input" type="number" min="0" step="50" value={sensRet} onChange={(e) => setSensRet(e.target.value)} /></Field>
               <Field label="اعتماد أوامر الشراء قبل الاستلام"><select className="select" value={reqApproval ? '1' : '0'} onChange={(e) => setReqApproval(e.target.value === '1')}><option value="1">مفعّل — كل أمر ينتظر اعتمادك</option><option value="0">معطّل — استلام مباشر</option></select></Field>
+              <Field label="اعتماد تلقائي لأوامر الشراء تحت (ج.م) — ٠ = الكل بالاعتماد"><input className="input" type="number" min="0" step="50" value={poThresh} onChange={(e) => setPoThresh(e.target.value)} /></Field>
             </div>
             <div className="row">
               <button type="button" className="btn sm gold" onClick={applyManagerPin}>{managerPinActive ? '🔑 تغيير رقم المدير' : '👨‍💼 تفعيل اعتماد المدير'}</button>

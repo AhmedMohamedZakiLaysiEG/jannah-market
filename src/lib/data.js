@@ -23,6 +23,7 @@ const SETTING_DEFAULTS = {
   driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
   leadDays: 3, orderCost: 50, holdingPct: 25, monthlyTarget: 0, appPinHash: '',
   managerPinHash: '', sensitiveDiscountPct: 30, sensitiveReturnValue: 5000, requirePoApproval: false,
+  poApprovalThreshold: 0, vatFiledMonths: [],
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 

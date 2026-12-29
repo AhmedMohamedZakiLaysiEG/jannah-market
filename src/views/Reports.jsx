@@ -44,7 +44,7 @@ function Section({ title, headers, rows, printDoc, rangeLabel, notify, storeName
   );
 }
 
-export default function Reports({ db, printDoc, notify }) {
+export default function Reports({ db, mutate, printDoc, notify }) {
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const kpis = analysis.kpis || {};
   const catProd = useMemo(() => categoryProductivity(db), [db]);
@@ -55,6 +55,13 @@ export default function Reports({ db, printDoc, notify }) {
   const promoEff = useMemo(() => promoEffectiveness(db), [db]);
   const instKpis = useMemo(() => institutionalKpis(db), [db]);
   const vat = useMemo(() => vatReport(db, 6), [db]);
+  const toggleVatFiled = (m) => {
+    mutate((d) => {
+      const arr = Array.isArray(d.settings.vatFiledMonths) ? d.settings.vatFiledMonths : [];
+      d.settings.vatFiledMonths = arr.includes(m) ? arr.filter((x) => x !== m) : [...arr, m];
+    });
+    notify('تم تحديث حالة توريد الضريبة 🧾');
+  };
   const [period, setPeriod] = useState('month');
   const [from, setFrom] = useState(addDays(todayStr(), -29));
   const [to, setTo] = useState(todayStr());
@@ -323,12 +330,13 @@ export default function Reports({ db, printDoc, notify }) {
         </p>
         <div className="tbl-wrap" style={{ maxHeight: 320, overflowY: 'auto' }}>
           <table>
-            <thead><tr><th>الشهر</th><th>المبيعات</th><th>ضريبة المخرجات</th><th>المشتريات المستلمة</th><th>ضريبة مدفوعة</th><th>المستحق للدولة</th></tr></thead>
+            <thead><tr><th>الشهر</th><th>المبيعات</th><th>ضريبة المخرجات</th><th>المشتريات المستلمة</th><th>ضريبة مدفوعة</th><th>المستحق للدولة</th><th>حالة التوريد</th></tr></thead>
             <tbody>
               {vat.rows.map((r) => (
                 <tr key={r.month}>
                   <td><b>{r.month}</b></td><td>{money(r.salesGross)}</td><td>{money(r.outputVat)}</td><td>{money(r.purchasesGross)}</td><td>{money(r.inputVat)}</td>
                   <td><span className={`badge ${r.netDue >= 0 ? 'red' : 'ok'}`}>{r.netDue >= 0 ? money(r.netDue) : `رصيد دائن ${money(Math.abs(r.netDue))}`}</span></td>
+                  <td>{(db.settings.vatFiledMonths || []).includes(r.month) ? <span className="badge ok">✅ مورَّدة</span> : <button type="button" className="btn ghost sm" onClick={() => toggleVatFiled(r.month)}>تعليم كمورَّدة</button>}</td>
                 </tr>
               ))}
               <tr><td><b>إجمالي {num(vat.rows.length, 0)} أشهر</b></td><td></td><td><b>{money(vat.totals.outputVat)}</b></td><td></td><td><b>{money(vat.totals.inputVat)}</b></td><td><b>{money(vat.totals.netDue)}</b></td></tr>

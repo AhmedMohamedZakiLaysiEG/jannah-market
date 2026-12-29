@@ -692,7 +692,7 @@ export function productCard(db, productId) {
   timeline.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const soldQty = timeline.filter((t) => t.kind === 'sale').reduce((a, t) => a + t.qty, 0);
   const boughtQty = timeline.filter((t) => t.kind === 'purchase').reduce((a, t) => a + t.qty, 0);
-  return { product: p, timeline: timeline.slice(0, 60), soldQty, boughtQty, events: timeline.length };
+  return { product: p, timeline: timeline.slice(0, 60), soldQty, boughtQty, events: timeline.length, priceHistory: Array.isArray(p.priceHistory) ? [...p.priceHistory].reverse() : [] };
 }
 
 // ─── إنتاجية العمالة: مبيعات وربح لكل ساعة وردية فعلية ───
