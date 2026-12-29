@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
 import { seedDB, EXISTING_KEY } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
@@ -139,6 +139,13 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => { window.removeEventListener('scroll', onScroll); if (raf) window.cancelAnimationFrame(raf); };
   }, []);
+  // تلوين مصطلح البحث داخل عناوين نتائج البحث
+  const hlTitle = (txt) => {
+    const q = setQuery.trim();
+    if (!q) return txt;
+    const i = txt.indexOf(q);
+    return i < 0 ? txt : (<>{txt.slice(0, i)}<mark className="set-mark">{txt.slice(i, i + q.length)}</mark>{txt.slice(i + q.length)}</>);
+  };
   const jumpToSection = (keyName) => {
     const meta = SET_SECTIONS[keyName];
     if (!meta) return;
@@ -209,6 +216,10 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   };
   const sameVal = (a, b) => String(a ?? '') === String(b ?? '');
   const storeDirty = ['storeName', 'owner', 'phone', 'address', 'taxId', 'taxRate', 'taxIncluded', 'openingBalance', 'receiptMsg', 'pointsPer100', 'pointValue'].some((k) => !sameVal(form[k], db.settings[k]));
+  const previewTaxRate = Math.min(100, Math.max(0, Number(form.taxRate) || 0));
+  const previewSubtotal = 200;
+  const previewTax = form.taxIncluded ? previewSubtotal - previewSubtotal / (1 + previewTaxRate / 100) : previewSubtotal * previewTaxRate / 100;
+  const previewTotal = form.taxIncluded ? previewSubtotal : previewSubtotal + previewTax;
   const planDirty = Number(planForm.leadDays) !== Number(db.settings.leadDays ?? 3) || Number(planForm.orderCost) !== Number(db.settings.orderCost ?? 50) || Number(planForm.holdingPct) !== Number(db.settings.holdingPct ?? 25) || Number(planForm.monthlyTarget) !== Number(db.settings.monthlyTarget ?? 0);
   const sensDirty = !sameVal(sensDisc, db.settings.sensitiveDiscountPct ?? 30) || !sameVal(sensRet, db.settings.sensitiveReturnValue ?? 5000) || reqApproval !== !!db.settings.requirePoApproval || !sameVal(poThresh, db.settings.poApprovalThreshold ?? 0);
   const driveDirty = String(driveForm.driveClientId || '').trim() !== String(db.settings.driveClientId || '').trim() || Number(driveForm.driveIntervalHours) !== Number(db.settings.driveIntervalHours || 24);
@@ -517,7 +528,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
           <div className="set-ready">
             <div className="ready-ring" style={{ '--ready-pct': readinessPct }} role="img" aria-label={`جاهزية الإعدادات ${num(readinessPct, 0)} بالمئة — ${num(readinessDone, 0)} من ${num(readinessItems.length, 0)} مكتمل`}>
-              <b>{num(readinessPct, 0)}٪</b><small>جاهز</small>
+              <b key={readinessPct} className="ready-num">{num(readinessPct, 0)}٪</b><small>جاهز</small>
             </div>
             <div className="set-ready-tx">
               <b>جاهزية متجرك</b>
@@ -525,6 +536,17 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <button type="button" className="btn gold sm" onClick={() => jumpToSection(nextReadiness.section)}>التالي: {nextReadiness.label} ←</button>
             </div>
           </div>
+        </div>
+        <div className="set-journey" aria-label="رحلة إعداد المتجر — اضغط أي خطوة للانتقال إليها">
+          {readinessItems.map((it, i) => (
+            <Fragment key={it.key}>
+              {i > 0 && <span className={`j-link${readinessItems[i - 1].done === true ? ' done' : ''}`} aria-hidden="true" />}
+              <button type="button" className={`j-node${it.done === true ? ' done' : ''}${nextReadiness.key === it.key && it.done !== true ? ' cur' : ''}`} onClick={() => jumpToSection(it.section)} title={it.label} aria-label={it.label}>
+                <span className="j-ic">{it.done === true ? '✓' : num(i + 1, 0)}</span>
+                <span className="j-lbl">{it.label}</span>
+              </button>
+            </Fragment>
+          ))}
         </div>
         <div className="set-quick" aria-label="إجراءات سريعة">
           <button type="button" className="set-quick-btn" onClick={() => go?.('pos')}><span className="qa-ic" aria-hidden="true">🛒</span><span><b>الكاشير</b><small>بيع سريع الآن</small></span></button>
@@ -551,7 +573,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
         {setQuery.trim() ? (
           <div className="set-results">
             <span>وجدنا {num(searchMatches.length, 0)} قسماً مطابقاً:</span>
-            {searchMatches.map((k) => <button key={k} type="button" className="set-result-chip" onClick={() => jumpToSection(k)}>{SET_SECTIONS[k].title} ←</button>)}
+            {searchMatches.map((k) => <button key={k} type="button" className="set-result-chip" onClick={() => jumpToSection(k)}>{hlTitle(SET_SECTIONS[k].title)} ←</button>)}
           </div>
         ) : recentSearches.length > 0 ? (
           <div className="set-results">
@@ -599,6 +621,23 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
           </div>
           <button type="button" className={`btn block${savedFlash === 'store' ? ' saved-ok' : ''}`} onClick={saveSettings}>{savedFlash === 'store' ? '✅ تم الحفظ بنجاح' : '💾 حفظ الإعدادات'}</button>
           <div className="alertbox ok" style={{ marginTop: 12 }}>💰 رصيد الخزنة الحالي المحسوب: <b>{money(safeBalance(db))}</b></div>
+          <div className="receipt-zone">
+            <div className="receipt-head"><span aria-hidden="true">🧾</span><b>معاينة حية لفاتورة متجرك</b><small>كل ما تكتبه بالأعلى يظهر هنا فوراً — قبل الحفظ</small></div>
+            <div className="receipt-preview" role="img" aria-label="معاينة حيّة لشكل الفاتورة ببيانات متجرك الحالية">
+              <img className="receipt-logo" src="./logo.png" alt="" />
+              <b className="receipt-name">{form.storeName || 'اسم المتجر'}</b>
+              {form.address && <span>{form.address}</span>}
+              {form.phone && <span dir="ltr">{form.phone}</span>}
+              {form.taxId && <span>الرقم الضريبي: {form.taxId}</span>}
+              <div className="receipt-sep" aria-hidden="true" />
+              <div className="receipt-row"><span>صنف تجريبي ×٢</span><b>{money(previewSubtotal)}</b></div>
+              <div className="receipt-row"><span>ضريبة {num(previewTaxRate, 0)}٪{form.taxIncluded ? ' (شاملة)' : ' (تُضاف)'}</span><b>{money(previewTax)}</b></div>
+              <div className="receipt-row total"><span>الإجمالي</span><b>{money(previewTotal)}</b></div>
+              <div className="receipt-sep" aria-hidden="true" />
+              <span className="receipt-msg">{form.receiptMsg || 'شكراً لزيارتكم 🌿'}</span>
+              <div className="receipt-tail" aria-hidden="true" />
+            </div>
+          </div>
         </div>
       )}
       {secVisible('theme') && (

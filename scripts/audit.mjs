@@ -45,5 +45,8 @@ check('ويندوز: نشر GitHub موصول', read('desktop/electron-builder.y
 // ٦) إتاحة: احترام تقليل الحركة
 check('reduced-motion حاضر بشيت الأنماط', read('src/styles.css').includes('prefers-reduced-motion'));
 
+check('رحلة الإعداد والمعاينة الحية موجودتان', read('src/views/Settings.jsx').includes('set-journey') && read('src/views/Settings.jsx').includes('receipt-preview'));
+check('Settings: تلوين البحث hlTitle موصول', read('src/views/Settings.jsx').includes('hlTitle'));
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
