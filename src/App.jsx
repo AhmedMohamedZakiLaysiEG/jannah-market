@@ -973,7 +973,7 @@ export default function App() {
 
   return (
     <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
-      <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
+      <div className="scroll-progress anim" ref={progressRef} aria-hidden="true" />
       <a className="skip-link" href="#main-content">تخطَّ إلى المحتوى الرئيسي ⏭️</a>
       <aside className="sidebar">
         <div className="brand">

@@ -89,8 +89,8 @@ export default function Employees({ db, mutate, notify, printDoc }) {
         <div className="tbl-wrap"><table>
           <thead><tr><th>الموظف</th><th>الدور</th><th>الوردية</th><th>الموبايل</th><th>الراتب الشهري</th><th>تاريخ التعيين</th><th>الحالة</th><th>إجراءات</th></tr></thead>
           <tbody>
-            {db.employees.map((e) => (
-              <tr key={e.id} style={e.active === false ? { opacity: .55 } : undefined}>
+            {db.employees.map((e, i) => (
+              <tr key={e.id} style={{ animation: i < 16 ? `riseIn .4s var(--ease-out) ${0.03 * i}s backwards` : undefined, ...(e.active === false ? { opacity: .55 } : {}) }}>
                 <td><b>{e.name}</b></td><td><span className="badge">{e.role}</span></td><td>{e.shift}</td>
                 <td dir="ltr" style={{ textAlign: 'right' }}>{e.phone}</td><td>{money(e.salary || 0)}</td><td>{e.hireDate ? fmtDate(e.hireDate) : '—'}</td>
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>

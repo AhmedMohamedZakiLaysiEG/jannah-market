@@ -104,6 +104,7 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
 }
 
 export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
+  const statId = useId().replace(/[^a-zA-Z0-9]/g, '');
   const str = String(value ?? '');
   const m = /-?[\d,]*\.?\d+/.exec(str);
   const target = m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
@@ -140,18 +141,32 @@ export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
     const max = Math.max(...vals, min + 1);
     const pts = vals.map((v, i) => [Math.round((i / (vals.length - 1)) * W), Math.round(H - P - ((v - min) / (max - min)) * (H - P * 2))]);
     const line = pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0]},${pt[1]}`).join(' ');
+    const area = `${line} L${W},${H} L0,${H} Z`;
     const last = pts[pts.length - 1];
+    const up = vals[vals.length - 1] >= vals[0];
     return (
       <svg className="stat-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <path className="spark-area" d={`${line} L${W},${H} L0,${H} Z`} />
+        <defs>
+          <linearGradient id={`spark-${statId}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path className="spark-area" d={area} fill={`url(#spark-${statId})`} />
         <path className="spark-line" pathLength="100" d={line} />
-        <circle className="spark-dot" cx={last[0]} cy={last[1]} r="3.2" />
+        {last && (
+          <g className="spark-pulse">
+            <circle className="spark-dot" cx={last[0]} cy={last[1]} r="3.4" />
+            <circle className="spark-ring" cx={last[0]} cy={last[1]} r="3.4" />
+          </g>
+        )}
+        <polyline className="spark-grid" points={`0,${H / 2} ${W},${H / 2}`} />
       </svg>
     );
   })();
   return (
     <div
-      className={`stat ${cls}${clickable ? ' clickable' : ''}`}
+      className={`stat ${cls}${clickable ? ' clickable' : ''}${sparkSvg ? ' has-spark' : ''}`}
       {...(clickable ? {
         role: 'button', tabIndex: 0, title: 'اضغط للانتقال للقسم المختص',
         onClick,
@@ -169,6 +184,111 @@ export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
 
 export function Empty({ icon = '📭', text = 'لا توجد نتائج' }) {
   return <div className="empty"><div style={{ fontSize: 40 }}>{icon}</div><div>{text}</div></div>;
+}
+
+// حلقة تقدم حيوية دائرية: تناسب الأهداف ومؤشرات الصحة والنسب
+export function ProgressRing({ value = 0, max = 100, size = 72, thickness = 8, color = 'var(--green)', track = 'var(--line)', label, sub, icon }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const r = (size - thickness) / 2;
+  const circ = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
+  const offset = circ * (1 - pct / 100);
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return (
+    <div className="prog-ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <defs>
+          <linearGradient id={`ring-${id}`} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor="var(--gold)" />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={thickness} />
+        <circle
+          className="prog-ring-fg"
+          cx={size / 2} cy={size / 2} r={r} fill="none"
+          stroke={`url(#ring-${id})`} strokeWidth={thickness} strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={reduced ? offset : circ}
+          style={{ transition: 'stroke-dashoffset 1s var(--ease-out)', transform: 'rotate(-90deg)', transformOrigin: 'center' }}
+        />
+        {!reduced && <circle className="prog-ring-dot" cx={size / 2} cy={size / 2} r={r} fill="none" stroke={`url(#ring-${id})`} strokeWidth={thickness} strokeLinecap="round" strokeDasharray={circ} strokeDashoffset={offset} style={{ transition: 'stroke-dashoffset 1s var(--ease-out)', transform: 'rotate(-90deg)', transformOrigin: 'center' }} />}
+      </svg>
+      <div className="prog-ring-center">
+        {icon && <span className="prog-ring-ic">{icon}</span>}
+        {label !== undefined && <b className="prog-ring-val">{label}</b>}
+        {sub && <small className="prog-ring-sub">{sub}</small>}
+      </div>
+    </div>
+  );
+}
+
+// شريط تقدم متحرك حيوي: تناسب النسب والمؤشرات
+export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--green)', label, showPct = true }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
+  return (
+    <div className="anim-bar">
+      <div className="anim-bar-track" style={{ height }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="anim-bar-fill" style={{ width: '0%' }} ref={(el) => { if (el) requestAnimationFrame(() => { el.style.width = pct + '%'; }); }}>
+          <span className="anim-bar-shine" style={{ background: `linear-gradient(90deg, ${color}, var(--gold))` }} />
+        </div>
+      </div>
+      {(label || showPct) && (
+        <div className="anim-bar-tx">
+          {label && <span>{label}</span>}
+          {showPct && <b style={{ color }}>{Math.round(pct)}٪</b>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// بطاقة إحصاء ديناميكية معزّزة: تدعم spark وحلقة تقدم وأيقونات نبضية
+export function StatTile({ label, value, hint, icon, cls = '', onClick, spark, ring }) {
+  return (
+    <div className={`stat tile-stat ${cls}${typeof onClick === 'function' ? ' clickable' : ''}`} onClick={onClick} role={typeof onClick === 'function' ? 'button' : undefined} tabIndex={typeof onClick === 'function' ? 0 : undefined}>
+      <div className="lbl">{label}</div>
+      {ring !== undefined ? (
+        <div className="tile-ring-wrap">
+          <ProgressRing value={ring.value} max={ring.max || 100} size={ring.size || 64} color={ring.color} label={ring.label} sub={ring.sub} icon={ring.icon} />
+        </div>
+      ) : (
+        <div className="val">{value}</div>
+      )}
+      {hint && <div className="hint">{hint}</div>}
+      {spark && <Sparkline data={spark} />}
+      {icon && <div className="big-ic">{icon}</div>}
+    </div>
+  );
+}
+
+// رسم sparkline متقدم متكامل
+export function Sparkline({ data, color = 'currentColor', height = 32, width = 100 }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  if (!Array.isArray(data) || data.length < 2) return null;
+  const P = 3;
+  const vals = data.map((v) => Number(v) || 0);
+  const min = Math.min(0, ...vals);
+  const max = Math.max(...vals, min + 1);
+  const pts = vals.map((v, i) => [Math.round((i / (vals.length - 1)) * width), Math.round(height - P - ((v - min) / (max - min)) * (height - P * 2))]);
+  const line = pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0]},${pt[1]}`).join(' ');
+  const area = `${line} L${width},${height} L0,${height} Z`;
+  const last = pts[pts.length - 1];
+  return (
+    <svg className="stat-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true" style={{ color }}>
+      <defs>
+        <linearGradient id={`spk-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.4" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path className="spark-area" d={area} fill={`url(#spk-${id})`} />
+      <path className="spark-line" pathLength="100" d={line} />
+      <circle className="spark-dot" cx={last[0]} cy={last[1]} r="3.4" />
+      <circle className="spark-ring" cx={last[0]} cy={last[1]} r="3.4" />
+    </svg>
+  );
 }
 
 export function Field({ label, children, span, hint }) {

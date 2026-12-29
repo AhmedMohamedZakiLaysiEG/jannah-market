@@ -1906,11 +1906,12 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .nav button{overflow:hidden}
 .ripple{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.5) 0%,rgba(255,255,255,.18) 45%,transparent 68%);transform:scale(.35);opacity:.95;pointer-events:none;animation:rippleGo .62s var(--ease-out) forwards;z-index:1}
 @keyframes rippleGo{to{transform:scale(1);opacity:0}}
-/* انتقالات اتجاهية بين الأقسام */
+/* انتقالات اتجاهية بين الأقسام: عمق + وضوح */
 .view-anim.dir1{animation-name:viewFwd}
 .view-anim.dir-1{animation-name:viewBack}
-@keyframes viewFwd{from{opacity:0;transform:translateX(-26px) scale(.998)}to{opacity:1;transform:none}}
-@keyframes viewBack{from{opacity:0;transform:translateX(26px) scale(.998)}to{opacity:1;transform:none}}
+@keyframes viewFwd{from{opacity:0;transform:translateX(-34px) scale(.985);filter:blur(2px)}to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes viewBack{from{opacity:0;transform:translateX(34px) scale(.985);filter:blur(2px)}to{opacity:1;transform:none;filter:blur(0)}}
+@media (prefers-reduced-motion:reduce){.view-anim.dir1,.view-anim.dir-1{animation:none}}
 /* رسوم مصغرة حية ببطاقات الإحصاء */
 .stat-spark{position:absolute;bottom:9px;inset-inline-end:12px;width:98px;height:30px;color:var(--acc);overflow:visible;pointer-events:none}
 .stat.gold .stat-spark{color:#b8912a}
@@ -1926,3 +1927,365 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .chips button{border-radius:99px;padding:7px 15px;font-weight:800;background:color-mix(in srgb,var(--card) 90%,transparent);border:1.5px solid var(--line);transition:transform .16s var(--ease-out),border-color .16s,box-shadow .16s,background .2s}
 .chips button:hover{transform:translateY(-2px);border-color:var(--gold)}
 .chips button:active{transform:scale(.93)}
+
+/* ════════════════════════════════════════════════════════════════════
+   3.0.0 — طبقة التجربة البصرية الجذرية: حيوية + عمق + ترابط + تركيز
+   ترفع الديناميكية والتفاعلية والتناسق والجمال إلى أقصى حد، وتعمل
+   على الويندوز و الأندرويد و المتصفح (موبايل + كمبيوتر). تحترم تقليل الحركة.
+   ════════════════════════════════════════════════════════════════════ */
+
+/* حركة تفضيلية: تعطيل التناقضات التلقائية عند طلب تقليل الحركة */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+  body::before,body::after{animation:none!important}
+}
+
+/* خلفية حية متعددة الطبقات: أوروبات منطفئة تنجرف وتتغير بانسيابية */
+body::after{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;background:radial-gradient(620px 520px at 80% 92%,rgba(201,162,39,.13),transparent 60%),radial-gradient(540px 480px at 12% 88%,rgba(11,107,58,.12),transparent 60%);animation:auroraDrift2 34s ease-in-out infinite alternate}
+@keyframes auroraDrift2{from{transform:translate3d(0,0,0) scale(1) rotate(0)}to{transform:translate3d(-3%,2%,0) scale(1.08) rotate(2deg)}}
+html[data-theme="dark"] body::after{opacity:.55}
+
+/* شبكة دقيقة متعرجة خفيفة لإضافة عمق منتظم دون إزعاج */
+body::before{background-image:linear-gradient(rgba(11,107,58,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(11,107,58,.04) 1px,transparent 1px);background-size:46px 46px;mask-image:radial-gradient(circle at 50% 30%,#000 0%,transparent 78%);-webkit-mask-image:radial-gradient(circle at 50% 30%,#000 0%,transparent 78%)}
+html[data-theme="dark"] body::before{background-image:linear-gradient(rgba(159,232,187,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(159,232,187,.045) 1px,transparent 1px)}
+
+/* مؤشر تقدم القراءة: شريط متدرج لامع يتبع المحتوى */
+.scroll-progress{box-shadow:0 0 10px rgba(201,162,39,.55);transform-origin:0 50%}
+.scroll-progress.anim{transition:transform .1s linear}
+
+/* بطاقات عميقة: ظل متعدد الطبقات + رفع متحرك + حد متدرج يظهر عند المرور */
+.card{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 1px 2px rgba(6,63,34,.05),0 8px 24px rgba(6,63,34,.07),0 24px 48px rgba(6,63,34,.06);transition:transform .28s var(--ease-out),box-shadow .28s var(--ease-out)}
+html[data-theme="dark"] .card{box-shadow:0 1px 0 rgba(255,255,255,.05) inset,0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.32),0 24px 48px rgba(0,0,0,.22)}
+.card{border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+@media (hover:hover){.card:hover{transform:translateY(-4px);box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 4px 10px rgba(6,63,34,.06),0 18px 36px rgba(6,63,34,.13),0 36px 64px rgba(6,63,34,.1)}
+html[data-theme="dark"] .card:hover{box-shadow:0 1px 0 rgba(255,255,255,.07) inset,0 4px 10px rgba(0,0,0,.4),0 18px 36px rgba(0,0,0,.45),0 36px 64px rgba(0,0,0,.35)}}
+/* حد متدرج يحيط بالبطاقة عند المرور */
+.card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;opacity:0;transition:opacity .3s ease;background:linear-gradient(140deg,var(--gold),transparent 30%,transparent 70%,var(--green));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+@media (hover:hover){.card:hover::before{opacity:1}}
+
+/* بطاقات الإحصاء: خلفية متدرجة عميقة + قيمة أكثر وضوحاً */
+.stat{overflow:hidden;box-shadow:0 1px 0 rgba(255,255,255,.55) inset,0 10px 26px rgba(6,63,34,.08),0 22px 44px rgba(6,63,34,.06);transition:transform .28s var(--ease-out),box-shadow .28s var(--ease-out)}
+@media (hover:hover){.stat:hover{transform:translateY(-4px)}}
+.stat .val{font-weight:900;letter-spacing:-.02em}
+.stat .big-ic{filter:drop-shadow(0 6px 14px rgba(6,63,34,.18))}
+
+/* أزرار: ضغطة أعمق + ظل متحرك + توهج عند التركيز */
+.btn{box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 6px 16px rgba(6,63,34,.12);transition:transform .14s var(--ease-out),box-shadow .2s var(--ease-out),filter .2s}
+.btn:active{transform:scale(.95);box-shadow:0 1px 0 rgba(255,255,255,.15) inset,0 2px 6px rgba(6,63,34,.18)}
+.btn:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(201,162,39,.35),0 6px 16px rgba(6,63,34,.12)}
+
+/* حقل الإدخال: خلفية زجاجية + حد يركز بوضوح */
+.input,.select,textarea.input{transition:border-color .2s,box-shadow .2s,background .2s}
+.input:focus,.select:focus,textarea.input:focus{box-shadow:0 0 0 4px rgba(201,162,39,.22),0 4px 14px rgba(6,63,34,.1)}
+
+/* أيقونات الترويسة: توهج ذهبي عند المرور */
+.card>h3 .acc-ic{filter:drop-shadow(0 6px 14px color-mix(in srgb,var(--acc) 40%,transparent))}
+
+/* شارة التنبيه: نبضة ذهبية لجذب التركيز للعناصر المهمة */
+.badge.alert{position:relative}
+.badge.alert::after{content:"";position:absolute;inset:-4px;border-radius:99px;border:2px solid var(--gold);opacity:0;animation:alertPulse 2.4s ease-out infinite}
+@keyframes alertPulse{0%{opacity:.7;transform:scale(.8)}70%{opacity:0;transform:scale(1.5)}100%{opacity:0}}
+
+/* الرسم البياني: أعمدة تنمو من الأسفل بتدرج + ظل متحرك */
+.chart .col{position:relative}
+.chart .bar{transition:filter .2s,transform .2s;transform-origin:bottom}
+@media (hover:hover){.chart .col:hover .bar{transform:scaleY(1.06);filter:brightness(1.18) saturate(1.1)}}
+.chart .today .bar{animation:barGlow 2.6s ease-in-out infinite}
+@keyframes barGlow{0%,100%{box-shadow:0 6px 18px rgba(201,162,39,.4)}50%{box-shadow:0 8px 26px rgba(201,162,39,.7)}}
+
+/* سطر التقدم / الشرائح: مؤشر منزلق لامع */
+.progress{position:relative;overflow:hidden;border-radius:99px}
+.progress>span{position:relative;display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--green),#17a758,var(--gold));background-size:200% 100%;animation:progShine 3.2s linear infinite}
+@keyframes progShine{0%{background-position:0% 50%}100%{background-position:200% 50%}}
+
+/* الشريط الجانبي: مؤشر منسدل متموج عند التفعيل */
+.nav button.active{box-shadow:0 6px 18px rgba(6,63,34,.18)}
+.nav button.active .ic{filter:drop-shadow(0 4px 10px rgba(11,107,58,.35))}
+
+/* الشريط العلوي: لمعة علوية + عمق */
+.topbar{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 22px rgba(6,63,34,.08)}
+html[data-theme="dark"] .topbar{box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 22px rgba(0,0,0,.3)}
+
+/* تبويبات الإعدادات: مؤشر منزلق ساطع */
+.set-tab{position:relative;overflow:hidden;transition:transform .16s var(--ease-out),background .2s,color .2s,box-shadow .2s}
+.set-tab.active{box-shadow:0 8px 20px rgba(11,107,58,.28)}
+
+/* النماذج العلوية: خلفية زجاجية مظلمة + ظل عميق + دخول مرن */
+.overlay{backdrop-filter:blur(8px) saturate(1.1);-webkit-backdrop-filter:blur(8px) saturate(1.1)}
+.modal-card{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 24px 60px rgba(6,63,34,.22),0 60px 120px rgba(6,63,34,.14);border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+
+/* صفائح القائمة السفلية (الموبايل): انزلاق مرن من الأسفل */
+.sheet{box-shadow:0 -1px 0 rgba(255,255,255,.4) inset,0 -20px 50px rgba(6,63,34,.2)}
+
+/* رسائل التنبيه: دخول مرن + ظل عميق */
+.toast{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 14px 34px rgba(6,63,34,.18),0 30px 60px rgba(6,63,34,.12);animation:toastIn .4s var(--ease-out) backwards}
+@keyframes toastIn{from{opacity:0;transform:translateY(20px) scale(.96)}to{opacity:1;transform:none}}
+
+/* أزرار التمرير السريع: بلاطات بعمق ورفع */
+.qa-btn{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 8px 18px rgba(6,63,34,.1)}
+@media (hover:hover){.qa-btn:hover{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 14px 28px rgba(6,63,34,.16)}}
+
+/* القوائم / جداول: صف يضيء بعمق عند المرور */
+tbody tr{transition:background .15s ease,transform .15s ease}
+@media (hover:hover){tbody tr:hover{transform:translateX(3px)}}
+
+/* العناصر القابلة للسحب: ظل عند الرفع */
+.draggable,.pos-item.dragging{box-shadow:0 18px 40px rgba(6,63,34,.25);cursor:grabbing}
+
+/* الحالة الفارغة: رسوم متحركة لطيفة */
+.empty{animation:riseIn .5s var(--ease-out) backwards}
+
+/* عنصر التركيز المرئي الموحّد لكل القابليات */
+button:focus-visible,.stat.clickable:focus-visible,.qa-btn:focus-visible,.nav button:focus-visible{outline:3px solid rgba(201,162,39,.55);outline-offset:2px}
+
+/* مرونة في التركيز على المحتوى عند التنقل */
+.view-anim>div>*:not(.overlay){animation-timing-function:cubic-bezier(.22,.9,.3,1.05)}
+
+/* تحسين النقاط المرجعية للقراءة على الشاشات الكبيرة */
+@media (min-width:1024px){
+  .card{border-radius:20px}
+  .stat{border-radius:18px}
+}
+
+/* سلاسة التمرير على الأجهزة المدعومة */
+html{scroll-behavior:smooth}
+*{scrollbar-width:thin;scrollbar-color:var(--gold) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--gold),var(--green));border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#ecc65c,#17a758);background-clip:padding-box}
+
+/* الشريط السفلي للموبايل: زجاجي + عمق + مؤشر نشط */
+.bottombar{box-shadow:0 -1px 0 rgba(255,255,255,.4) inset,0 -10px 30px rgba(6,63,34,.14)}
+.bb-btn.active{box-shadow:0 8px 20px rgba(11,107,58,.3);transform:translateY(-2px)}
+
+/* عناصر الحالة النشطة في الكارد (أزرار / تبويبات): توهج تركيز */
+.on,.sel,.active:not(.nav button){box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent),0 8px 20px color-mix(in srgb,var(--acc) 25%,transparent)}
+
+/* ═══════════ 3.0.1 — sparkline ديناميكي متكامل ببطاقات الإحصاء ═══════════ */
+.stat.has-spark .stat-spark{width:110px;height:34px}
+.stat.has-spark .spark-grid{fill:none;stroke:currentColor;stroke-width:0.6;stroke-dasharray:2 3;opacity:.25}
+.stat.has-spark .spark-line{filter:drop-shadow(0 2px 4px color-mix(in srgb,currentColor 40%,transparent))}
+.stat.has-spark .spark-dot{fill:currentColor}
+.stat.has-spark .spark-ring{fill:none;stroke:currentColor;stroke-width:1.5;opacity:.7;transform-box:fill-box;transform-origin:center;animation:sparkRing 2.6s ease-out infinite}
+@keyframes sparkRing{0%{transform:scale(1);opacity:.7}100%{transform:scale(3.2);opacity:0}}
+
+/* قيمة الإحصاء: نبضة خفيفة عندما تكون إيجابية وتدعم spark */
+.stat.has-spark .val::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at 80% 20%,color-mix(in srgb,var(--gold) 22%,transparent),transparent 60%);opacity:0;transition:opacity .4s ease}
+@media (hover:hover){.stat.has-spark:hover .val::after{opacity:1}}
+
+/* ═══════════ 3.0.2 — إشعارات تفاعلية وعمق في الشريط الجانبي ═══════════ */
+.nav button{box-shadow:0 1px 0 rgba(255,255,255,.06) inset;transition:transform .16s var(--ease-out),background .16s ease,box-shadow .2s ease}
+@media (hover:hover){.nav button:hover{box-shadow:0 4px 14px rgba(0,0,0,.2)}}
+.nav .ic{box-shadow:0 2px 8px rgba(0,0,0,.18) inset,0 2px 6px rgba(0,0,0,.2)}
+.nav .badge{box-shadow:0 2px 8px rgba(6,63,34,.25);animation:badgePop .35s cubic-bezier(.3,1.5,.4,1),badgeFloat 3s ease-in-out 1.2s infinite}
+@keyframes badgeFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+
+/* شارة الترويسة النشطة في الكارد: لمعة متدرجة */
+.card>h3 .acc-ic{box-shadow:0 6px 16px color-mix(in srgb,var(--acc) 38%,transparent),inset 0 1px 0 rgba(255,255,255,.35)}
+
+/* ═══════════ 3.0.3 — أدوات مساعدة ديناميكية قابلة للتبني ═══════════ */
+/* كارد زجاجي معزّز */
+.glass{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);border:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+/* نبضة توهج للتركيز على عنصر رئيسي */
+.glow-pulse{animation:glowPulse 3s ease-in-out infinite}
+@keyframes glowPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 35%,transparent)}50%{box-shadow:0 0 22px 4px color-mix(in srgb,var(--acc) 28%,transparent)}}
+/* دخول متدرج متتابع عميق (كارد بداخل كارد) */
+.stagger>*{animation:riseIn .5s var(--ease-out) backwards}
+.stagger>*:nth-child(1){animation-delay:.02s}
+.stagger>*:nth-child(2){animation-delay:.06s}
+.stagger>*:nth-child(3){animation-delay:.1s}
+.stagger>*:nth-child(4){animation-delay:.14s}
+.stagger>*:nth-child(5){animation-delay:.18s}
+.stagger>*:nth-child(6){animation-delay:.22s}
+.stagger>*:nth-child(n+7){animation-delay:.26s}
+
+/* ═══════════ 3.0.4 — حلقة التقدم الحية + شريط التقدم المتحرك ═══════════ */
+.prog-ring{position:relative;display:grid;place-items:center}
+.prog-ring svg{display:block}
+.prog-ring-fg{filter:drop-shadow(0 2px 5px rgba(201,162,39,.35))}
+.prog-ring-dot{opacity:.25;animation:progRingPulse 2.4s ease-in-out infinite}
+@keyframes progRingPulse{0%,100%{opacity:.12}50%{opacity:.4}}
+.prog-ring-center{position:absolute;inset:0;display:grid;place-items:center;text-align:center;gap:1px;line-height:1}
+.prog-ring-ic{font-size:14px}
+.prog-ring-val{font-size:16px;font-weight:900;background:linear-gradient(120deg,var(--green-dark),var(--green) 58%,var(--gold));-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-theme="dark"] .prog-ring-val{background:linear-gradient(120deg,#9fe8bb,#63d68c 58%,#ecc65c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.prog-ring-sub{font-size:9.5px;color:var(--muted);font-weight:700}
+
+/* شريط تقدم متحرك */
+.anim-bar{width:100%}
+.anim-bar-track{border-radius:99px;background:var(--line);overflow:hidden;position:relative}
+.anim-bar-fill{height:100%;border-radius:99px;position:relative;transition:width .9s var(--ease-out);background:linear-gradient(90deg,var(--green),#17a758,var(--gold));background-size:200% 100%;animation:progShine 3.2s linear infinite}
+.anim-bar-shine{position:absolute;inset:0;border-radius:99px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);background-size:200% 100%;animation:progShine 2.4s linear infinite}
+.anim-bar-tx{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:12.5px}
+.anim-bar-tx b{font-weight:900}
+
+/* بطاقة الإحصاء الديناميكية المعزّزة */
+.tile-stat{position:relative;overflow:hidden}
+.tile-stat .tile-ring-wrap{display:grid;place-items:center;padding:4px 0}
+.tile-stat .val{background:linear-gradient(120deg,var(--green-dark),var(--green) 58%,#8a6d00);-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-theme="dark"] .tile-stat .val{background:linear-gradient(120deg,#9fe8bb,#63d68c 58%,#ecc65c);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile-stat .big-ic{position:absolute;inset-inline-end:10px;top:10px;font-size:22px;opacity:.18}
+.tile-stat .stat-spark{bottom:8px}
+
+/* sparkline متقدم */
+.stat-spark .spark-line{filter:drop-shadow(0 2px 4px color-mix(in srgb,currentColor 40%,transparent))}
+.stat-spark .spark-ring{fill:none;stroke:currentColor;stroke-width:1.5;opacity:.7;transform-box:fill-box;transform-origin:center;animation:sparkRing 2.6s ease-out infinite}
+
+/* ═══════════ 3.0.5 — عمق وتفاعل في القائمة السفلية والترويسة ═══════════ */
+.bb-btn{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 12px rgba(6,63,34,.08);transition:transform .16s var(--ease-out),box-shadow .2s,color .2s}
+.bb-btn .bic{filter:drop-shadow(0 2px 5px rgba(6,63,34,.18))}
+.bb-pos-wrap .bb-pos{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 8px 20px rgba(11,107,58,.35);transition:transform .18s var(--ease-out)}
+.bb-pos-wrap .bb-pos:active{transform:scale(.9)}
+.sync-chip{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 10px rgba(6,63,34,.08);transition:transform .16s var(--ease-out),box-shadow .2s}
+.sync-chip:hover{transform:translateY(-1px)}
+.theme-chip-ic{display:inline-grid;place-items:center;transition:transform .4s var(--ease-out)}
+.theme-chip:hover .theme-chip-ic{transform:rotate(180deg)}
+
+/* لمعة متدرجة في ترويسة البطاقة */
+.card>h3{position:relative}
+.card>h3::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(120deg,transparent,rgba(201,162,39,.06),transparent);opacity:0;transition:opacity .3s ease}
+@media (hover:hover){.card:hover>h3::after{opacity:1}}
+
+/* ═══════════ 3.0.6 — حيوية أعمق لبوابة الترحيب وقفل التطبيق ═══════════ */
+/* بوابة الترحيب: أضواء منطفئة متحركة + لمعة على الحواف + عمق متزايد */
+.welcome-gate{overflow:hidden;animation:welcomeBreathe 5s ease-in-out infinite alternate}
+@keyframes welcomeBreathe{from{filter:brightness(1) saturate(1)}to{filter:brightness(1.08) saturate(1.12)}}
+.welcome-gate::before{content:"";position:absolute;inset:-30%;pointer-events:none;background:radial-gradient(circle at 50% 50%,transparent 30%,rgba(255,255,255,.05) 60%,transparent 75%);animation:welcomeOrb 9s ease-in-out infinite;background-size:200% 200%}
+@keyframes welcomeOrb{0%,100%{transform:translate(0,0) scale(1);background-position:0% 0%}50%{transform:translate(-4%,3%) scale(1.1);background-position:100% 100%}}
+.welcome-logo{box-shadow:0 24px 60px rgba(0,0,0,.35),0 0 60px rgba(201,162,39,.25);animation:welcomeIn .7s ease both,logoFloat 5s ease-in-out 1s infinite}
+.welcome-bar{box-shadow:0 0 18px rgba(201,162,39,.4);position:relative}
+.welcome-bar i{box-shadow:0 0 14px rgba(201,162,39,.6)}
+.welcome-gate:hover .welcome-logo{transform:translateY(-6px) scale(1.03);transition:transform .4s var(--ease-out)}
+.welcome-hint{animation:welcomeIn .7s .35s ease both,pulseHint 2.4s ease-in-out 1.4s infinite}
+@keyframes pulseHint{0%,100%{opacity:.7}50%{opacity:1}}
+
+/* قفل التطبيق: خلفية حية أعمق + لمعة على البطاقة + أزرار رقمية بعمق */
+.lock-shell{animation:lockAurora 12s ease-in-out infinite alternate}
+@keyframes lockAurora{from{filter:brightness(1)}to{filter:brightness(1.04)}}
+.lock-shell::after{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(500px 400px at 80% 90%,rgba(201,162,39,.12),transparent 60%),radial-gradient(480px 420px at 15% 8%,rgba(11,107,58,.13),transparent 60%);animation:auroraDrift2 22s ease-in-out infinite alternate}
+.lock-card{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 30px 70px rgba(6,63,34,.18),0 70px 140px rgba(6,63,34,.1);border:1px solid color-mix(in srgb,var(--line) 70%,transparent)}
+.lock-card::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;background:linear-gradient(140deg,var(--gold),transparent 30%,transparent 70%,var(--green));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.5}
+.lock-logo{box-shadow:0 10px 30px rgba(6,63,34,.15),0 0 40px rgba(201,162,39,.18);animation:logoFloat 5s ease-in-out infinite}
+.lock-ic{filter:drop-shadow(0 6px 14px rgba(6,63,34,.2));animation:logoFloat 5s ease-in-out infinite}
+.pin-pad button{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 4px 10px rgba(6,63,34,.08);transition:transform .12s ease,background .12s ease,border-color .12s ease,box-shadow .2s ease}
+.pin-pad button:hover{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 18px rgba(6,63,34,.14)}
+.pin-dots span.on{box-shadow:0 0 8px rgba(11,107,58,.4);animation:dotPop .25s cubic-bezier(.3,1.5,.4,1)}
+@keyframes dotPop{from{transform:scale(.4)}to{transform:scale(1.15)}}
+.input[type="password"]:focus{box-shadow:0 0 0 4px rgba(201,162,39,.25),0 4px 14px rgba(6,63,34,.12)}
+
+/* ═══════════ 3.0.7 — حيوية في شاشة الكاشير (نقطة البيع) ═══════════ */
+.pos-item{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 10px rgba(6,63,34,.07);transition:transform .14s var(--ease-out),box-shadow .2s,background .2s}
+@media (hover:hover){.pos-item:hover{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 10px 22px rgba(6,63,34,.16)}}
+.pos-item.sel{box-shadow:0 0 0 2px var(--gold),0 10px 24px rgba(201,162,39,.3)}
+.pos-cat-chip.on,.pos-filter-chip.on{box-shadow:0 0 0 2px var(--gold),0 8px 20px rgba(201,162,39,.25)}
+.cart-item{box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 2px 8px rgba(6,63,34,.06);transition:transform .14s var(--ease-out),box-shadow .2s}
+@media (hover:hover){.cart-item:hover{transform:translateX(3px);box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 6px 16px rgba(6,63,34,.12)}}
+.cart-item .qty-btn{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 6px rgba(6,63,34,.1);transition:transform .12s}
+.cart-item .qty-btn:active{transform:scale(.88)}
+
+/* ═══════════ 3.0.8 — حيوية في الأشكال والجداول ═══════════ */
+.row.tight>*,.spread>*{min-width:0}
+.tbl-wrap{overflow-x:auto;border-radius:14px}
+.tbl-wrap::-webkit-scrollbar{height:8px}
+.card table th{position:sticky;top:0;z-index:1}
+.switch{position:relative;transition:background .2s ease}
+.switch::after{transition:transform .22s var(--ease-out),background .2s}
+.kbd{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 2px 6px rgba(6,63,34,.18);transition:transform .12s}
+.kbd:active{transform:translateY(1px)}
+
+/* ═══════════ 3.0.9 — حيوية في النماذج العلوية والقوائم ═══════════ */
+.modal-card{animation:modalIn .32s var(--ease-out) backwards}
+@keyframes modalIn{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}
+.menu-item{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 10px rgba(6,63,34,.06);transition:transform .16s var(--ease-out),box-shadow .2s,background .2s}
+@media (hover:hover){.menu-item:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 10px 22px rgba(6,63,34,.14)}}
+.menu-item.on{box-shadow:0 0 0 2px var(--gold),0 8px 20px rgba(201,162,39,.22)}
+.menu-recent-chip{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 3px 8px rgba(6,63,34,.08);transition:transform .14s var(--ease-out)}
+@media (hover:hover){.menu-recent-chip:hover{transform:translateY(-2px)}}
+.palette-item{box-shadow:0 1px 0 rgba(255,255,255,.25) inset;transition:background .12s,transform .12s}
+.palette-item.sel{box-shadow:0 0 0 2px var(--gold),0 6px 16px rgba(201,162,39,.2);background:var(--green-light)}
+
+/* لمعة على زر العودة للأعلى */
+.to-top{box-shadow:0 6px 18px rgba(6,63,34,.2),0 0 0 1px color-mix(in srgb,var(--line) 60%,transparent);transition:transform .2s var(--ease-out),box-shadow .2s}
+.to-top:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(6,63,34,.28),0 0 0 1px var(--gold)}
+
+/* ═══════════ 3.0.10 — حيوية محادثة «جنة» المساعد ═══════════ */
+.assistant-fab{box-shadow:0 12px 30px rgba(6,63,34,.42),0 0 0 2px rgba(255,255,255,.2);position:relative;overflow:hidden}
+.assistant-fab::before{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.35),transparent 60%);opacity:.9;pointer-events:none}
+.assistant-fab span{position:relative;z-index:1}
+.asst-panel,.assistant-panel{box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 30px 70px rgba(6,63,34,.22),0 80px 160px rgba(6,63,34,.14);border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.asst-head{overflow:hidden}
+.asst-head::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(380px 200px at 90% -30%,rgba(236,198,92,.25),transparent 60%)}
+.asst-head>*{position:relative;z-index:1}
+.asst-avatar{box-shadow:inset 0 0 0 2px rgba(201,162,39,.5),0 4px 14px rgba(0,0,0,.18);animation:logoFloat 5s ease-in-out infinite}
+.bubble.ai{box-shadow:0 3px 12px rgba(6,63,34,.08),0 1px 0 rgba(255,255,255,.5) inset;transition:box-shadow .2s ease}
+@media (hover:hover){.bubble.ai:hover{box-shadow:0 6px 20px rgba(6,63,34,.14),0 1px 0 rgba(255,255,255,.6) inset}}
+.bubble.user{box-shadow:0 6px 16px rgba(11,107,58,.28)}
+.asst-actions .btn{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 4px 12px rgba(201,162,39,.25);transition:transform .14s var(--ease-out),box-shadow .2s}
+@media (hover:hover){.asst-actions .btn:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 8px 18px rgba(201,162,39,.3)}}
+.asst-chatitem{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 2px 8px rgba(6,63,34,.06);transition:transform .16s var(--ease-out),box-shadow .2s,border-color .2s}
+@media (hover:hover){.asst-chatitem:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 18px rgba(6,63,34,.12)}}
+.asst-chatitem.on{box-shadow:0 0 0 2px var(--green),0 8px 20px rgba(11,107,58,.2)}
+.asst-chatopen{transition:color .15s}
+
+/* ═══════════ 3.0.11 — حيوية في تبويبات الإعدادات والمحرك ═══════════ */
+.set-tab{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 3px 8px rgba(6,63,34,.06)}
+.set-index-item{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 3px 8px rgba(6,63,34,.06);transition:transform .14s var(--ease-out),box-shadow .2s,background .2s}
+@media (hover:hover){.set-index-item:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 8px 18px rgba(6,63,34,.12)}}
+.set-index-item.active{box-shadow:0 0 0 2px var(--gold),0 8px 20px rgba(201,162,39,.22)}
+.card .tabs button{box-shadow:0 1px 0 rgba(255,255,255,.3) inset;transition:transform .14s var(--ease-out),box-shadow .2s,background .2s}
+@media (hover:hover){.tabs button:hover{transform:translateY(-1px)}}
+
+/* ═══════════ 3.0.12 — حيوية في مدخلات البحث والفلاتر ═══════════ */
+.search{position:relative;box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 4px 12px rgba(6,63,34,.08);transition:box-shadow .2s}
+.search:focus-within{box-shadow:0 0 0 4px rgba(201,162,39,.22),0 4px 14px rgba(6,63,34,.12)}
+.search input{transition:box-shadow .2s}
+
+/* عمق للصور والشعارات */
+img.logo,.logo img,.brand .logo{filter:drop-shadow(0 4px 10px rgba(6,63,34,.18))}
+.brand .logo{animation:logoFloat 5s ease-in-out infinite}
+
+/* تركيز موحّد عميق على كل العناصر القابلة للتركيز */
+:focus-visible{outline:3px solid rgba(201,162,39,.55);outline-offset:2px;border-radius:6px}
+.btn:focus-visible,.stat.clickable:focus-visible,.qa-btn:focus-visible,.nav button:focus-visible,.pos-item:focus-visible,.bb-btn:focus-visible{outline-offset:3px}
+
+/* ═══════════ 3.0.13 — حيوية في مركز تحكم الإعدادات ═══════════ */
+.set-hero{position:relative;overflow:hidden;box-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 10px 26px rgba(6,63,34,.08),0 30px 60px rgba(6,63,34,.06)}
+.set-hero::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(440px 240px at 88% -10%,rgba(236,198,92,.18),transparent 60%),radial-gradient(380px 220px at -8% 110%,rgba(11,107,58,.12),transparent 60%);animation:auroraDrift2 28s ease-in-out infinite alternate}
+.set-hero>*{position:relative;z-index:1}
+.set-hero-grid{position:relative}
+.set-eyebrow{animation:riseIn .4s var(--ease-out) backwards}
+.set-hero h3{animation:riseIn .45s var(--ease-out) .05s backwards}
+.set-hero p{animation:riseIn .45s var(--ease-out) .1s backwards}
+.set-chips{animation:riseIn .45s var(--ease-out) .15s backwards}
+.set-chip{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 3px 8px rgba(6,63,34,.07);transition:transform .14s var(--ease-out),box-shadow .2s}
+@media (hover:hover){.set-chip:hover{transform:translateY(-2px);box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 16px rgba(6,63,34,.12)}}
+.set-tabs{box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 4px 12px rgba(6,63,34,.08);position:sticky;top:12px;z-index:20;backdrop-filter:blur(10px) saturate(1.1);-webkit-backdrop-filter:blur(10px) saturate(1.1)}
+.set-tab-dot{box-shadow:0 0 0 2px rgba(201,162,39,.25)}
+.set-card{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 8px 22px rgba(6,63,34,.07)}
+.set-sec-ic{box-shadow:inset 0 0 0 2px rgba(201,162,39,.35),0 4px 12px rgba(0,0,0,.12)}
+
+/* ═══════════ 3.0.14 — حيوية في الشرائح والقوائم الجانبية ═══════════ */
+.menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.menu-item{position:relative;overflow:hidden}
+.menu-quick button{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 3px 8px rgba(6,63,34,.07);transition:transform .14s var(--ease-out),box-shadow .2s}
+@media (hover:hover){.menu-quick button:hover{transform:translateY(-2px)}}
+
+/* ═══════════ 3.0.15 — حيوية في الشارات والبطاقات الصغيرة ═══════════ */
+.badge{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 6px rgba(6,63,34,.1);transition:transform .14s var(--ease-out)}
+.badge.red{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px rgba(185,28,28,.3)}
+.badge.gold{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px rgba(201,162,39,.3)}
+.badge.ok{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px rgba(11,107,58,.3)}
+.badge.warn{box-shadow:0 1px 0 rgba(255,255,255,.3) inset,0 2px 8px rgba(180,83,9,.3)}
+
+/* ═══════════ 3.0.16 — انتقالات سلسة للتركيز بين الأقسام على الموبايل ═══════════ */
+@media (max-width:860px){
+  .card{box-shadow:0 1px 0 rgba(255,255,255,.5) inset,0 6px 18px rgba(6,63,34,.1)}
+  .stat{box-shadow:0 1px 0 rgba(255,255,255,.45) inset,0 6px 16px rgba(6,63,34,.1)}
+  .topbar.glass-top{border-radius:14px}
+}
+
+/* ═══════════ 3.0.17 — حيوية في النماذج العلوية (PinPromptModal وغيرها) ═══════════ */
+.modal-card{border:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
+.pin-dots span.on{box-shadow:0 0 10px rgba(11,107,58,.5)}
+.confirm-pop{animation:pop .2s var(--ease-out)}
