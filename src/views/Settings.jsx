@@ -8,6 +8,8 @@ import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, create
 import { idbGet } from '../lib/idb.js';
 import { hashPin, verifyPin } from '../lib/auth.js';
 import { AUDIT_TYPES, auditReportText } from '../lib/audit.js';
+import { getOtaStatus, checkAndDownloadOta, rollbackOtaNow, compareVersions } from '../lib/ota.js';
+import { APP_VERSION } from '../lib/version.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
@@ -89,6 +91,21 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   };
   const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); } catch { } window.location.reload(); };
   const [auditFilter, setAuditFilter] = useState('all');
+  const [otaStatus, setOtaStatus] = useState(() => getOtaStatus());
+  const [otaBusy, setOtaBusy] = useState(false);
+  const runOtaCheck = async () => {
+    setOtaBusy(true);
+    const r = await checkAndDownloadOta(notify, { force: true });
+    setOtaBusy(false);
+    if (r?.error) notify(r.error, 'err');
+    else if (r?.upToDate) notify(`أنت على أحدث نسخة (${r.activeVersion}) — لا تحديثات جديدة ✅`);
+    else if (r?.webOnly) notify(`أحدث نسخة ويب هي ${r.latestVersion} — نسخة المتصفح تحدّث نفسها تلقائياً، وتطبيق APK يلتقطها لاسلكياً في الخلفية`);
+    setOtaStatus(getOtaStatus(r?.latestVersion ? { latestVersion: r.latestVersion } : {}));
+  };
+  const runOtaRollback = async () => {
+    try { await rollbackOtaNow(); notify('تمت العودة لنسخة التطبيق الأصلية المدمجة — سيُعاد تحميل الواجهة الآن'); }
+    catch { notify('تعذّرت العودة للنسخة الأصلية الآن', 'err'); }
+  };
   const auditList = (db.auditLog || []).filter((e) => auditFilter === 'all' || e.type === auditFilter).slice(-200).reverse();
   const exportAudit = () => {
     download(`audit-log-${todayStr()}.txt`, auditReportText(db.auditLog || [], db.settings.storeName), 'text/plain;charset=utf-8');
@@ -392,6 +409,29 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
             <button type="button" className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
+          </div>
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <h3>🔄 تحديثات التطبيق التلقائية — APK واحد دائماً في أحدث نسخة</h3>
+            <p style={{ fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.9, marginTop: 0 }}>
+              من الآن <b>لا حاجة لإعادة تثبيت نسخ جديدة</b>: يتحقق التطبيق من خادم التحديثات عند كل فتح (وبعد عودة الاتصال)،
+              ينزّل نسخة الويب الجديدة في الخلفية بعد التحقق من بصمتها الرقمية SHA-256، ويطبقها تلقائياً عند إعادة فتح التطبيق.
+              إن تعذّر إقلاع أي تحديث يتراجع التطبيق وحده لنسخته الأصلية بأمان. إعادة تثبيت APK تبقى فقط لتغييرات نادرة في طبقة النظام.
+              {!otaStatus.native && ' (في نسخة المتصفح/PWA التحديث تلقائي أصلاً عبر Service Worker — هذه البطاقة لإصدار APK).'}
+            </p>
+            <div style={{ fontSize: 13.5, lineHeight: 2, background: 'var(--green-light)', borderRadius: 10, padding: '8px 12px', marginBottom: 10 }}>
+              📦 نسخة هذا الـAPK المدمجة: <b>{otaStatus.bundledVersion}</b>
+              {' '}· النسخة العاملة الآن: <b>{otaStatus.activeVersion}</b>
+              {otaStatus.pendingVersion ? <> · بانتظار التطبيق عند الفتح القادم: <b>{otaStatus.pendingVersion}</b></> : ' · لا تحديثات معلّقة'}
+              {otaStatus.latestVersion && compareVersions(otaStatus.latestVersion, otaStatus.activeVersion) > 0 ? <> · أحدث نسخة على الخادم: <b>{otaStatus.latestVersion}</b></> : ''}
+            </div>
+            <div className="row">
+              <button type="button" className="btn sm" onClick={runOtaCheck} disabled={otaBusy}>{otaBusy ? '⏳ جارٍ التحقق والتجهيز…' : '🔄 التحقق من تحديث الآن'}</button>
+              {compareVersions(otaStatus.activeVersion, otaStatus.bundledVersion) > 0 && (
+                <ConfirmButton label="↩️ العودة لنسخة الـAPK الأصلية" className="btn ghost sm" title="التراجع عن تحديثات OTA؟" text="سيتوقف التطبيق عن تحميل الحزم المحدّثة من المجلد المحلي ويعود فوراً للنسخة المدمجة داخل الـAPK الحالي. بياناتك لا تتأثر." onConfirm={runOtaRollback} />
+              )}
+              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>النسخة الحالية للواجهة: ‏{APP_VERSION}</span>
+            </div>
           </div>
 
           <div className="card" style={{ marginBottom: 0 }}>

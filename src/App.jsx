@@ -6,6 +6,7 @@ import { createSnapshot, latestSnapshot } from './lib/backup.js';
 import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import { diffAudit } from './lib/audit.js';
+import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
 import { verifyPin } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
@@ -302,6 +303,26 @@ export default function App() {
     window.addEventListener('error', onErr);
     window.addEventListener('unhandledrejection', onRej);
     return () => { window.removeEventListener('error', onErr); window.removeEventListener('unhandledrejection', onRej); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // تحديثات OTA داخل APK: تطبيق المُعلَّق عند الإقلاع + فحص خلفي دوري صامت (والتزامن الفوري عند عودة الاتصال/الظهور)
+  useEffect(() => {
+    let alive = true;
+    bootOta(notify).catch(() => { });
+    const t = setTimeout(() => { if (alive) checkAndDownloadOta(notify).catch(() => { }); }, 6000);
+    return () => { alive = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const fire = () => {
+      try { void syncNowRef.current?.(); } catch { }
+      if (isNativeOta()) void checkAndDownloadOta(notify).catch(() => { });
+    };
+    const onVis = () => { if (document.visibilityState === 'visible') fire(); };
+    window.addEventListener('online', fire);
+    document.addEventListener('visibilitychange', onVis);
+    return () => { window.removeEventListener('online', fire); document.removeEventListener('visibilitychange', onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

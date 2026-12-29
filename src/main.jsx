@@ -9,8 +9,15 @@ createRoot(document.getElementById('root')).render(
   </React.StrictMode>
 );
 
+// عند التشغيل من حزمة تحديث OTA (داخل APK) نلغي أي SW مسجل حتى لا يتداخل مع الحزمة الجديدة —
+// الحزمة نفسها محدثة دائماً فلا حاجة للتخزين المؤقت. في الويب العادي SW يعمل كالمعتاد.
+const isOtaBundle = window.location.pathname.includes('/updates/');
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
+  if (isOtaBundle) {
+    navigator.serviceWorker.getRegistrations?.().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+  } else {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 }

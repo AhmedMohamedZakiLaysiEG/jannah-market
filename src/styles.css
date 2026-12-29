@@ -1229,3 +1229,40 @@ html[data-theme="dark"] .qa-grid .qa-btn:nth-child(6){background:linear-gradient
 .amt-strong.ret{color:var(--danger)}
 html[data-theme="dark"] .amt-strong{color:#9fe8bb}
 html[data-theme="dark"] .amt-strong.ret{color:#f0856f}
+
+/* ── 2.20.0 سلاسة وتفاعلية عامة (حركة مدروسة لا تُبطئ) ── */
+html{scroll-behavior:smooth}
+::selection{background:var(--green-light);color:var(--green-dark)}
+body,.card,.sidebar,.topbar,.modal,.toast,.input,.select,.btn,.badge,.stat,.tabs button,.nav button,.bb-btn,.field .input{transition:background-color .3s ease,border-color .3s ease,color .3s ease,box-shadow .25s ease}
+.btn{transition:transform .12s ease,background-color .25s ease,box-shadow .2s ease,opacity .2s ease,filter .15s ease}
+.btn:active{transform:scale(.96)}
+@media (hover:hover){.btn:hover{filter:brightness(1.06)}}
+@media (hover:hover) and (min-width:1024px){
+  .card{transition:transform .25s ease,box-shadow .25s ease,background-color .3s ease,border-color .3s ease,color .3s ease}
+  .card:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(6,63,34,.12)}
+  tbody tr{transition:background-color .15s ease}
+  tbody tr:hover{background:var(--green-light)}
+  .nav button{transition:background-color .2s ease,color .2s ease,transform .18s ease,box-shadow .2s ease}
+  .nav button:hover{transform:translateX(-3px)}
+}
+.input:focus,.select:focus,textarea:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 20%,transparent);outline:none}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
+*{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px}
+::-webkit-scrollbar-track{background:transparent}
+.stat .val,.amt-strong,.money{font-variant-numeric:tabular-nums}
+/* دخول متدرج أنعم لبطاقات الشبكات */
+.main .grid>*:nth-child(2){animation-delay:.05s}
+.main .grid>*:nth-child(3){animation-delay:.1s}
+.main .grid>*:nth-child(4){animation-delay:.15s}
+.main .grid>*:nth-child(5){animation-delay:.2s}
+.main .grid>*:nth-child(6){animation-delay:.25s}
+.main .grid>*:nth-child(n+7){animation-delay:.3s}
+/* أعمدة الرسوم تنمو برشاقة */
+.chart .bar{animation:barGrow .8s cubic-bezier(.25,.9,.3,1) backwards;transform-origin:bottom center}
+/* تنقل سفلي: نبض هادئ للزر النشط */
+.bb-btn.on{animation:bbPop .35s cubic-bezier(.25,1.4,.4,1)}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
