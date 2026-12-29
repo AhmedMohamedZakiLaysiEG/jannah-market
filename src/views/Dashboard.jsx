@@ -53,12 +53,22 @@ export default function Dashboard({ db, go, askJanna }) {
   }, [db, today, monthPrefix]);
 
   const maxDay = Math.max(...data.days.map((d) => d.v), 1);
+  const hourNow = new Date().getHours();
+  const greeting = hourNow < 12 ? 'صباح الخير' : hourNow < 18 ? 'نهارك سعيد' : 'مساء الخير';
+  const todayLong = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const analysis = useMemo(() => analyzeStore(db), [db]);
   const alerts = useMemo(() => buildAlerts(db), [db]);
 
   return (
     <div>
       <LiveClock />
+      <div className="spread" style={{ margin: '4px 0 14px', flexWrap: 'wrap', gap: 8 }}>
+        <div>
+          <div style={{ fontSize: 21, fontWeight: 900, lineHeight: 1.35 }}>{greeting} {hourNow < 12 ? '☀️' : hourNow < 18 ? '🌤️' : '🌙'} — {db.settings.storeName || 'جنة ماركت'}</div>
+          <div style={{ color: 'var(--muted)', fontSize: 13 }}>{todayLong}{data.todayCount > 0 ? ` · ${num(data.todayCount, 0)} فاتورة اليوم بمبيعات ${money(data.todayNet)}` : ' · يوم جديد مليء بالخير 🌿'}</div>
+        </div>
+        {data.monthlyTarget > 0 && data.targetPct >= 100 && <span className="badge gold" style={{ fontSize: 13, padding: '6px 12px' }}>🎉 حققت هدف الشهر!</span>}
+      </div>
       {db.products.length === 0 && (
         <div className="card" style={{ border: '2px dashed var(--gold)', background: 'var(--gold-soft)' }}>
           <h3 style={{ marginTop: 0 }}>👋 أهلاً بك في جنة ماركت — التطبيق فارغ الآن بالكامل</h3>

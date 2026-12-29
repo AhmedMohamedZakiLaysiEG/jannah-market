@@ -1,7 +1,7 @@
 import { Component, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode } from './lib/sync.js';
-import { productAlerts } from './lib/utils.js';
+import { productAlerts, money, num } from './lib/utils.js';
 import { createSnapshot, latestSnapshot } from './lib/backup.js';
 import { idbGet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
@@ -22,7 +22,20 @@ import Reports from './views/Reports.jsx';
 import Settings from './views/Settings.jsx';
 import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
 import LiveClock from './components/LiveClock.jsx';
+import { normalizeArabic } from './lib/assistant.js';
 import Assistant from './components/Assistant.jsx';
+
+const agoText = (ts) => {
+  const t = typeof ts === 'number' ? ts : Date.parse(ts || '');
+  if (!Number.isFinite(t) || t <= 0) return '';
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 45) return 'الآن';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `قبل ${m} دقيقة`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `قبل ${h} ساعة`;
+  return `قبل ${Math.floor(h / 24)} يوم`;
+};
 
 const cloneDB = (v) => { try { return structuredClone(v); } catch { try { return JSON.parse(JSON.stringify(v)); } catch { return v; } } };
 const DB_META_KEY = 'jannah-market-db-meta-v1';
@@ -140,6 +153,13 @@ export default function App() {
   const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem('jannah-nav-collapsed-v1') === '1'; } catch { return false; } });
   const toggleNavCollapsed = () => setNavCollapsed((v) => { const nv = !v; try { localStorage.setItem('jannah-nav-collapsed-v1', nv ? '1' : '0'); } catch { } return nv; });
   const [toasts, setToasts] = useState([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [paletteIndex, setPaletteIndex] = useState(0);
+  const [posJump, setPosJump] = useState(null);
+  const paletteInputRef = useRef(null);
+  const viewRef = useRef(view);
+  const [, setNowTick] = useState(0);
   const [print, setPrint] = useState(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [showTop, setShowTop] = useState(false);
@@ -597,10 +617,23 @@ export default function App() {
     const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
   };
+  useEffect(() => { viewRef.current = view; }, [view]);
+  useEffect(() => { const i = setInterval(() => setNowTick((x) => x + 1), 30000); return () => clearInterval(i); }, []);
   useEffect(() => {
+    if (!paletteOpen) return undefined;
+    setPaletteQuery(''); setPaletteIndex(0);
+    const tm = setTimeout(() => paletteInputRef.current?.focus(), 40);
+    return () => clearTimeout(tm);
+  }, [paletteOpen]);
+  useEffect(() => {
+    const typing = () => { const a = document.activeElement; const tg = a?.tagName; return tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT' || a?.isContentEditable; };
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') { e.preventDefault(); setMenuOpen(false); setAssistantOpen(true); }
-      if (e.key === 'Escape') setMenuOpen(false);
+      const k = String(e.key || '');
+      if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k' && e.shiftKey) { e.preventDefault(); setMenuOpen(false); setPaletteOpen(true); return; }
+      if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'k') { e.preventDefault(); setMenuOpen(false); setAssistantOpen(true); return; }
+      if (e.key === 'Escape') { setMenuOpen(false); setPaletteOpen(false); return; }
+      if (e.altKey && /^[1-6]$/.test(k)) { e.preventDefault(); go(['dashboard', 'pos', 'products', 'inventory', 'purchases', 'reports'][Number(k) - 1]); return; }
+      if ((k === '/' || k === '÷') && !typing() && viewRef.current !== 'pos') { e.preventDefault(); setPaletteOpen(true); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -616,6 +649,25 @@ export default function App() {
   const pendingPO = db.purchases.filter((p) => p.status === 'قيد الانتظار').length;
   const badges = { inventory: lowCount, purchases: pendingPO };
   const totalBadges = lowCount + pendingPO;
+
+  const paletteItems = useMemo(() => {
+    const q = normalizeArabic(paletteQuery.trim());
+    const views = NAV.filter((n) => n.id !== 'assistant').map((n) => ({ kind: 'view', id: n.id, icon: n.icon, title: n.label, hint: 'قسم' }));
+    if (!q) return views;
+    const prods = db.products.filter((pr) => pr.active !== false && (normalizeArabic(pr.name || '').includes(q) || String(pr.barcode || '').includes(q) || normalizeArabic(pr.sku || '').includes(q))).slice(0, 8)
+      .map((pr) => ({ kind: 'product', id: pr.id, icon: pr.icon || '📦', title: pr.name, hint: `${money(pr.price)} · مخزون ${num(pr.stock, 0)}` }));
+    const custs = db.customers.filter((c) => normalizeArabic(c.name || '').includes(q) || String(c.phone || '').includes(q)).slice(0, 5)
+      .map((c) => ({ kind: 'customer', id: c.id, icon: '👤', title: c.name, hint: c.phone || 'عميل' }));
+    return [...prods, ...custs, ...views.filter((v) => normalizeArabic(v.title).includes(q))];
+  }, [db, paletteQuery]);
+  const choosePaletteItem = (it) => {
+    if (!it) return;
+    setPaletteOpen(false);
+    if (it.kind === 'view') go(it.id);
+    else if (it.kind === 'customer') go('people');
+    else if (view === 'pos') window.dispatchEvent(new CustomEvent('jm-add-product', { detail: it.id }));
+    else { setPosJump({ id: it.id, nonce: Date.now() }); go('pos'); }
+  };
 
   const common = { db, mutate, notify, printDoc, go, openAssistant: () => setAssistantOpen(true), askJanna: (text) => { setAskPreset({ text, nonce: Date.now() }); setAssistantOpen(true); }, themeMode, theme, autoTheme, setThemeMode };
 
@@ -688,9 +740,10 @@ export default function App() {
           </div>
           <div className="row">
             <LiveClock compact />
+            <button type="button" className="sync-chip" onClick={() => setPaletteOpen(true)} title="بحث شامل سريع — صنف أو قسم أو عميل (/)" aria-label="فتح البحث الشامل">🔍<span className="pal-lbl"> بحث</span></button>
             {syncInfo.storeId && (
               <button type="button" className="sync-chip" title="المزامنة السحابية بين الموبايل والموقع — اضغط للمزامنة الآن" onClick={() => void syncNow()}>
-                {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? '☁️ متزامن ✓' : '☁️ المزامنة متوقفة'}
+                {syncStatus === 'syncing' ? '☁️ جارٍ التزامن…' : syncStatus === 'error' ? '☁️ خطأ بالمزامنة — اضغط' : syncInfo.enabled ? <>☁️ متزامن ✓{syncInfo.lastSyncAt ? <span className="sync-ago"> · {agoText(syncInfo.lastSyncAt)}</span> : null}</> : '☁️ المزامنة متوقفة'}
               </button>
             )}
             <button type="button" className="sync-chip theme-chip" title={`المظهر: اضغط للتبديل (نهاري ← ليلي ← تلقائي).\nالتلقائي: نهاري من الشروق ${autoTheme.sunriseLabel} وليلي من المغرب ${autoTheme.maghribLabel}`} onClick={toggleTheme} aria-label="تبديل المظهر بين النهاري والليلي والتلقائي">
@@ -704,7 +757,7 @@ export default function App() {
         <ErrorBoundary key={view}>
           <div className="view-anim">
           {view === 'dashboard' && <Dashboard {...common} />}
-          {view === 'pos' && <POS {...common} />}
+          {view === 'pos' && <POS {...common} jumpProductId={posJump?.id || ''} jumpNonce={posJump?.nonce || 0} />}
           {view === 'products' && <Products {...common} />}
           {view === 'inventory' && <Inventory {...common} />}
           {view === 'purchases' && <Purchases {...common} />}
@@ -767,6 +820,31 @@ export default function App() {
       <div className="toast-wrap">
         {toasts.map((t) => <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`}>{t.msg}</div>)}
       </div>
+      {paletteOpen && (
+        <div className="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}>
+          <div className="palette" role="dialog" aria-label="بحث شامل سريع">
+            <div style={{ padding: 14, borderBottom: '1px solid var(--line)' }}>
+              <input ref={paletteInputRef} className="input" placeholder="🔍 ابحث عن صنف، قسم، عميل… جرّب: سكر" value={paletteQuery}
+                onChange={(e) => { setPaletteQuery(e.target.value); setPaletteIndex(0); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setPaletteIndex((i) => Math.min(paletteItems.length - 1, i + 1)); }
+                  else if (e.key === 'ArrowUp') { e.preventDefault(); setPaletteIndex((i) => Math.max(0, i - 1)); }
+                  else if (e.key === 'Enter') { e.preventDefault(); choosePaletteItem(paletteItems[paletteIndex]); }
+                }} aria-label="بحث شامل" />
+            </div>
+            <div style={{ maxHeight: '52vh', overflowY: 'auto', padding: 6 }}>
+              {paletteItems.length === 0 && <div style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--muted)' }}>لا نتائج — جرّب اسماً آخر 🌿</div>}
+              {paletteItems.map((it, i) => (
+                <button type="button" key={it.kind + it.id} className={`palette-item${i === paletteIndex ? ' sel' : ''}`} onMouseEnter={() => setPaletteIndex(i)} onClick={() => choosePaletteItem(it)}>
+                  <span style={{ fontSize: 18 }}>{it.icon}</span><span>{it.title}</span><span className="ph">{it.hint}</span>
+                </button>
+              ))}
+            </div>
+            <div style={{ padding: '9px 14px', borderTop: '1px solid var(--line)', fontSize: 11.5, color: 'var(--muted)' }}>↑↓ تنقل · Enter فتح · ESC إغلاق · / بحث شامل · Ctrl+K جنة · Alt+1..6 أقسام رئيسية · اسم الصنف = إضافة فورية للسلة</div>
+          </div>
+        </div>
+      )}
+
 
       <div className={`print-area kind-${print?.kind || 'none'}`} key={print?.nonce || 0}>
         {print?.kind === 'receipt' && <Receipt db={db} sale={print.payload} />}

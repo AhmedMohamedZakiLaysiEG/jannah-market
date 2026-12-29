@@ -9,21 +9,38 @@ const modalStack = [];
 let modalSeq = 0;
 export function Modal({ title, sub, onClose, children, wide }) {
   const modalIdRef = useRef(0);
+  const boxRef = useRef(null);
   if (modalIdRef.current === 0) modalIdRef.current = ++modalSeq;
   useEffect(() => {
     const id = modalIdRef.current;
     modalStack.push(id);
-    const onKey = (e) => { if (e.key === 'Escape' && onClose && modalStack[modalStack.length - 1] === id) onClose(); };
+    const prevFocus = document.activeElement;
+    const box = boxRef.current;
+    const focusables = () => (box ? [...box.querySelectorAll('button:not([disabled]),input:not([disabled]),select,textarea,a[href],[tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null || el === document.activeElement) : []);
+    const f = focusables();
+    const prefer = f.find((el) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) || f[0];
+    if (prefer) prefer.focus(); else box?.focus?.();
+    const onKey = (e) => {
+      if (e.key === 'Escape' && onClose && modalStack[modalStack.length - 1] === id) { onClose(); return; }
+      if (e.key === 'Tab' && box) {
+        const list = focusables();
+        if (!list.length) return;
+        const first = list[0], last = list[list.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       const ix = modalStack.indexOf(id);
       if (ix >= 0) modalStack.splice(ix, 1);
+      try { prevFocus?.focus?.(); } catch { /* noop */ }
     };
   }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
+      <div ref={boxRef} tabIndex={-1} className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
         <div className="spread">
           <div>
             <h3>{title}</h3>

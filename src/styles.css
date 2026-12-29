@@ -1266,3 +1266,46 @@ body,.card,.sidebar,.topbar,.modal,.toast,.input,.select,.btn,.badge,.stat,.tabs
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* ─── 2.23.0 انسيابية شاملة: بحث شامل، لمسات حركية، راحة لمس ─── */
+html{scroll-behavior:smooth}
+.main{scroll-behavior:smooth}
+body{overscroll-behavior:none}
+button,input,select,textarea,a,label{touch-action:manipulation}
+.view-anim .card{animation:riseIn .42s cubic-bezier(.25,.9,.3,1.05) backwards}
+.view-anim .card:nth-child(2){animation-delay:.03s}
+.view-anim .card:nth-child(3){animation-delay:.06s}
+.view-anim .card:nth-child(4){animation-delay:.09s}
+.view-anim .card:nth-child(5){animation-delay:.12s}
+.view-anim .card:nth-child(n+6){animation-delay:.15s}
+.checkout-amt{display:inline-block;animation:bumpIn .28s cubic-bezier(.3,1.4,.5,1)}
+@keyframes bumpIn{0%{transform:scale(1.2)}100%{transform:scale(1)}}
+.bb-pos{transition:transform .18s cubic-bezier(.3,1.4,.5,1)}
+.bb-pos:active{transform:scale(.88)}
+.empty>div:first-child{animation:floaty 3.4s ease-in-out infinite}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.hbar{transform-origin:bottom;animation:barGrow .7s cubic-bezier(.25,1,.35,1.08) backwards}
+.palette-overlay{position:fixed;inset:0;background:rgba(6,40,24,.55);backdrop-filter:blur(3px);z-index:165;display:flex;justify-content:center;align-items:flex-start;padding:11vh 14px 14px;animation:fadeIn .16s ease}
+.palette{background:#fffdf8;width:min(560px,100%);border-radius:20px;box-shadow:0 26px 70px rgba(0,0,0,.4);overflow:hidden;animation:pop .18s cubic-bezier(.3,1.2,.5,1)}
+.palette-item{display:flex;gap:10px;align-items:center;width:100%;text-align:right;padding:11px 14px;background:none;border:none;border-radius:12px;cursor:pointer;font:inherit;color:var(--ink)}
+.palette-item.sel{background:var(--green-light)}
+.palette-item .ph{margin-inline-start:auto;color:var(--muted);font-size:12px;white-space:nowrap}
+.palette-item:active{transform:scale(.99)}
+.modal:focus{outline:none}
+@media(hover:hover) and (pointer:fine){
+  .card{transition:transform .18s ease,box-shadow .18s ease}
+  .card:hover{transform:translateY(-2px)}
+  .btn.gold{position:relative;overflow:hidden}
+  .btn.gold::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.38) 50%,transparent 68%);transform:translateX(-130%);transition:transform .65s ease;pointer-events:none}
+  .btn.gold:hover::after{transform:translateX(130%)}
+}
+@media(max-width:640px){
+  .input,.select,textarea.input{font-size:16px}
+  .sync-ago{display:none}
+  .pal-lbl{display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .view-anim .card,.checkout-amt,.empty>div:first-child,.hbar{animation:none!important}
+  .btn.gold::after{display:none}
+  html,.main{scroll-behavior:auto}
+}

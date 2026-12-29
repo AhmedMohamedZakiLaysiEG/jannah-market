@@ -232,7 +232,7 @@ export default function Reports({ db, printDoc, notify }) {
         </p>
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 120, direction: 'ltr' }}>
           {patterns.byHour.map((h) => (
-            <div key={h.hour} title={`${h.hour}:00 — ${money(h.revenue)} (${num(h.count, 0)} فاتورة)`} style={{ flex: 1, height: `${Math.max(3, (h.revenue / Math.max(...patterns.byHour.map((x) => x.revenue), 1)) * 100)}%`, background: h.hour === patterns.peakHour ? 'var(--gold)' : 'var(--green)', borderRadius: '4px 4px 0 0', opacity: h.revenue ? 1 : 0.25 }} />
+            <div key={h.hour} className="hbar" title={`${h.hour}:00 — ${money(h.revenue)} (${num(h.count, 0)} فاتورة)`} style={{ animationDelay: `${h.hour * 16}ms`, flex: 1, height: `${Math.max(3, (h.revenue / Math.max(...patterns.byHour.map((x) => x.revenue), 1)) * 100)}%`, background: h.hour === patterns.peakHour ? 'var(--gold)' : 'var(--green)', borderRadius: '4px 4px 0 0', opacity: h.revenue ? 1 : 0.25 }} />
           ))}
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--muted)', direction: 'ltr', marginTop: 3 }}>

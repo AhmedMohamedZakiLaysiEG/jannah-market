@@ -93,7 +93,7 @@ const scanFeedback = () => {
   } catch {  }
 };
 
-export default function POS({ db, mutate, notify, printDoc, go }) {
+export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = '', jumpNonce = 0 }) {
   const s = db.settings;
   const [query, setQuery] = useState('');
   const [posShown, setPosShown] = useState(60);
@@ -121,6 +121,31 @@ export default function POS({ db, mutate, notify, printDoc, go }) {
   const scanBuffer = useRef({ text: '', last: 0 });
 
   useEffect(() => { searchRef.current?.focus(); }, []);
+  const jumpSeenRef = useRef(0);
+  useEffect(() => {
+    if (!jumpNonce || jumpSeenRef.current === jumpNonce) return;
+    jumpSeenRef.current = jumpNonce;
+    const p = db.products.find((x) => x.id === jumpProductId);
+    if (p) { addToCart(p); notify(`أُضيف «${p.name}» من البحث السريع ⚡`); }
+    searchRef.current?.focus();
+  }, [jumpNonce]);
+  useEffect(() => {
+    const h = (e) => { const p = db.products.find((x) => x.id === e.detail); if (p) { addToCart(p); notify(`أُضيف «${p.name}» ⚡`); } };
+    window.addEventListener('jm-add-product', h);
+    return () => window.removeEventListener('jm-add-product', h);
+  }, [db.products]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || !e.key || (e.key.length !== 1 && e.key !== 'Unidentified')) return;
+      const a = document.activeElement;
+      const tag = a?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || a?.isContentEditable) return;
+      if (e.target?.closest?.('.overlay, .palette-overlay')) return;
+      searchRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     let lock = null;
