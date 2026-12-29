@@ -559,7 +559,7 @@ export default function Products({ db, mutate, notify, printDoc }) {
                       <td>
                         <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
                           <button type="button" className="btn ghost sm" title="كارت الصنف ٣٦٠" onClick={() => setCardFor(p.id)}>📋</button>
-                          <button type="button" className="btn ghost sm" onClick={() => setForm({ ...p })}>✏️</button>
+                          <button type="button" className="btn ghost sm" aria-label={`تعديل الصنف ${p.name}`} onClick={() => setForm({ ...p })}>✏️</button>
                           <button type="button" className="btn ghost sm" title="طباعة ملصق" onClick={() => printDoc('labels', [{ product: p, qty: 1 }])}>🏷️</button>
                           <ConfirmButton label="🗑" className="btn danger sm" title={`حذف «${p.name}»؟`} onConfirm={() => {
                             if (db.purchases.some((po) => po.status === 'قيد الانتظار' && po.items.some((it) => it.productId === p.id))) return notify('لا يمكن حذف صنف مطلوب في أمر شراء لم يُستلم بعد — احذف البند من الأمر أولاً أو استلمه ثم احذف', 'err');

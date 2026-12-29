@@ -155,7 +155,7 @@ export default function People({ db, mutate, notify }) {
                           title="مراسلة واتساب" aria-label={`واتساب ${c.name}`}>💬</a>
                       )}
                       {c.balance > 0 && <button type="button" className="btn sm" onClick={() => { setPayFor({ kind: 'customer', party: c }); setPayAmt(String(c.balance)); }}>💰 دفعة</button>}
-                      <button type="button" className="btn ghost sm" onClick={() => setCustForm({ ...c })}>✏️</button>
+                      <button type="button" className="btn ghost sm" aria-label="تعديل العميل" onClick={() => setCustForm({ ...c })}>✏️</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title={`حذف العميل «${c.name}»؟`} text={c.balance > 0 ? `تنبيه: عليه رصيد آجل ${money(c.balance)}.` : 'سيُحذف العميل نهائياً.'} onConfirm={() => { if (c.balance > 0) return notify('لا يمكن حذف عميل عليه رصيد آجل — سجّل دفعة السداد أولاً', 'err'); mutate((d) => { d.customers = d.customers.filter((x) => x.id !== c.id); }); notify('تم حذف العميل'); }} />
                     </div>
                   </td>
@@ -252,7 +252,7 @@ export default function People({ db, mutate, notify }) {
                             title="مراسلة واتساب" aria-label={`واتساب ${sp.name}`}>💬</a>
                         )}
                         {sp.balance > 0 && <button type="button" className="btn gold sm" onClick={() => { setPayFor({ kind: 'supplier', party: sp }); setPayAmt(String(sp.balance)); }}>💸 سداد</button>}
-                        <button type="button" className="btn ghost sm" onClick={() => setSupForm({ ...sp })}>✏️</button>
+                        <button type="button" className="btn ghost sm" aria-label="تعديل المورد" onClick={() => setSupForm({ ...sp })}>✏️</button>
                         <ConfirmButton label="🗑" className="btn danger sm" title={`حذف المورد «${sp.name}»؟`} onConfirm={() => { if (sp.balance > 0 || db.purchases.some((p) => p.supplierId === sp.id && p.status === 'مستلم' && p.paid < p.total)) return notify('لا يمكن حذف مورد له مستحقات — سدّد أرصدته أولاً', 'err'); mutate((d) => { d.suppliers = d.suppliers.filter((x) => x.id !== sp.id); }); notify('تم حذف المورد'); }} />
                       </div>
                     </td>

@@ -797,7 +797,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                   <td><span className={`badge ${valid ? 'ok' : 'grey'}`}>{valid ? 'سارٍ ✓' : c.active ? 'منتهي' : 'موقوف'}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button type="button" className="btn ghost sm" onClick={() => setCouponForm({ ...c })}>✏️</button>
+                      <button type="button" className="btn ghost sm" aria-label="تعديل كود الخصم" onClick={() => setCouponForm({ ...c })}>✏️</button>
                       <button type="button" className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.coupons.find((y) => y.id === c.id); if (x) x.active = !x.active; }); }}>{c.active ? 'إيقاف' : 'تفعيل'}</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title={`حذف كود ${c.code}؟`} onConfirm={() => { mutate((d) => { d.coupons = d.coupons.filter((x) => x.id !== c.id); }); notify('تم حذف الكود'); }} />
                     </div>

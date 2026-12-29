@@ -88,7 +88,7 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={className} onClick={() => setOpen(true)}>{label}</button>
+      <button type="button" className={className} aria-label={title} onClick={() => setOpen(true)}>{label}</button>
       {open && (
         <Modal title={title} sub={text} onClose={() => setOpen(false)}>
           <div className="alertbox warn">⚠️ سيتم تنفيذ الإجراء فوراً ولا يمكن التراجع عنه.</div>

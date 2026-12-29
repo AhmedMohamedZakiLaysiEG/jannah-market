@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 export default defineConfig({
+  // الحزمة واحدة مقصودة (تشمل كتالوج الأصناف) وتُخزّن بمخبأ SW الطويل — حد التحذير مضبوط عليها
+  build: { chunkSizeWarningLimit: 1700 },
   define: { 'import.meta.env.APP_VERSION': JSON.stringify(pkgVersion) },
   plugins: [react()],
   base: './',

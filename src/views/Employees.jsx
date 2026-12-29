@@ -87,7 +87,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                    <button type="button" className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
+                    <button type="button" className="btn ghost sm" aria-label="تعديل الموظف" onClick={() => setForm({ ...e })}>✏️</button>
                     <button type="button" className="btn ghost sm" onClick={() => { mutate((d) => { const x = d.employees.find((y) => y.id === e.id); if (x) x.active = x.active === false ? true : false; }); notify(e.active === false ? 'تم تفعيل الموظف' : 'تم إيقاف الموظف'); }}>{e.active === false ? 'تفعيل' : 'إيقاف'}</button>
                     <ConfirmButton label="🗑" className="btn danger sm" title={`حذف الموظف «${e.name}»؟`} onConfirm={() => { mutate((d) => { d.employees = d.employees.filter((x) => x.id !== e.id); }); notify('تم حذف الموظف'); }} />
                   </div>

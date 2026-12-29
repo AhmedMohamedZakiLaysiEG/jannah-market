@@ -130,7 +130,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
                   <td><span className={`badge ${s.status === 'مكتملة' ? 'ok' : s.status?.includes('كلياً') ? 'red' : 'warn'}`}>{s.status}</span></td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button type="button" className="btn ghost sm" onClick={() => setDetail(s)}>👁️</button>
+                      <button type="button" className="btn ghost sm" aria-label="عرض تفاصيل الفاتورة" onClick={() => setDetail(s)}>👁️</button>
                       <button type="button" className="btn ghost sm" title="طباعة إيصال" onClick={() => printDoc('receipt', s)}>🖨️</button>
                       <button type="button" className="btn ghost sm" title="فاتورة A4" onClick={() => printDoc('invoice', s)}>📄</button>
                       <InvoiceShareButtons db={db} sale={s} notify={notify} compact />

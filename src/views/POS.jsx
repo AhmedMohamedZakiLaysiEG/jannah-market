@@ -494,7 +494,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
                       <input type="number" step={isWeightUnit(c.unit) ? '0.25' : '1'} min="0" value={c.qty}
                         onChange={(e) => setCartQty(c.productId, e.target.value)} />
                       <button type="button" onClick={() => setCartQty(c.productId, c.qty - step)}>−</button>
-                      <button type="button" onClick={() => applyCart(cartRef.current.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
+                      <button type="button" aria-label="إزالة الصنف من السلة" onClick={() => applyCart(cartRef.current.filter((x) => x.productId !== c.productId))} style={{ color: 'var(--danger)' }}>🗑</button>
                     </div>
                   </div>
                 </div>

@@ -193,7 +193,7 @@ export default function Finance({ db, mutate, notify }) {
                   <td>{e.method}</td>
                   <td>
                     <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>
-                      <button type="button" className="btn ghost sm" onClick={() => setForm({ ...e })}>✏️</button>
+                      <button type="button" className="btn ghost sm" aria-label="تعديل البند" onClick={() => setForm({ ...e })}>✏️</button>
                       <ConfirmButton label="🗑" className="btn danger sm" title="حذف هذا البند؟" onConfirm={() => { mutate((d) => { d.expenses = d.expenses.filter((x) => x.id !== e.id); }); notify('تم الحذف وتحديث الخزنة'); }} />
                     </div>
                   </td>
