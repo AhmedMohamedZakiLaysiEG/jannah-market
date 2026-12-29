@@ -143,7 +143,6 @@ export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
     const line = pts.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0]},${pt[1]}`).join(' ');
     const area = `${line} L${W},${H} L0,${H} Z`;
     const last = pts[pts.length - 1];
-    const up = vals[vals.length - 1] >= vals[0];
     return (
       <svg className="stat-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
         <defs>
@@ -225,7 +224,6 @@ export function ProgressRing({ value = 0, max = 100, size = 72, thickness = 8, c
 
 // شريط تقدم متحرك حيوي: تناسب النسب والمؤشرات
 export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--green)', label, showPct = true }) {
-  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
   return (
     <div className="anim-bar">
@@ -246,8 +244,16 @@ export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--
 
 // بطاقة إحصاء ديناميكية معزّزة: تدعم spark وحلقة تقدم وأيقونات نبضية
 export function StatTile({ label, value, hint, icon, cls = '', onClick, spark, ring }) {
+  const clickable = typeof onClick === 'function';
   return (
-    <div className={`stat tile-stat ${cls}${typeof onClick === 'function' ? ' clickable' : ''}`} onClick={onClick} role={typeof onClick === 'function' ? 'button' : undefined} tabIndex={typeof onClick === 'function' ? 0 : undefined}>
+    <div
+      className={`stat tile-stat ${cls}${clickable ? ' clickable' : ''}`}
+      role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      title={clickable ? 'اضغط للانتقال للقسم المختص' : undefined}
+      onClick={clickable ? onClick : undefined}
+      onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } } : undefined}
+    >
       <div className="lbl">{label}</div>
       {ring !== undefined ? (
         <div className="tile-ring-wrap">
