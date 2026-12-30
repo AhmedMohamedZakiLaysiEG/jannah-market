@@ -18,8 +18,12 @@ const MODES = [
 const WELCOME = {
   role: 'assistant',
   source: '📱 محلي فوري',
-  content: '👋 أهلاً بيك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 👩‍💼\nجنبك في كل حاجة تخص المحل: مبيعات وأرباح ومخزون وصلاحية وآجل وموردين وخزنة. كلّمني بصوتك أو بالكتابة، ولو قلت لي «ضيف عميل كذا» أو «سجّل مصروف كذا» أو «زوّد مخزون كذا» هنفّذ لك على طول بعد ما توافق.\nجرّب تقول: «كم مبيعات النهارده؟» أو «حلّلي وضع المحل» 🎧',
+  content: '👋 أهلاً بيك! أنا «جنة»، مستشارتك الذكية 👩‍💼\nاسألني عن المبيعات والمخزون والخزنة — أو اطلب أي إجراء وسأنفّذه بعد موافقتك. كلّمني كتابةً أو صوتاً 🎧',
 };
+
+const OLD_WELCOME_CONTENT = '👋 أهلاً بيك! أنا «جنة»، مستشارتك الذكية في جنة ماركت 👩‍💼\nجنبك في كل حاجة تخص المحل: مبيعات وأرباح ومخزون وصلاحية وآجل وموردين وخزنة. كلّمني بصوتك أو بالكتابة، ولو قلت لي «ضيف عميل كذا» أو «سجّل مصروف كذا» أو «زوّد مخزون كذا» هنفّذ لك على طول بعد ما توافق.\nجرّب تقول: «كم مبيعات النهارده؟» أو «حلّلي وضع المحل» 🎧';
+// ترحيل 2.55: استبدال نص الترحيب القديم الطويل بالنص المختصر داخل المحادثات المحفوظة تلقائياً عند التحميل
+const migrateWelcome = (msgs) => (Array.isArray(msgs) ? msgs.map((m) => (m && m.content === OLD_WELCOME_CONTENT ? { ...m, content: WELCOME.content } : m)) : msgs);
 
 const CHATS_KEY = 'jannah-market-chats-v1';
 const CHATS_BACKUP_KEY = 'jannah-market-chats-backup-v1';
@@ -36,6 +40,7 @@ const loadBook = () => {
       const b = JSON.parse(raw);
       if (b && Array.isArray(b.conversations) && b.conversations.length) {
         const activeId = b.conversations.some((c) => c.id === b.activeId) ? b.activeId : b.conversations[0].id;
+        b.conversations.forEach((c) => { c.messages = migrateWelcome(c.messages); });
         return { conversations: b.conversations, activeId };
       }
     }
@@ -54,7 +59,7 @@ const loadBook = () => {
   const conv = {
     id: 'chat-' + Date.now().toString(36),
     title: firstUser ? String(firstUser.content).slice(0, 42) : 'محادثة سابقة',
-    createdAt: Date.now(), updatedAt: Date.now(), pinned: false, messages: msgs,
+    createdAt: Date.now(), updatedAt: Date.now(), pinned: false, messages: migrateWelcome(msgs),
   };
   return { conversations: [conv], activeId: conv.id };
 };
@@ -680,19 +685,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     speakText(m.content, { id: i });
   };
 
-  const heroGreeting = (() => { const h = new Date().getHours(); return h < 12 ? '☀️ صباح الخير' : h < 18 ? '🌤️ نهارك سعيد' : '🌙 مساء الخير'; })();
-  const heroDate = (() => { try { return new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } })();
-  const heroPulse = (() => {
-    try {
-      const t = todayStr();
-      const st = (db?.sales || []).filter((s) => String(s.date || '').startsWith(t)).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(Number(s.total) || 0) : Number(s.total) || 0), 0);
-      const low = (db?.products || []).filter((x) => x.active !== false && Number(x.minStock || 0) > 0 && Number(x.stock || 0) <= Number(x.minStock || 0)).length;
-      const parts = [];
-      if (st > 0) parts.push(`مبيعات اليوم ${money(st)}`);
-      if (low > 0) parts.push(`${num(low, 0)} صنف عند حد الطلب`);
-      return parts.join(' · ');
-    } catch { return ''; }
-  })();
   const configuredNames = (cloudInfo?.providers || []).filter((p) => p.configured).map((p) => p.name).join(' · ');
 
   return (
@@ -807,15 +799,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                   {sortedChats.length === 0 && <div className="empty">لا توجد محادثات محفوظة بعد</div>}
                 </div>
               ) : (<>
-                            {messages.length <= 1 && (
-                <div className="asst-hero riseIn">
-                  <div className="asst-hero-ic" aria-hidden="true">👩‍💼</div>
-                  <div className="asst-hero-tx">
-                    <b>{heroGreeting} 👋</b>
-                    <p>{heroDate}{heroPulse ? ` · ${heroPulse}` : ''} — اسألني عن أي حاجة في المحل، أو دوس الميكروفون وكلمني صوت، أو اضغط 🔊 واسمعني.</p>
-                  </div>
-                </div>
-              )}
+                            
               {messages.map((m, i) => (
                 <div key={i} className={`amsg ${m.role}${speakingId === i ? ' speaking-now' : ''}`} style={{ animation: `riseIn .35s var(--ease-out) ${Math.min(0.04 * i, 0.4)}s backwards` }}>
                   <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
