@@ -195,5 +195,19 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     read('src/views/Settings.jsx').includes('منصة التشغيل الحالية') && read('src/views/Settings.jsx').includes('platformInfo()'));
 }
 
+{
+  // أداء وأمان 2.51: حفظ مخنوق + تفريغ عند الإغلاق + عروض وكتالوج كسولة + CSP وترويسات أمان وكاش نفس الأصل
+  const app = read('src/App.jsx');
+  const pos = read('src/views/POS.jsx');
+  const sw = read('public/sw.js');
+  const fbj = read('firebase.json');
+  check('حفظ 2.51: كتابة localStorage مخنوقة 700ms مع تفريغ فوري عند pagehide/beforeunload (لا تجميد ولا فقدان)',
+    app.includes('setTimeout(flush, 700)') && app.includes("addEventListener('pagehide', flushNow)") && app.includes('flushSaveRef'));
+  check('تحميل 2.51: العروض الثقيلة والكتالوج (7024) حزم كسولة — اللوحة والكاشير فوريّان',
+    app.includes("lazy(() => import('./views/Settings.jsx'))") && app.includes("lazy(() => import('./views/Reports.jsx'))") && app.includes('<Suspense') && pos.includes('loadCatalogByBarcode') && pos.includes("import('../lib/catalog.js')"));
+  check('أمان 2.51: CSP بالصفحة وترويسات nosniff/Permissions بكاميرا ذاتية فقط وكاش SW لنفس الأصل بلا وسائط',
+    read('index.html').includes('Content-Security-Policy') && fbj.includes('X-Content-Type-Options') && fbj.includes('camera=(self)') && sw.includes('u.origin === self.location.origin'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

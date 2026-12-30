@@ -2587,3 +2587,6 @@ html[data-touch="coarse"] .side-kbd{display:none}
 html[data-touch="coarse"] .kbd-hint{display:none}
 /* منصات أصلية (ويندوز Electron / أندرويد APK): مناطق آمنة كاملة الاتجاهات */
 html[data-platform="windows"] .main, html[data-platform="android"] .main{padding-inline-end:max(20px, env(safe-area-inset-right))}
+
+/* تحميل كسول 2.51: مؤشر قسم خفيف أثناء جلب حزمته */
+.view-loading{display:grid;place-items:center;padding:70px 20px;font-size:15px;font-weight:700;color:var(--muted)}

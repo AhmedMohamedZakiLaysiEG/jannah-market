@@ -1,4 +1,4 @@
-import { Component, Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs3 } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode, dbHasRealData } from './lib/sync.js';
 import { productAlerts, money, num } from './lib/utils.js';
@@ -13,15 +13,15 @@ import { verifySecret, hashSecret, needsUpgrade, employeeByPin, roleCan, firstAc
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
-import Products from './views/Products.jsx';
-import Inventory from './views/Inventory.jsx';
-import Purchases from './views/Purchases.jsx';
-import Sales from './views/Sales.jsx';
-import People from './views/People.jsx';
-import Employees from './views/Employees.jsx';
-import Finance from './views/Finance.jsx';
-import Reports from './views/Reports.jsx';
-import Settings from './views/Settings.jsx';
+const Products = lazy(() => import('./views/Products.jsx'));
+const Inventory = lazy(() => import('./views/Inventory.jsx'));
+const Purchases = lazy(() => import('./views/Purchases.jsx'));
+const Sales = lazy(() => import('./views/Sales.jsx'));
+const People = lazy(() => import('./views/People.jsx'));
+const Employees = lazy(() => import('./views/Employees.jsx'));
+const Finance = lazy(() => import('./views/Finance.jsx'));
+const Reports = lazy(() => import('./views/Reports.jsx'));
+const Settings = lazy(() => import('./views/Settings.jsx'));
 import { Receipt, InvoiceA4, LabelsSheet } from './components/ui.jsx';
 import LiveClock from './components/LiveClock.jsx';
 import { normalizeArabic } from './lib/assistant.js';
@@ -362,62 +362,81 @@ export default function App() {
   const syncBackoffRef = useRef(0);
   const provisioningRef = useRef(false);
 
+  // حفظ محلي مُخنق زمنياً (2.51): التسلسل الكامل للبيانات الضخمة لا يحدث عند كل تعديل بل مرة كل 700ms
+  // من آخر تعديل — يمنع تجميد الواجهة أثناء الكتابة الشاقة، مع تفريغ فوري عند إخفاء/إغلاق الصفحة (صفر فقدان).
+  const saveTimerRef = useRef(null);
+  const flushSaveRef = useRef(null);
   useEffect(() => {
-    const serDb = JSON.stringify(db);
-    let savedLocal = false;
-    try {
-      const nowJ = Date.now();
-      if (nowJ - journalAtRef.current > 30000) {
-        const prevRaw = localStorage.getItem(EXISTING_KEY);
-        let prevOk = false;
-        try { const mPrev = JSON.parse(localStorage.getItem(DB_META_KEY) || 'null'); prevOk = !!prevRaw && (!mPrev?.hash || fingerprint(prevRaw) === mPrev.hash); } catch { prevOk = false; }
-        if (prevOk && prevRaw !== serDb) { localStorage.setItem(JOURNAL_KEY, prevRaw); journalAtRef.current = nowJ; }
-      }
-    } catch { }
-    try { localStorage.setItem(EXISTING_KEY, serDb); savedLocal = true; }
-    catch {
-      // مساحة ممتلئة — سلّم تحرير تدريجي: كاش الصوت ← أقدم لقطات الاستعادة ← لقطات المحادثات، ثم إعادة محاولة
-      let recovered = false;
-      try { localStorage.removeItem('jannah-tts-cache-v1'); } catch { }
+    const flush = () => {
+      saveTimerRef.current = null;
+      let serDb = '';
+      try { serDb = JSON.stringify(dbRef.current); } catch { return; }
+      let savedLocal = false;
       try {
-        const snaps = JSON.parse(localStorage.getItem('jannah-market-snapshots-v1') || '[]');
-        if (Array.isArray(snaps) && snaps.length > 2) localStorage.setItem('jannah-market-snapshots-v1', JSON.stringify(snaps.slice(0, 2)));
+        const nowJ = Date.now();
+        if (nowJ - journalAtRef.current > 30000) {
+          const prevRaw = localStorage.getItem(EXISTING_KEY);
+          let prevOk = false;
+          try { const mPrev = JSON.parse(localStorage.getItem(DB_META_KEY) || 'null'); prevOk = !!prevRaw && (!mPrev?.hash || fingerprint(prevRaw) === mPrev.hash); } catch { prevOk = false; }
+          if (prevOk && prevRaw !== serDb) { localStorage.setItem(JOURNAL_KEY, prevRaw); journalAtRef.current = nowJ; }
+        }
       } catch { }
-      try {
-        const csnaps = JSON.parse(localStorage.getItem('jannah-market-chats-snapshots-v1') || '[]');
-        if (Array.isArray(csnaps) && csnaps.length > 1) localStorage.setItem('jannah-market-chats-snapshots-v1', JSON.stringify(csnaps.slice(0, 1)));
-      } catch { }
-      try { localStorage.setItem(EXISTING_KEY, serDb); recovered = true; } catch { }
-      if (!recovered && !storageWarned.current) {
-        storageWarned.current = true;
-        const id = ++toastId.current;
-        setToasts((t) => [...t, { id, msg: '⚠️ مساحة تخزين المتصفح المحلي ممتلئة — بياناتك محفوظة بأمان في التخزين الدائم الاحتياطي (IndexedDB)، وصدّر نسخة JSON من الإعدادات لأرشيف مستقل.', kind: 'err' }]);
+      try { localStorage.setItem(EXISTING_KEY, serDb); savedLocal = true; }
+      catch {
+        let recovered = false;
+        try { localStorage.removeItem('jannah-tts-cache-v1'); } catch { }
+        try {
+          const snaps = JSON.parse(localStorage.getItem('jannah-market-snapshots-v1') || '[]');
+          if (Array.isArray(snaps) && snaps.length > 2) localStorage.setItem('jannah-market-snapshots-v1', JSON.stringify(snaps.slice(0, 2)));
+        } catch { }
+        try {
+          const csnaps = JSON.parse(localStorage.getItem('jannah-market-chats-snapshots-v1') || '[]');
+          if (Array.isArray(csnaps) && csnaps.length > 1) localStorage.setItem('jannah-market-chats-snapshots-v1', JSON.stringify(csnaps.slice(0, 1)));
+        } catch { }
+        try { localStorage.setItem(EXISTING_KEY, serDb); recovered = true; } catch { }
+        if (!recovered && !storageWarned.current) {
+          storageWarned.current = true;
+          const id = ++toastId.current;
+          setToasts((t) => [...t, { id, msg: '⚠️ مساحة تخزين المتصفح المحلي ممتلئة — بياناتك محفوظة بأمان في التخزين الدائم الاحتياطي (IndexedDB)، وصدّر نسخة JSON من الإعدادات لأرشيف مستقل.', kind: 'err' }]);
+        }
+        savedLocal = recovered;
       }
-      savedLocal = recovered;
-    }
-    if (savedLocal) {
-      lastSavedSerRef.current = serDb;
-      storageWarned.current = false;
-      try { localStorage.setItem(DB_META_KEY, JSON.stringify({ writeAt: Date.now(), hash: fingerprint(serDb) })); } catch { }
-    }
-    // مرآة دائمة في IndexedDB بعد ٤٠٠ms من آخر تعديل — تعمل مهما كبرت البيانات
+      if (savedLocal) {
+        lastSavedSerRef.current = serDb;
+        storageWarned.current = false;
+        try { localStorage.setItem(DB_META_KEY, JSON.stringify({ writeAt: Date.now(), hash: fingerprint(serDb) })); } catch { }
+      }
+      if (syncInfoRef.current.storeId && serDb && serDb !== lastSyncedRef.current) {
+        lastLocalEditRef.current = Date.now();
+        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = setTimeout(() => { void syncNowRef.current?.(); }, 300);
+      }
+    };
+    flushSaveRef.current = flush;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(flush, 700);
     if (idbTimerRef.current) clearTimeout(idbTimerRef.current);
     const scheduleIdb = () => {
       if (!bootIdbCheckedRef.current) { idbTimerRef.current = setTimeout(scheduleIdb, 300); return; }
       idbSetDb(db).catch(() => { });
     };
     idbTimerRef.current = setTimeout(scheduleIdb, 400);
-    if (syncInfoRef.current.storeId) {
-      if (serDb !== lastSyncedRef.current) {
-        lastLocalEditRef.current = Date.now();
-        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-        syncTimerRef.current = setTimeout(() => { void syncNowRef.current?.(); }, 800);
-      }
-    } else {
-      maybeAutoProvision(db);
-    }
+    if (!syncInfoRef.current.storeId) maybeAutoProvision(db);
   }, [db]);
 
+  // تفريغ الحفظ فوراً عند إخفاء الصفحة أو إغلاقها — لا نافذة فقدان مهما كان الإغلاق مفاجئاً
+  useEffect(() => {
+    const flushNow = () => { try { flushSaveRef.current?.(); } catch { } };
+    const onVis = () => { if (document.visibilityState === 'hidden') flushNow(); };
+    window.addEventListener('beforeunload', flushNow);
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('beforeunload', flushNow);
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   // تعدد التبويبات: تبويب آخر حفظ نسخة أحدث بينما هذا بلا تعديلات معلّقة ← تُعتمد فوراً بدل أن يكتب فوقها لاحقاً
   useEffect(() => {
@@ -1242,6 +1261,7 @@ export default function App() {
         </div>
 
         <ErrorBoundary key={view}>
+          <Suspense fallback={<div className="view-loading" role="status">⏳ جارٍ تحميل القسم بسرعة…</div>}>
           <div className={`view-anim dir${viewDir}`} key={view}>
           {view === 'dashboard' && <Dashboard {...common} />}
           {view === 'pos' && <POS {...common} jumpProductId={posJump?.id || ''} jumpNonce={posJump?.nonce || 0} />}
@@ -1255,6 +1275,7 @@ export default function App() {
           {view === 'reports' && <Reports {...common} />}
           {view === 'settings' && <Settings {...common} replaceDB={replaceDB} sync={{ info: syncInfo, status: syncStatus, pendingCode, onCreate: createSync, onPair: pairSync, onResume: resumeSync, onDisable: disableSync, onSyncNow: () => syncNow() }} />}
           </div>
+          </Suspense>
         </ErrorBoundary>
       </main>
 
