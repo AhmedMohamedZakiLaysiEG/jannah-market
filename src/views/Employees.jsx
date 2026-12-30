@@ -75,10 +75,10 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
   return (
     <div>
-      <div className="grid g3" style={{ marginBottom: 16 }}>
-        <Stat label="إجمالي الموظفين" value={num(db.employees.length, 0)} hint={`النشطون: ${db.employees.filter((e) => e.active !== false).length}`} icon="👔" />
-        <Stat label="إجمالي الرواتب الشهرية" value={money(payroll)} hint="لكل الموظفين النشطين" icon="💸" cls="gold" />
-        <Stat label="حاضرون اليوم" value={num(Object.values(todayAtt).filter((v) => v === 'حاضر').length, 0)} hint="من شاشة الحضور بالأسفل" icon="✅" cls="blue" />
+      <div className="grid g3 stagger" style={{ marginBottom: 16 }}>
+        <Stat label="إجمالي الموظفين" value={num(db.employees.length, 0)} hint={`النشطون: ${db.employees.filter((e) => e.active !== false).length}`} icon="👔" cls="riseIn" />
+        <Stat label="إجمالي الرواتب الشهرية" value={money(payroll)} hint="لكل الموظفين النشطين" icon="💸" cls="gold riseIn" />
+        <Stat label="حاضرون اليوم" value={num(Object.values(todayAtt).filter((v) => v === 'حاضر').length, 0)} hint="من شاشة الحضور بالأسفل" icon="✅" cls="blue riseIn" />
       </div>
 
       <div className="card">

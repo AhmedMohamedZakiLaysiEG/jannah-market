@@ -718,9 +718,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <button type="button" className="asst-close" onClick={() => onOpenChange(false)} aria-label="إغلاق">✕</button>
             </div>
 
-            <div className="asst-modes chips">
-              {MODES.map((m) => (
-                <button key={m.id} type="button" className={mode === m.id ? 'on' : ''} onClick={() => setMode(m.id)}>{m.label}</button>
+            <div className="asst-modes chips stagger">
+              {MODES.map((m, i) => (
+                <button key={m.id} type="button" className={`riseIn ${mode === m.id ? 'on' : ''}`} style={{ animationDelay: `${0.05 * i}s` }} onClick={() => setMode(m.id)}>{m.label}</button>
               ))}
             </div>
 
@@ -819,9 +819,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             </div>
 
             {!busy && !showChats && suggestions.length > 0 && (
-              <div className="asst-suggest">
-                {suggestions.slice(0, 5).map((s) => (
-                  <button key={s} type="button" onClick={() => void send(s)}>{s}</button>
+              <div className="asst-suggest stagger">
+                {suggestions.slice(0, 5).map((s, i) => (
+                  <button key={s} type="button" className="riseIn" style={{ animationDelay: `${0.05 * i}s` }} onClick={() => void send(s)}>{s}</button>
                 ))}
               </div>
             )}

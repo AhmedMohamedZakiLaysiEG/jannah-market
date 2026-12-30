@@ -50,7 +50,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
           </div>
           <button type="button" className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕ إغلاق</button>
         </div>
-        {children}
+        <div className="stagger modal-body">{children}</div>
       </div>
     </div>
   );
@@ -193,6 +193,27 @@ export function ProgressRing({ value = 0, max = 100, size = 72, thickness = 8, c
   const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
   const offset = circ * (1 - pct / 100);
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const numM = label !== undefined && label !== null ? /-?[\d,]*\.?\d+/.exec(String(label)) : null;
+  const target = numM ? parseFloat(numM[0].replace(/,/g, '')) : NaN;
+  const [disp, setDisp] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(target)) { setDisp(0); return; }
+    if (reduced) { setDisp(target); return; }
+    const start = performance.now();
+    const dur = 900;
+    let raf = 0;
+    const step = (t) => {
+      const k = Math.max(0, Math.min(1, (t - start) / dur));
+      const e = 1 - Math.pow(1 - k, 3);
+      setDisp(target * e);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, reduced]);
+  const shownLabel = (numM && Number.isFinite(target))
+    ? String(label).replace(numM[0], (Math.round(disp * Math.pow(10, 2)) / Math.pow(10, 2)).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }))
+    : label;
   return (
     <div className="prog-ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
@@ -215,7 +236,7 @@ export function ProgressRing({ value = 0, max = 100, size = 72, thickness = 8, c
       </svg>
       <div className="prog-ring-center">
         {icon && <span className="prog-ring-ic">{icon}</span>}
-        {label !== undefined && <b className="prog-ring-val">{label}</b>}
+        {label !== undefined && <b className="prog-ring-val">{shownLabel}</b>}
         {sub && <small className="prog-ring-sub">{sub}</small>}
       </div>
     </div>
@@ -225,6 +246,22 @@ export function ProgressRing({ value = 0, max = 100, size = 72, thickness = 8, c
 // شريط تقدم متحرك حيوي: تناسب النسب والمؤشرات
 export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--green)', label, showPct = true }) {
   const pct = Math.max(0, Math.min(100, max > 0 ? (value / max) * 100 : 0));
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [dispPct, setDispPct] = useState(0);
+  useEffect(() => {
+    if (reduced) { setDispPct(pct); return; }
+    const start = performance.now();
+    const dur = 800;
+    let raf = 0;
+    const step = (t) => {
+      const k = Math.max(0, Math.min(1, (t - start) / dur));
+      const e = 1 - Math.pow(1 - k, 3);
+      setDispPct(pct * e);
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [pct, reduced]);
   return (
     <div className="anim-bar">
       <div className="anim-bar-track" style={{ height }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
@@ -235,7 +272,7 @@ export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--
       {(label || showPct) && (
         <div className="anim-bar-tx">
           {label && <span>{label}</span>}
-          {showPct && <b style={{ color }}>{Math.round(pct)}٪</b>}
+          {showPct && <b style={{ color }}>{Math.round(dispPct)}٪</b>}
         </div>
       )}
     </div>

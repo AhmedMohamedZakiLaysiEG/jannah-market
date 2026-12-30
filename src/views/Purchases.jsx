@@ -279,10 +279,10 @@ export default function Purchases({ db, mutate, notify }) {
 
   return (
     <div>
-      <div className="grid g3" style={{ marginBottom: 16 }}>
-        <div className="stat"><div className="lbl">إجمالي أوامر الشراء</div><div className="val">{num(db.purchases.length, 0)}</div><div className="hint">بانتظار الاستلام: {db.purchases.filter((p) => p.status === 'قيد الانتظار').length}</div></div>
-        <div className="stat gold"><div className="lbl">المتبقي للموردين (مستلم ولم يُسدد)</div><div className="val">{money(totalPayable)}</div><div className="big-ic">🚚</div></div>
-        <div className="stat red"><div className="lbl">أصناف تحتاج إعادة طلب</div><div className="val">{num(lowProducts.length, 0)}</div><div className="hint">منخفضة أو نافدة بالمتجر</div></div>
+      <div className="grid g3 stagger" style={{ marginBottom: 16 }}>
+        <div className="stat riseIn"><div className="lbl">إجمالي أوامر الشراء</div><div className="val">{num(db.purchases.length, 0)}</div><div className="hint">بانتظار الاستلام: {db.purchases.filter((p) => p.status === 'قيد الانتظار').length}</div></div>
+        <div className="stat gold riseIn"><div className="lbl">المتبقي للموردين (مستلم ولم يُسدد)</div><div className="val">{money(totalPayable)}</div><div className="big-ic">🚚</div></div>
+        <div className="stat red riseIn"><div className="lbl">أصناف تحتاج إعادة طلب</div><div className="val">{num(lowProducts.length, 0)}</div><div className="hint">منخفضة أو نافدة بالمتجر</div></div>
       </div>
 
       <div className="card">
