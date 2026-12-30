@@ -5,7 +5,9 @@ import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal } from '../c
 import { hashSecret } from '../lib/crypto.js';
 const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
-import { catalogByBarcode } from '../lib/catalog.js';
+let catalogModP = null;
+// الكتالوج الضخم (7024 صنف) يُحمّل كسولاً عند أول بحث باركود فعلي — لا يُبطئ بدء الكاشير اليومي
+const loadCatalogByBarcode = async (cc) => { try { catalogModP = catalogModP || import('../lib/catalog.js'); const m = await catalogModP; return m.catalogByBarcode(cc); } catch { return null; } };
 import { openShiftFor, shiftTotals } from '../lib/shifts.js';
 import { promoPriceOf, isPromoActive, decodeScaleBarcode, basketPairs, suggestForCartIds } from '../lib/science.js';
 
@@ -385,7 +387,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
                     else if (code) {
                       const tlv = decodeEgyptianInvoiceQR(code);
                       if (tlv) notify(`📄 QR فاتورة إلكترونية: ${tlv.seller || '—'} · الإجمالي ${tlv.total} ج.م`);
-                      else if (/^\d{4,}$/.test(code.replace(/[^0-9]/g, '')) && code.replace(/[^0-9]/g, '').length >= 4) { const cc = code.replace(/[^0-9]/g, ''); setQuickBarcode(cc); setQuickItem(catalogByBarcode(cc)); setShowQuickProd(true); }
+                      else if (/^\d{4,}$/.test(code.replace(/[^0-9]/g, '')) && code.replace(/[^0-9]/g, '').length >= 4) { const cc = code.replace(/[^0-9]/g, ''); setQuickBarcode(cc); void loadCatalogByBarcode(cc).then((it) => { setQuickItem(it); setShowQuickProd(true); }); }
                     }
                   }}
                   placeholder="ابحث بالاسم أو امسح الباركود — أو اكتب 3×لبن لإضافة كمية مباشرة..." />
@@ -418,7 +420,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
               {filtered.length === 0 && (query.trim() ? (
                 <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '14px 6px' }}>
                   <Empty icon="🔍" text={`لا نتائج عن «${query.trim()}»`} />
-                  {/^\d{4,}$/.test(query.trim().replace(/[^0-9]/g, '')) && <button type="button" className="btn gold" style={{ marginTop: 6 }} onClick={() => { const cc = query.trim().replace(/[^0-9]/g, ''); setQuickBarcode(cc); setQuickItem(catalogByBarcode(cc)); setShowQuickProd(true); }}>➕ إضافة الصنف بالباركود {query.trim()} الآن</button>}
+                  {/^\d{4,}$/.test(query.trim().replace(/[^0-9]/g, '')) && <button type="button" className="btn gold" style={{ marginTop: 6 }} onClick={() => { const cc = query.trim().replace(/[^0-9]/g, ''); setQuickBarcode(cc); void loadCatalogByBarcode(cc).then((it) => { setQuickItem(it); setShowQuickProd(true); }); }}>➕ إضافة الصنف بالباركود {query.trim()} الآن</button>}
                 </div>
               ) : <Empty icon="🔍" text="لا توجد أصناف في هذا التصنيف" />)}
             </div>
