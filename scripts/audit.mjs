@@ -78,5 +78,12 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   check('تجربة 2.43: مساعدة اختصارات وموردون بالبحث وبلا تجاوز أفقي', app.includes('keysHelpOpen') && app.includes("kind: 'supplier'") && !css.includes('position:fixed;inset:-') && !css.includes('inset:-30%'));
 }
 
+{
+  const asst = read('src/components/Assistant.jsx');
+  const css2 = read('src/styles.css');
+  const fabRules = [...css2.matchAll(/\.assistant-fab\{[^}]*\}/g)].map((m) => m[0]);
+  check('مساعد 2.44: زر ثابت أسفل ورد محلي فوري', asst.includes('replaceProvisional') && asst.includes('جنة بتفكر') && fabRules.some((r) => r.includes('position:fixed')) && fabRules.every((r) => !r.includes('position:relative')));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
