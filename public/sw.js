@@ -1,6 +1,23 @@
-const CACHE = 'jannah-market-v88';
+const CACHE = 'jannah-market-v89';
+const CORE = ['./', './index.html', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fonts/cairo-400-arabic.woff2', './fonts/cairo-400-latin.woff2', './fonts/cairo-700-arabic.woff2', './fonts/cairo-700-latin.woff2', './fonts/cairo-800-arabic.woff2', './fonts/cairo-800-latin.woff2', './fonts/cairo-900-arabic.woff2', './fonts/cairo-900-latin.woff2'];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fonts/cairo-400-arabic.woff2', './fonts/cairo-400-latin.woff2', './fonts/cairo-700-arabic.woff2', './fonts/cairo-700-latin.woff2', './fonts/cairo-800-arabic.woff2', './fonts/cairo-800-latin.woff2', './fonts/cairo-900-arabic.woff2', './fonts/cairo-900-latin.woff2'])).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(CORE);
+    // تخزين مسبق لحزم التطبيق (الرئيسية + الكسولة من خريطة تبعيات Vite) حتى يقلع أول تشغيل دون اتصال
+    try {
+      const html = await (await fetch('./index.html')).text();
+      const found = new Set([...html.matchAll(/(?:src|href)="(\.\/?assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]));
+      for (const u of [...found].filter((x) => x.endsWith('.js'))) {
+        try {
+          const js = await (await fetch(u)).text();
+          for (const m of js.matchAll(/assets\/[\w.-]+\.(?:js|css)/g)) found.add('./' + m[0]);
+        } catch { /* تخزين جزئي مقبول */ }
+      }
+      await Promise.allSettled([...found].map((u) => c.add(u)));
+    } catch { /* النواة كافية كحد أدنى */ }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(
@@ -21,10 +38,10 @@ self.addEventListener('fetch', (e) => {
       }
       return res;
     }).catch(async () => {
-      const hit = await caches.match(e.request);
+      const hit = await caches.match(e.request, { ignoreVary: true });
       if (hit) return hit;
       if (e.request.mode === 'navigate') {
-        const idx = await caches.match('./index.html');
+        const idx = await caches.match('./index.html', { ignoreVary: true });
         if (idx) return idx;
       }
       return new Response('Offline', { status: 504 });
