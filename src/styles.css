@@ -1577,6 +1577,8 @@ html[data-text-size="xlarge"] .theme-preview{min-height:182px}
 .set-dock-tx b{display:block;font-size:14px;line-height:1.6}
 .set-dock-tx span{display:block;font-size:12px;color:#b7e4c7;line-height:1.6}
 @media (max-width:860px){.set-dock{inset-inline:10px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom))}}
+/* سطح المكتب: رصيف الحفظ بأسفل يسار — يُزاح يميناً ليبتعد عن زر جنة العائم الثابت */
+@media (min-width:861px){.set-dock{inset-inline-end:96px}}
 @media print{
   .skip-link,.set-dock,.set-index,.set-quick,.side-status,.side-search-btn,.menu-quick,.menu-recent,.set-kbd{display:none !important}
   html[data-text-size="large"] body,html[data-text-size="xlarge"] body{font-size:15px}
