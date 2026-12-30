@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { money, num, uid, fmtDate, fmtDateTime } from '../lib/utils.js';
+import { money, num, uid, fmtDate, fmtDateTime, maskPhone } from '../lib/utils.js';
 import { rfmSegmentation, RFM_SEGMENTS, churnRisks, CHURN_LEVELS, loyaltyStats, creditAging, supplierScorecard } from '../lib/science.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, SmartEntry } from '../components/ui.jsx';
 import { parseSmartPerson, parseScanPayload } from '../lib/smart.js';
@@ -169,7 +169,7 @@ export default function People({ db, mutate, notify }) {
               {f(db.customers).map((c) => (
                 <tr key={c.id} style={c.active === false ? { opacity: .55 } : undefined}>
                   <td><b>{c.name}</b>{c.notes && <><br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{c.notes}</span></>}<br /><span style={{ fontSize: 12, color: 'var(--muted)' }}>{c.address}</span></td>
-                  <td dir="ltr" style={{ textAlign: 'right' }}>{c.phone || '—'}</td>
+                  <td dir="ltr" style={{ textAlign: 'right' }}>{maskPhone(c.phone || '—', db.settings.maskPhones)}</td>
                   <td>{c.balance > 0 ? <span className="badge red">{money(c.balance)}</span> : <span className="badge ok">خالص ✓</span>}</td>
                   <td>{c.creditLimit > 0 ? money(c.creditLimit) : 'بدون حد'}</td>
                   <td><span className="badge gold">⭐ {num(c.points, 0)}</span></td>

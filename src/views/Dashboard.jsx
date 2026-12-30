@@ -3,6 +3,7 @@ import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts } from 
 import { Stat, Empty, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
+import { dataHealth } from '../lib/health.js';
 import { buildAlerts } from '../lib/alerts.js';
 
 const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok: '✅' };
@@ -10,6 +11,7 @@ const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok:
 export default function Dashboard({ db, go, askJanna }) {
   const today = todayStr();
   const monthPrefix = today.slice(0, 7);
+  const health = useMemo(() => { try { return dataHealth(db); } catch { return null; } }, [db]);
 
   const data = useMemo(() => {
     const sold = db.sales.filter((s) => s.type === 'sale');
@@ -97,6 +99,8 @@ export default function Dashboard({ db, go, askJanna }) {
         <Stat onClick={() => go('treasury')} label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
         <Stat onClick={() => go('people')} label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
         <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
+        <Stat onClick={() => go('settings')} label="صحة البيانات" value={health ? `${num(health.score, 0)}٪` : '—'} hint={health ? (health.issues.length ? `${num(health.issues.length, 0)} ملاحظة للمراجعة` : 'متسقة بالكامل ✓') : 'جارٍ الفحص'} icon="🩺" cls={health && health.score < 70 ? 'red' : 'gold'} />
+        <Stat onClick={() => go('products')} label="أصناف تحتاج طلب" value={num(db.products.filter((p) => p.active !== false && productAlerts(p).length).length, 0)} hint="عند حد إعادة الطلب أو تحته" icon="📦" cls="red" />
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

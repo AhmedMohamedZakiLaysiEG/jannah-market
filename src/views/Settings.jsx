@@ -14,6 +14,8 @@ import { getOtaStatus, checkAndDownloadOta, rollbackOtaNow, compareVersions } fr
 import { APP_VERSION } from '../lib/version.js';
 import { normalizeArabic } from '../lib/assistant.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
+import { dataHealth } from '../lib/health.js';
+import { pinStrengthScore } from '../lib/crypto.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, currentEmp, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
@@ -42,6 +44,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   };
   const autoInfo = autoTheme || { sunriseLabel: '—', maghribLabel: '—' };
   const [health, setHealth] = useState(null);
+  const extraHealth = useMemo(() => { try { return dataHealth(db); } catch { return null; } }, [db]);
   const [storageInfo, setStorageInfo] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -76,7 +79,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const SET_TABS = [
     { key: 'store', label: '🏪 المتجر والمظهر', count: 5 },
     { key: 'sync', label: '☁️ التزامن والنسخ الاحتياطي', count: 4 },
-    { key: 'security', label: '🔒 الأمان والاعتماد', count: 5 },
+    { key: 'security', label: '🔒 الأمان والاعتماد', count: 6 },
     { key: 'system', label: '⚙️ النظام والذكاء', count: 4 },
   ];
   const SET_SECTIONS = {
@@ -90,6 +93,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     backupSec: { tab: 'sync', title: 'النسخ الاحتياطي واستعادة البيانات', desc: 'نقاط استعادة وملفات نسخ كاملة', kws: 'نسخ احتياطي استعادة ملف تنزيل استيراد تصدير نقطة' },
     driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', desc: 'رفع دوري تلقائي لنسخك إلى درايف', kws: 'جوجل درايف سحابة رفع تلقائي google درايف' },
     secScore: { tab: 'security', title: 'مؤشر الأمان المؤسسي', desc: 'درجة موزونة لجاهزية الضوابط الأمنية مع توصيات إصلاح فورية', kws: 'مؤشر أمان درجة حماية ضوابط تقييم أمني ثغرات توصيات' },
+    privacySec: { tab: 'security', title: 'الخصوصية وإخفاء البيانات', desc: 'إخفاء أوساط أرقام الهواتف في العرض حماية من النظر العابر', kws: 'خصوصية إخفاء هواتف بيانات شخصية حماية عرض' },
     appLock: { tab: 'security', title: 'قفل التطبيق برقم سري', desc: 'حماية فتح التطبيق برقم سري', kws: 'قفل رقم سري أمان حماية كلمة مرور' },
     managerSec: { tab: 'security', title: 'اعتماد المدير للعمليات الحساسة', desc: 'فصل مهام وحدود اعتماد مؤسسية', kws: 'اعتماد مدير خصومات مرتجعات موافقة صلاحية فصل مهام حدود' },
     roleSec: { tab: 'security', title: 'صلاحيات الأدوار — من يرى ماذا', desc: 'مصفوفة صلاحيات لكل دور وظيفي عند دخول الموظفين بـPIN', kws: 'صلاحيات أدوار rbac مصفوفة من يرى ماذا كاشير محاسب أمين مخزن موظف دخول pin وصول أقسام' },
@@ -206,6 +210,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       case 'backupSec': return { done: lastSnapAt > 0, label: lastSnapAt ? 'محفوظة' : 'لا نقاط بعد' };
       case 'driveSec': { const ok = Boolean(db.settings.lastDriveBackup); return { done: ok, label: ok ? 'آخر رفع محفوظ' : db.settings.driveClientId ? 'جاهز للرفع' : 'غير مربوط' }; }
       case 'appLock': return { done: pinActive, label: pinActive ? 'مفعّل' : 'معطّل' };
+      case 'privacySec': return { done: !!db.settings.maskPhones, label: db.settings.maskPhones ? 'الهواتف مخفية' : 'الهواتف ظاهرة' };
       case 'secScore': return { done: secScoreData.score >= 80, label: `الأمان ${num(secScoreData.score, 0)}٪` };
       case 'managerSec': return { done: managerPinActive, label: managerPinActive ? 'مفعّل' : 'معطّل' };
       case 'roleSec': { const custom = JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions)) !== JSON.stringify(normalizeRoleMatrix(null)); return { done: custom ? true : null, label: custom ? 'مصفوفة مخصّصة' : 'الافتراضيات' }; }
@@ -245,6 +250,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const secPendingRef = useRef(null);
   const guardSec = (fn) => { if (!currentEmp || !db.settings.managerPinHash) return fn(); secPendingRef.current = fn; setSecGate(true); };
   const pinStrength = (s) => !s ? 'غير مفعّل' : (isV2Secret(s) ? 'قوي — v2 (ملح عشوائي + ٢٠٬٠٠٠ تكرار SHA-256) ✓' : 'تراثي — يُرقّى تلقائياً إلى v2 عند أول تحقق ناجح');
+  const appPinStrength = pinStrengthScore(pinForm.next);
+  const mgrPinStrength = pinStrengthScore(mPinForm.next);
   // مؤشر الأمان المؤسسي (2.46): درجة موزونة ١٠٠ = ضوابط مكتملة، مع توصية لكل عامل ناقص
   const secScoreData = useMemo(() => {
     const s = db.settings;
@@ -951,6 +958,17 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             </p>
           </div>
       )}
+      {secVisible('privacySec') && (
+<div id={"setsec-privacySec"} data-set-section="privacySec" className="card set-card riseIn" style={{ marginBottom: 0 }}>
+            <h3><span className="set-sec-ic" aria-hidden="true">🔒</span> <span>الخصوصية وإخفاء البيانات</span></h3>
+            <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.8 }}>حماية بيانات العملاء والموظفين من النظر العابر على الشاشات المشتركة: عند التفعيل تُخفى أوساط أرقام الهواتف في كل العروض (مثال: 0100•••21) — البيانات الأصلية محفوظة كاملة ولا تتغير، والإخفاء سطحي للعرض فقط.</p>
+            <label className="set-switch-row">
+              <span>إخفاء وسط أرقام الهواتف في العرض</span>
+              <input type="checkbox" className="perm-check" checked={!!db.settings.maskPhones} aria-label="إخفاء أرقام الهواتف بالعرض" onChange={(e) => mutate((d) => { d.settings.maskPhones = e.target.checked; })} />
+            </label>
+            <p style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.8 }}>المخوّلون يرون الرقم كاملاً عند التعديل من بيانات العميل/الموظف — الإخفاء للعرض العام فقط ولا يؤثر على الاتصال أو واتساب.</p>
+          </div>
+      )}
       {secVisible('appLock') && (
 <div id={"setsec-appLock"} data-set-section="appLock" className="card set-card riseIn" style={{ marginBottom: 0 }}>
             <h3><span className="set-sec-ic" aria-hidden="true">🔒</span> <span>قفل التطبيق برقم سري</span></h3>
@@ -978,6 +996,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <div className="form-grid">
               {pinActive && <Field label="الرقم السري الحالي"><input className="input" type="password" autoComplete="off" value={pinForm.cur} onChange={(e) => setPinForm({ ...pinForm, cur: e.target.value })} /></Field>}
               <Field label={pinActive ? 'الرقم السري الجديد (٤+)' : 'الرقم السري الجديد (٤+)' }><input className="input" type="password" autoComplete="off" value={pinForm.next} onChange={(e) => setPinForm({ ...pinForm, next: e.target.value })} /></Field>
+              {pinForm.next && <div className={`pin-strength s${appPinStrength.score}`} role="status"><b>قوة الرقم الجديد: {appPinStrength.label}</b>{appPinStrength.score < 4 && <span> — {appPinStrength.hint}</span>}</div>}
               <Field label="تأكيد الرقم السري الجديد"><input className="input" type="password" autoComplete="off" value={pinForm.confirm} onChange={(e) => setPinForm({ ...pinForm, confirm: e.target.value })} /></Field>
             </div>
             <div className="row">
@@ -1006,6 +1025,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <div className="form-grid">
               {managerPinActive && <Field label="رقم المدير الحالي"><input className="input" type="password" autoComplete="off" value={mPinForm.cur} onChange={(e) => setMPinForm({ ...mPinForm, cur: e.target.value })} /></Field>}
               <Field label="رقم المدير الجديد (٤+)"><input className="input" type="password" autoComplete="off" value={mPinForm.next} onChange={(e) => setMPinForm({ ...mPinForm, next: e.target.value })} /></Field>
+              {mPinForm.next && <div className={`pin-strength s${mgrPinStrength.score}`} role="status"><b>قوة رقم المدير الجديد: {mgrPinStrength.label}</b>{mgrPinStrength.score < 4 && <span> — {mgrPinStrength.hint}</span>}</div>}
               <Field label="تأكيد رقم المدير الجديد"><input className="input" type="password" autoComplete="off" value={mPinForm.confirm} onChange={(e) => setMPinForm({ ...mPinForm, confirm: e.target.value })} /></Field>
               <Field label="حد نسبة الخصم للاعتماد (٪)"><input className="input" type="number" min="0" max="100" step="1" value={sensDisc} onChange={(e) => setSensDisc(e.target.value)} /></Field>
               <Field label="حد قيمة المرتجع للاعتماد (ج.م)"><input className="input" type="number" min="0" step="50" value={sensRet} onChange={(e) => setSensRet(e.target.value)} /></Field>
@@ -1111,6 +1131,20 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               ))}
               {dq.issues === 0 && <div className="alertbox ok" style={{ marginTop: 8 }}>✅ لا نواقص بيانات — كل الأصناف والأطراف مكتملة.</div>}
             </div>
+            {extraHealth && (
+              <div style={{ marginTop: 12 }}>
+                <div className={`alertbox ${extraHealth.score >= 90 ? 'ok' : extraHealth.score >= 60 ? 'warn' : ''}`} style={{ marginBottom: 10 }}>
+                  🧬 الدرجة المنطقية للبيانات: <b>{num(extraHealth.score, 0)}٪</b>
+                  {' '}— {extraHealth.issues.length === 0 ? 'لا ملاحظات منطقية — كل شيء متسق ✅' : `${num(extraHealth.issues.length, 0)} ملاحظة تحتاج مراجعة (الأعلى خطورة أولاً)`}
+                </div>
+                {extraHealth.issues.map((iss, i) => (
+                  <div key={`${iss.title}-${i}`} className="spread" style={{ padding: '7px 0', borderTop: '1px solid var(--line)', alignItems: 'flex-start' }}>
+                    <span style={{ fontSize: 13 }}><b>{iss.icon} {iss.title}</b><br /><span style={{ color: 'var(--muted)', fontSize: 12 }}>{iss.detail}</span></span>
+                    {iss.view && <button type="button" className="btn ghost sm" onClick={() => go(iss.view)}>فتح القسم ←</button>}
+                  </div>
+                ))}
+              </div>
+            )}
             {health && (
               <div style={{ marginTop: 12 }}>
                 <div className="alertbox warn" style={{ marginBottom: 12 }}>

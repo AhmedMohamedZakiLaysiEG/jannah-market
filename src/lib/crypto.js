@@ -186,3 +186,29 @@ export async function decryptBackupJSON(env, password) {
 }
 
 export const isEncryptedBackup = (o) => !!o && typeof o === 'object' && o.jmBackup === 2 && o.encrypted === true && typeof o.data === 'string';
+
+// ─── قوة الرقم السري الجديد (2.48): توجيه فوري عند الإنشاء/التغيير ───
+export function pinStrengthScore(pin) {
+  const s = String(pin || '');
+  if (!s) return { score: 0, label: 'أدخل رقماً سرياً', hint: '' };
+  let sc = 0;
+  if (s.length >= 4) sc += 1;
+  if (s.length >= 6) sc += 1;
+  const uniq = new Set(s.split('')).size;
+  if (uniq >= 4) sc += 1;
+  else if (uniq >= 3) sc += 0.5;
+  if (uniq >= 5) sc += 0.5;
+  const sequential = /0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321|3210/.test(s);
+  const repeated = /^(\d)\1+$/.test(s) || /^(\d\d)\1+$/.test(s);
+  if (sequential || repeated) sc = Math.min(sc, 1);
+  const score = Math.max(0, Math.min(4, Math.round(sc)));
+  const labels = ['ضعيف جداً 🔴', 'ضعيف 🟠', 'متوسط 🟡', 'قوي 🟢', 'قوي جداً 💪'];
+  const hints = [
+    'الرقم القصير أو المتكرر يُخترق بالتخمين فوراً — اختر ٦ أرقام عشوائية غير متسلسلة.',
+    'تجنّب التسلسلات (1234) والتكرار (1111) — اختر أرقاماً عشوائية بلا نمط مفهوم.',
+    'مقبول — اجعله ٦ أرقام بلا نمط متسلسل لتصل للقوي.',
+    'جيد — طول أكبر أو تنويع أعلى يرفعه لقوي جداً.',
+    'ممتاز — هذا النوع يقاوم التخمين حتى مع القفل المؤقت التصاعدي.',
+  ];
+  return { score, label: labels[score], hint: hints[score] };
+}

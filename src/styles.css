@@ -2533,3 +2533,19 @@ table tbody tr:hover td{box-shadow:inset 3px 0 0 var(--green)}
 @media print{
   .brand-live,.stat::after,.empty::before{display:none !important}
 }
+
+/* ─── مؤسسية 2.48: تركيز مرئي واضح + احترام تقليل الحركة + طباعة نظيفة + قوة الرقم السري ─── */
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:6px}
+.pin-strength{font-size:12.5px;border-radius:10px;padding:7px 12px;margin-top:6px;line-height:1.8}
+.pin-strength.s0,.pin-strength.s1{background:#fef2f2;color:#991b1b}
+.pin-strength.s2{background:#fffbeb;color:#92400e}
+.pin-strength.s3,.pin-strength.s4{background:var(--green-soft);color:var(--green)}
+.set-switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;font-size:13.5px;font-weight:600;cursor:pointer}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
+@media print{
+  .sidebar,.topbar,.assistant-fab,.asst-dock,.skip-link,.scroll-progress,.ambient,.set-dock{display:none !important}
+  body{background:#fff !important}
+  .card,.set-card{box-shadow:none !important;border:1px solid #ccc !important;break-inside:avoid}
+}

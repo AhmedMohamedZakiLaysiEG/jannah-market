@@ -992,6 +992,31 @@ export function answerLocal(db, question, opts = {}) {
     return reply(lines.join('\n'), 'payables', { actions: [{ type: 'navigate', view: 'people', label: 'فتح حسابات الموردين ←' }] });
   }
 
+  if (/توقع.*سيوله|توقعات.*سيوله|سيوله.*توقع|تدفق نقدي|كاش فلو|هقدر ادفع|وضع السيوله|خطه السيوله|سيوله الشهر/.test(q)) {
+    const tNow = todayStr();
+    const from30 = addDays(tNow, -29);
+    const coll30 = arr(db, 'cashPayments').filter((p) => p.partyType === 'customer' && dayOf(p) >= from30 && dayOf(p) <= tNow).reduce((a, p) => a + numOf(p.amount), 0);
+    const exp30 = arr(db, 'expenses').filter((e) => String(e.date || '') >= from30 && String(e.date || '') <= tNow && e.kind !== 'إيراد').reduce((a, e) => a + numOf(e.amount), 0);
+    const avgColl = coll30 / 30;
+    const avgExp = exp30 / 30;
+    const netDaily = round2(avgColl - avgExp);
+    const payables = arr(db, 'suppliers').reduce((a, s) => a + (numOf(s.balance) > 0 ? numOf(s.balance) : 0), 0);
+    const arrears = arr(db, 'customers').reduce((a, c) => a + (numOf(c.balance) > 0 ? numOf(c.balance) : 0), 0);
+    const balNow = safeBalanceLocal(db);
+    const coverDays = netDaily > 0 && payables > 0 ? Math.round(payables / netDaily) : null;
+    const verdict = coverDays !== null
+      ? `بوتيرة التحصيل الحالية تقدر تغطي مستحقات الموردين في ~${num(coverDays, 0)} يوم من صافي التدفق — بشرط انتظام تحصيل الآجل.`
+      : (payables === 0
+        ? 'مفيش مستحقات موردين مفتوحة — السيولة مرتاحة من ناحية الموردين.'
+        : 'المستحقات أعلى من صافي التدفق الحالي — سرّع تحصيل آجل العملاء قبل أي طلبات كبيرة جديدة.');
+    return reply([
+      '🔮 توقع السيولة (بناءً على آخر ٣٠ يوم):',
+      `• متوسط تحصيلات العملاء يومياً: ${money(avgColl)} · متوسط المصروفات يومياً: ${money(avgExp)} · صافي متوقع: ${money(netDaily)} يومياً.`,
+      `• الخزنة الآن: ${money(balNow)} · مستحق للموردين: ${money(payables)} · آجل قابل للتحصيل عند العملاء: ${money(arrears)}.`,
+      `• ${verdict}`,
+    ].join('\n'), 'cash.forecast', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة ←' }] });
+  }
+
   if (/خزنه|خزنة|سيوله|كاش معايا|معايا كام|رصيد الخزنه|النقديه/.test(q)) {
     const bal = safeBalanceLocal(db);
     const cashToday = arr(db, 'sales').filter((s) => dayOf(s) === today && s.payment === 'نقدي').reduce((a, s) => a + signedTotal(s), 0);
