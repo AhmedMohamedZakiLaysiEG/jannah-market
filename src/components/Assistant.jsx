@@ -685,6 +685,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     speakText(m.content, { id: i });
   };
 
+  const w2Greeting = (() => { const h = new Date().getHours(); return h < 12 ? 'صباح الخير' : h < 18 ? 'نهارك سعيد' : 'مساء الخير'; })();
+  const w2Date = (() => { try { return new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } })();
   const configuredNames = (cloudInfo?.providers || []).filter((p) => p.configured).map((p) => p.name).join(' · ');
 
   return (
@@ -800,7 +802,16 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                 </div>
               ) : (<>
                             
-              {messages.map((m, i) => (
+              {messages.length <= 1 && (
+                <div className="asst-welcome2 riseIn">
+                  <div className="asst-medal" aria-hidden="true"><span>👩‍💼</span></div>
+                  <h3 className="asst-w2-title">{w2Greeting} 👋</h3>
+                  {w2Date && <p className="asst-w2-date">{w2Date}</p>}
+                  <p className="asst-w2-pitch">اسألني عن المبيعات والمخزون والخزنة — أو اطلب أي إجراء وسأنفّذه بعد موافقتك</p>
+                  <div className="asst-w2-hints" aria-hidden="true"><span>🎧 كلّمني صوتاً</span><span>📷 ابعت صورة</span><span>⌨️ اكتب سؤالك</span></div>
+                </div>
+              )}
+              {messages.map((m, i) => { if (i === 0 && messages.length <= 1) return null; return (
                 <div key={i} className={`amsg ${m.role}${speakingId === i ? ' speaking-now' : ''}`} style={{ animation: `riseIn .35s var(--ease-out) ${Math.min(0.04 * i, 0.4)}s backwards` }}>
                   <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
                     {m.role === 'user' && m.image && <img className="asst-thumb" src={m.image} alt="صورة مرفقة" />}
@@ -834,7 +845,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                     </div>
                   )}
                 </div>
-              ))}
+              ); })}
               {busy && (
                 <div className="amsg assistant">
                   <div className="bubble ai typing" aria-label="المساعد يفكر">
@@ -913,7 +924,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             )}
 
 <div className="asst-inputrow">
-              <div className="asst-composer">
+              <div className={`asst-composer${input.trim() ? ' has-text' : ''}`}>
               <button type="button" className="btn ghost asst-mic" onClick={() => fileRef.current?.click()} title="إرفاق صورة: فاتورة مورد أو صنف" aria-label="إرفاق صورة">
                 📷
               </button>
