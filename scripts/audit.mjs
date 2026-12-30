@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v90') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v91') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -254,6 +254,16 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     asst.includes('migrateWelcome') && asst.includes('OLD_WELCOME_CONTENT') && asst.includes('اسألني عن المبيعات والمخزون والخزنة') && !asst.includes('asst-hero'));
   check('جنة 2.55: لوحة بلا قصّ (min-height:0) واقتراحات مدمجة بتباين سليم بالوضعين (var(--ink))',
     css.includes('.assistant-messages{min-height:0}') && css.includes('.asst-starter-tx{color:var(--ink)') && css.includes('.asst-starter{padding:8px 10px'));
+}
+
+{
+  // جنة 2.56: إعادة تصميم بصرية جذرية — لوحة زجاجية وميدالية ترحيب متحركة ومُدخِل مضيء
+  const asst = read('src/components/Assistant.jsx');
+  const css = read('src/styles.css');
+  check('جنة 2.56: ميدالية ترحيب متحركة (asst-medal) تحل محل فقاعة الترحيب بالحالة الفارغة بلوحة زجاجية',
+    asst.includes('asst-welcome2') && asst.includes('asst-medal') && css.includes('backdrop-filter:blur(18px)') && css.includes('@keyframes spinSlow'));
+  check('جنة 2.56: مُدخِل زجاجي بزر إرسال متدرج يضيء عند الكتابة (has-text) وفقاعات متدرجة',
+    asst.includes('has-text') && css.includes('.asst-composer.has-text .asst-send') && css.includes('.assistant-messages .bubble.user'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
