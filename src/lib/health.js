@@ -50,7 +50,7 @@ export function dataHealth(db) {
   // أرقام فواتير مكررة
   const inv = new Map();
   for (const s of arr(db, 'sales')) {
-    const n = String(s.invNo || '').trim();
+    const n = String(s.invoiceNo || '').trim();
     if (n) inv.set(n, (inv.get(n) || 0) + 1);
   }
   const dupInv = [...inv.entries()].filter(([, n]) => n > 1);
