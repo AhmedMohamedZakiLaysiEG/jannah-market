@@ -122,6 +122,9 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
   const [manualDisc, setManualDisc] = useState('');
   const [pinGate, setPinGate] = useState(false);
   const [creditGate, setCreditGate] = useState(false);
+  const [wsGate, setWsGate] = useState(false);
+  const [saleMode, setSaleMode] = useState('retail'); // 'retail' | 'wholesale' — نوع بيع الفاتورة الحالية (2.61)
+  const wsWarnedRef = useRef(new Set());
   const [discType, setDiscType] = useState('fixed');
   const [tendered, setTendered] = useState('');
   const [redeemPoints, setRedeemPoints] = useState(0);
@@ -203,6 +206,20 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
 
   const applyCart = (next) => { cartRef.current = next; setCart(next); };
 
+  // تسعير البند بحسب نوع البيع (2.61): تجزئة = سعر الرف/العرض؛ جملة = سعر الجملة المضبوط للصنف أو الأقل (العرض) — بلا سعر جملة يُنبَّه الكاشير
+  const priceForMode = (prod, mode) => {
+    const promoP = promoPriceOf(prod);
+    if (mode !== 'wholesale') return { price: promoP, wmode: false };
+    const ws = Number(prod.wholesale) || 0;
+    if (ws > 0) return { price: Math.min(promoP, ws), wmode: true };
+    return { price: promoP, wmode: false, noWs: true };
+  };
+  const warnNoWholesale = (prod) => {
+    if (wsWarnedRef.current.has(prod.id)) return;
+    wsWarnedRef.current.add(prod.id);
+    notify(`⚠️ «${prod.name}» بلا سعر جملة مضبوط — أُضيف بسعر الرف. ضبطه من «الأصناف»`, 'err');
+  };
+
   const addToCart = (p, qty = 1) => {
     if (!p) return false;
     const addQty = isWeightUnit(p.unit) ? Math.round(qty * 100) / 100 : Math.max(1, Math.round(qty));
@@ -212,9 +229,36 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     if (nextQty > stock) { notify(`المخزون المتاح من «${p.name}» هو ${num(stock, 1)} فقط`, 'err'); return false; }
     applyCart(ex
       ? cartRef.current.map((c) => c.productId === p.id ? { ...c, qty: nextQty } : c)
-      : [...cartRef.current, { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: (customer?.type === 'جملة' && Number(p.wholesale) > 0 ? Math.min(promoPriceOf(p), Number(p.wholesale)) : promoPriceOf(p)), cost: p.cost || 0, ...(isPromoActive(p) ? { promo: true } : {}) }]);
+      : [...cartRef.current, (() => { const pf = priceForMode(p, saleMode); if (pf.noWs) warnNoWholesale(p); return { productId: p.id, name: p.name, barcode: p.barcode, unit: p.unit, qty: addQty, price: pf.price, cost: p.cost || 0, ...(pf.wmode ? { wmode: true } : {}), ...(saleMode === 'retail' && isPromoActive(p) ? { promo: true } : {}) }; })()]);
     return true;
   };
+
+  // تبديل نوع البيع: يُزامَن تلقائياً مع نوع العميل المختار، ويبدّله الكاشير يدوياً لأي فاتورة — وأثناء وجود بنود يُعاد تسعيرها كلها بالنوع الجديد (2.61)
+  const switchSaleMode = (next) => {
+    if (next === saleMode) return;
+    setSaleMode(next);
+    if (!cartRef.current.length) return;
+    let changed = 0; const noWs = [];
+    const repriced = cartRef.current.map((c) => {
+      const prod = db.products.find((x) => x.id === c.productId);
+      if (!prod) return c;
+      const pf = priceForMode(prod, next);
+      if (pf.noWs) { noWs.push(prod.name); warnNoWholesale(prod); }
+      if (pf.price !== c.price) changed++;
+      const nb = { ...c, price: pf.price };
+      if (pf.wmode) nb.wmode = true; else delete nb.wmode;
+      if (next === 'retail' && isPromoActive(prod)) nb.promo = true; else delete nb.promo;
+      return nb;
+    });
+    applyCart(repriced);
+    notify(next === 'wholesale'
+      ? `📦 بيع بالجملة — أُعيد تسعير السلة بأسعار الجملة (${num(changed, 0)} صنف تغيّر سعره)`
+      : `🛍️ بيع بالتجزئة — أُعيد تسعير السلة بأسعار الرف والعروض (${num(changed, 0)} صنف تغيّر سعره)`);
+  };
+  useEffect(() => {
+    const c = db.customers.find((x) => x.id === customerId);
+    if (c) setSaleMode(c.type === 'جملة' ? 'wholesale' : 'retail');
+  }, [customerId]);
 
   const setCartQty = (productId, rawQty) => {
     const line = cartRef.current.find((c) => c.productId === productId);
@@ -296,7 +340,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     setCoupon(c); notify(`تم تطبيق كود ${c.code} 🎉`);
   };
 
-  const clearCart = () => { applyCart([]); setCoupon(null); setCouponInput(''); setManualDisc(''); setTendered(''); setRedeemPoints(0); setCustomerId(''); setPayment('نقدي'); };
+  const clearCart = () => { applyCart([]); setCoupon(null); setCouponInput(''); setManualDisc(''); setTendered(''); setRedeemPoints(0); setCustomerId(''); setPayment('نقدي'); setSaleMode('retail'); wsWarnedRef.current.clear(); };
 
   const holdBill = () => {
     if (!cart.length) return notify('السلة فارغة', 'err');
@@ -305,7 +349,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       id: uid('hold'), label, date: new Date().toISOString(), cart,
       customerId, payment, cashierId,
       coupon: coupon ? { code: coupon.code, type: coupon.type, value: coupon.value } : null,
-      manualDisc, discType, redeemPoints, tendered,
+      manualDisc, discType, redeemPoints, tendered, saleMode,
     };
     mutate((d) => { d.heldBills = [heldBill, ...(d.heldBills || [])]; });
     clearCart(); notify('تم تعليق الفاتورة 📌');
@@ -324,6 +368,8 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     setDiscType(h.discType || 'fixed');
     setRedeemPoints(h.redeemPoints || 0);
     setTendered(h.tendered || '');
+    setSaleMode(h.saleMode === 'wholesale' ? 'wholesale' : 'retail');
+    wsWarnedRef.current.clear();
     mutate((d) => { d.heldBills = (d.heldBills || []).filter((x) => x.id !== h.id); });
     setShowHeld(false);
     notify(missing ? `تم استرجاع الفاتورة — حُذف ${missing} صنف لم يعد موجوداً بالمخزون` : 'تم استرجاع الفاتورة المعلّقة', missing ? 'err' : 'ok');
@@ -344,6 +390,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       if (c.qty > p.stock) return notify(`المخزون لا يكفي: ${p.name} (متاح ${num(p.stock, 1)})`, 'err');
       if (c.price < 0) return notify(`سعر «${p.name}» سالب — صحّح السعر أولاً`, 'err');
     }
+    if (force !== true && saleMode === 'wholesale' && s.wholesaleNeedsManager && db.settings.managerPinHash) { setWsGate(true); return; }
     if (force !== true && db.settings.managerPinHash) {
       const gatePct = subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0;
       if (gatePct > (Number(db.settings.sensitiveDiscountPct) || 30)) { setPinGate(true); return; }
@@ -351,11 +398,11 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
     const pointsEarned = Math.floor(Math.max(0, total) / 100) * (s.pointsPer100 || 1);
     const sale = {
       id: uid('sale'), invoiceNo: `INV-${s.invoiceSeq}`, date: new Date().toISOString(),
-      items: cart.map((c) => ({ productId: c.productId, name: c.name, barcode: c.barcode, unit: c.unit, qty: c.qty, price: c.price, cost: c.cost, returnedQty: 0 })),
+      items: cart.map((c) => ({ productId: c.productId, name: c.name, barcode: c.barcode, unit: c.unit, qty: c.qty, price: c.price, cost: c.cost, returnedQty: 0, ...(c.wmode ? { wmode: true } : {}) })),
       subtotal: Math.round(subtotal * 100) / 100, discount: Math.round(discount * 100) / 100,
       couponCode: coupon?.code || '', tax: Math.round(tax * 100) / 100, total: Math.round(total * 100) / 100,
       profit: Math.round(profit * 100) / 100, payment, tendered: payment === 'نقدي' ? tenderedNum : 0, change: Math.max(0, Math.round(change * 100) / 100),
-      customerId: customerId || '', cashierId, shiftId: openShiftFor(db, cashierId)?.id || '', status: 'مكتملة', type: 'sale', taxIncluded: !!s.taxIncluded,
+      customerId: customerId || '', cashierId, shiftId: openShiftFor(db, cashierId)?.id || '', status: 'مكتملة', type: 'sale', saleType: saleMode, taxIncluded: !!s.taxIncluded,
       pointsEarned, pointsRedeemed: redeemPts,
       creditOverride: payment === 'آجل' && !!customer && Number(customer.creditLimit) > 0 && (Number(customer.balance) || 0) + total > Number(customer.creditLimit),
     };
@@ -567,6 +614,15 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
           </div>
 
           <div className="field" style={{ marginTop: 10 }}>
+            <label className="fl">نوع البيع</label>
+            <div className="chips">
+              <button type="button" className={saleMode === 'retail' ? 'on' : ''} onClick={() => switchSaleMode('retail')}>🛍️ تجزئة — سعر الرف</button>
+              <button type="button" className={saleMode === 'wholesale' ? 'on' : ''} onClick={() => switchSaleMode('wholesale')}>📦 جملة — سعر الجملة</button>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{saleMode === 'wholesale' ? 'الأسعار بسعر الجملة المضبوط لكل صنف (والأقل من عرضٍ جارٍ يُحترم) — والصنف بلا سعر جملة يُباع بسعر الرف مع تنبيه.' : 'الأسعار بسعر الرف والعروض الجارية. نوع العميل الجملة يبدّل هنا تلقائياً.'}</div>
+          </div>
+
+          <div className="field" style={{ marginTop: 10 }}>
             <label className="fl">طريقة الدفع</label>
             <div className="chips">
               {['نقدي', 'بطاقة', 'محفظة إلكترونية', 'آجل'].map((m) => <button key={m} className={payment === m ? 'on' : ''} onClick={() => setPayment(m)}>{m}{m === 'نقدي' ? ' 💵' : m === 'بطاقة' ? ' 💳' : m === 'محفظة إلكترونية' ? ' 📱' : ' 📒'}</button>)}
@@ -633,6 +689,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
       {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
       {pinGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — خصم حساس" sub={`نسبة الخصم (${num(subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0, 0)}٪) تتجاوز حد الاعتماد (${num(Number(db.settings.sensitiveDiscountPct) || 30, 0)}٪) — أدخل رقم المدير للمتابعة.`} onClose={() => setPinGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setPinGate(false); checkout(true); }} />}
       {creditGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — تجاوز حد الائتمان" sub="هذا البيع الآجل يتجاوز حد ائتمان العميل — أدخل رقم المدير للتنفيذ وتوثيق التجاوز بالفاتورة." onClose={() => setCreditGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setCreditGate(false); checkout(true); }} />}
+      {wsGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — بيع بالجملة" sub="إعداد المتجر يشترط اعتماد المدير لإتمام البيع بالجملة — أدخل رقم المدير للمتابعة." onClose={() => setWsGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setWsGate(false); checkout(true); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p, qty = 1) => { scanFeedback(); addToCart(p, qty); notify(qty !== 1 ? `⚖️ باركود ميزان: ${p.name} × ${qty}` : `تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );

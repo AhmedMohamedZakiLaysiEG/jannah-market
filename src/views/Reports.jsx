@@ -100,6 +100,10 @@ export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
   const gross = sales.reduce((a, s) => a + s.total, 0);
   const profit = sales.reduce((a, s) => a + (s.profit || 0), 0) - rets.reduce((a, s) => a + (s.profit || 0), 0);
   const taxTotal = sales.reduce((a, s) => a + (s.tax || 0), 0) - rets.reduce((a, s) => a + (s.tax || 0), 0);
+  // فصل التجزئة عن الجملة للفترة (2.61): صافي وربح كل نوع — والمرتجع يُخصم من نوع فاتورته الأصلية
+  const modeAgg = { retail: { total: 0, profit: 0, count: 0 }, wholesale: { total: 0, profit: 0, count: 0 } };
+  const addMode = (s, sign) => { const k = s.saleType === 'wholesale' ? 'wholesale' : 'retail'; modeAgg[k].total += sign * s.total; modeAgg[k].profit += sign * (s.profit || 0); if (sign > 0) modeAgg[k].count++; };
+  sales.forEach((s) => addMode(s, 1)); rets.forEach((s) => addMode(s, -1));
 
   const byDay = useMemo(() => {
     const m = new Map();
@@ -180,6 +184,11 @@ export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
           <div><b style={{ fontSize: 16 }}>📅 فترة التقرير:</b> <span className="badge gold">{range.label} ({fmtDate(range.f)} ← {fmtDate(range.t)})</span></div>
           {PeriodBtns}
         </div>
+      </div>
+
+      <div className="grid g2 stagger" style={{ marginBottom: 16 }}>
+        <div className="stat riseIn"><div className="lbl">🛍️ مبيعات التجزئة — {range.label}</div><div className="val">{money(modeAgg.retail.total)}</div><div className="hint">سعر الرف والعروض · {num(modeAgg.retail.count, 0)} فاتورة · ربح تقديري {money(modeAgg.retail.profit)} · الحصة {net > 0 ? num((modeAgg.retail.total / net) * 100, 1) : 0}٪</div></div>
+        <div className="stat gold riseIn"><div className="lbl">📦 مبيعات الجملة — {range.label}</div><div className="val">{money(modeAgg.wholesale.total)}</div><div className="hint">سعر الجملة المضبوط لكل صنف · {num(modeAgg.wholesale.count, 0)} فاتورة · ربح تقديري {money(modeAgg.wholesale.profit)} · الحصة {net > 0 ? num((modeAgg.wholesale.total / net) * 100, 1) : 0}٪</div></div>
       </div>
 
       <div className="card">

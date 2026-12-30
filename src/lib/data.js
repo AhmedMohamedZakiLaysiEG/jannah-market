@@ -25,6 +25,7 @@ const SETTING_DEFAULTS = {
   managerPinHash: '', sensitiveDiscountPct: 30, sensitiveReturnValue: 5000, requirePoApproval: false,
   autoLockMinutes: 5, lockoutBaseSec: 30, lockoutMaxSec: 300, maskPhones: false, alertNotifications: false, biometric: null,
   poApprovalThreshold: 0, vatFiledMonths: [], bankSettlements: {}, rolePermissions: null, closedPeriods: [],
+  wholesaleNeedsManager: false,
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -77,8 +78,9 @@ export const normalizeDB = (raw) => {
     ...cleanRecord(s),
     invoiceNo: String(s?.invoiceNo ?? ''),
     date: String(s?.date ?? ''),
+    saleType: s?.saleType === 'wholesale' ? 'wholesale' : 'retail',
     items: (Array.isArray(s?.items) ? s.items : []).map((it) => ({
-      ...cleanRecord(it), qty: n2(it?.qty), price: n2(it?.price), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty),
+      ...cleanRecord(it), qty: n2(it?.qty), price: n2(it?.price), cost: n2(it?.cost), returnedQty: n2(it?.returnedQty), wmode: it?.wmode === true,
     })),
     subtotal: n2(s?.subtotal), discount: n2(s?.discount), tax: n2(s?.tax), total: n2(s?.total), profit: n2(s?.profit),
   }));

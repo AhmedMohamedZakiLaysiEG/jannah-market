@@ -184,6 +184,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [sensDisc, setSensDisc] = useState(String(db.settings.sensitiveDiscountPct ?? 30));
   const [sensRet, setSensRet] = useState(String(db.settings.sensitiveReturnValue ?? 5000));
   const [reqApproval, setReqApproval] = useState(!!db.settings.requirePoApproval);
+  const [wsNeedsMgr, setWsNeedsMgr] = useState(!!db.settings.wholesaleNeedsManager);
   const [poThresh, setPoThresh] = useState(String(db.settings.poApprovalThreshold ?? 0));
   const [roleDraft, setRoleDraft] = useState(() => normalizeRoleMatrix(db.settings.rolePermissions));
   const pinActive = !!db.settings.appPinHash;
@@ -232,7 +233,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const previewTax = form.taxIncluded ? previewSubtotal - previewSubtotal / (1 + previewTaxRate / 100) : previewSubtotal * previewTaxRate / 100;
   const previewTotal = form.taxIncluded ? previewSubtotal : previewSubtotal + previewTax;
   const planDirty = Number(planForm.leadDays) !== Number(db.settings.leadDays ?? 3) || Number(planForm.orderCost) !== Number(db.settings.orderCost ?? 50) || Number(planForm.holdingPct) !== Number(db.settings.holdingPct ?? 25) || Number(planForm.monthlyTarget) !== Number(db.settings.monthlyTarget ?? 0);
-  const sensDirty = !sameVal(sensDisc, db.settings.sensitiveDiscountPct ?? 30) || !sameVal(sensRet, db.settings.sensitiveReturnValue ?? 5000) || reqApproval !== !!db.settings.requirePoApproval || !sameVal(poThresh, db.settings.poApprovalThreshold ?? 0);
+  const sensDirty = !sameVal(sensDisc, db.settings.sensitiveDiscountPct ?? 30) || !sameVal(sensRet, db.settings.sensitiveReturnValue ?? 5000) || reqApproval !== !!db.settings.requirePoApproval || !sameVal(poThresh, db.settings.poApprovalThreshold ?? 0) || wsNeedsMgr !== !!db.settings.wholesaleNeedsManager;
   const driveDirty = String(driveForm.driveClientId || '').trim() !== String(db.settings.driveClientId || '').trim() || Number(driveForm.driveIntervalHours) !== Number(db.settings.driveIntervalHours || 24);
   const roleDirty = JSON.stringify(roleDraft) !== JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions));
   const dirtyGroups = [storeDirty && 'المتجر والولاء', planDirty && 'التخطيط العلمي', sensDirty && 'حدود الاعتماد', driveDirty && 'نسخ درايف', roleDirty && 'صلاحيات الأدوار'].filter(Boolean);
@@ -241,7 +242,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const resetDirty = () => {
     setForm({ ...db.settings });
     setPlanForm({ leadDays: db.settings.leadDays ?? 3, orderCost: db.settings.orderCost ?? 50, holdingPct: db.settings.holdingPct ?? 25, monthlyTarget: db.settings.monthlyTarget ?? 0 });
-    setSensDisc(String(db.settings.sensitiveDiscountPct ?? 30)); setSensRet(String(db.settings.sensitiveReturnValue ?? 5000)); setReqApproval(!!db.settings.requirePoApproval); setPoThresh(String(db.settings.poApprovalThreshold ?? 0));
+    setSensDisc(String(db.settings.sensitiveDiscountPct ?? 30)); setSensRet(String(db.settings.sensitiveReturnValue ?? 5000)); setReqApproval(!!db.settings.requirePoApproval); setPoThresh(String(db.settings.poApprovalThreshold ?? 0)); setWsNeedsMgr(!!db.settings.wholesaleNeedsManager);
     setDriveForm({ driveClientId: db.settings.driveClientId || '', driveAuto: Boolean(db.settings.driveAuto), driveIntervalHours: db.settings.driveIntervalHours || 24 });
     setRoleDraft(normalizeRoleMatrix(db.settings.rolePermissions));
     notify('↩️ تم التراجع عن كل التغييرات غير المحفوظة');
@@ -304,7 +305,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
     if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
     if (!(pt >= 0)) return notify('حد الاعتماد التلقائي يجب أن يكون صفراً أو أكثر', 'err');
-    mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; d.settings.poApprovalThreshold = pt; });
+    mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; d.settings.poApprovalThreshold = pt; d.settings.wholesaleNeedsManager = wsNeedsMgr; });
     flashSaved('sens');
     if (!silent) notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
 });
@@ -1051,6 +1052,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <Field label="حد قيمة المرتجع للاعتماد (ج.م)"><input className="input" type="number" min="0" step="50" value={sensRet} onChange={(e) => setSensRet(e.target.value)} /></Field>
               <Field label="اعتماد أوامر الشراء قبل الاستلام"><select className="select" value={reqApproval ? '1' : '0'} onChange={(e) => setReqApproval(e.target.value === '1')}><option value="1">مفعّل — كل أمر ينتظر اعتمادك</option><option value="0">معطّل — استلام مباشر</option></select></Field>
               <Field label="اعتماد تلقائي لأوامر الشراء تحت (ج.م) — ٠ = الكل بالاعتماد"><input className="input" type="number" min="0" step="50" value={poThresh} onChange={(e) => setPoThresh(e.target.value)} /></Field>
+              <Field label="اعتماد المدير لإتمام البيع بالجملة"><select className="select" value={wsNeedsMgr ? '1' : '0'} onChange={(e) => setWsNeedsMgr(e.target.value === '1')}><option value="1">مفعّل — البيع بالجملة يحتاج رقم المدير</option><option value="0">معطّل — البيع بالجملة مباشر</option></select></Field>
             </div>
             <div className="row">
               <button type="button" className="btn sm gold" onClick={applyManagerPin}>{managerPinActive ? '🔑 تغيير رقم المدير' : '👨‍💼 تفعيل اعتماد المدير'}</button>
