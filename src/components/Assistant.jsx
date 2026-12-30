@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { answerLocal, buildContext, proactiveInsights, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
+import { answerLocal, buildContext, proactiveInsights, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
 import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, pickArabicDeviceVoice, listArabicDeviceVoices, ensureVoicesReady, getTtsEngine, setTtsEngine, TTS_ENGINES, providerLabel } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
@@ -130,7 +130,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     try { return localStorage.getItem(MODE_KEY) || 'auto'; } catch { return 'auto'; }
   });
   const [cloudInfo, setCloudInfo] = useState(null);
-  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
   const insights = useMemo(() => (open ? proactiveInsights(db) : []), [open, db]);
   const [imageDraft, setImageDraft] = useState(null);
 
@@ -315,7 +314,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             actions: local.actions,
           };
           lastIntentRef.current = local.intent;
-          if (local.suggestions?.length) setSuggestions(local.suggestions);
         }
       }
       if (assistantMsg.source && assistantMsg.source.startsWith('☁️')) lastIntentRef.current = 'cloud';
@@ -804,12 +802,13 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               ) : (<>
                             
               {messages.length <= 1 && (
-                <div className="asst-welcome2 riseIn">
+                <div className="asst-welcome2 asst-banner59 riseIn">
                   <div className="asst-medal" aria-hidden="true"><span>👩‍💼</span></div>
-                  <h3 className="asst-w2-title">{w2Greeting} 👋</h3>
-                  {w2Date && <p className="asst-w2-date">{w2Date}</p>}
-                  <p className="asst-w2-pitch">اسألني عن المبيعات والمخزون والخزنة — أو اطلب أي إجراء وسأنفّذه بعد موافقتك</p>
-                  <div className="asst-w2-hints" aria-hidden="true"><span>🎧 كلّمني صوتاً</span><span>📷 ابعت صورة</span><span>⌨️ اكتب سؤالك</span></div>
+                  <div className="asst-banner59-tx">
+                    <h3 className="asst-w2-title">{w2Greeting} 👋 أنا جنة</h3>
+                    {w2Date && <p className="asst-w2-date">{w2Date}</p>}
+                    <p className="asst-w2-pitch">اسألني عن المبيعات والمخزون والخزنة وكل شؤون محلك — أو اطلب إجراء وأنفّذه بعد موافقتك. قولي «ساعدني» وأقولك كل اللي أقدر أعمله.</p>
+                  </div>
                 </div>
               )}
               {messages.map((m, i) => { if (i === 0 && messages.length <= 1) return null; return (
@@ -858,31 +857,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               </>)}
             </div>
 
-            {!busy && !showChats && messages.length <= 1 && suggestions.length > 0 && (
-              <div className="asst-starters stagger" aria-label="بداية سريعة مع جنة">
-                <div className="asst-starters-h">💡 جرّب تسألني عن</div>
-                <div className="asst-starters-grid">
-                  {suggestions.slice(0, 4).map((sugg, i) => (
-                    <button key={sugg} type="button" className="asst-starter riseIn" style={{ animationDelay: `${0.05 * i}s` }} onClick={() => void send(sugg)}>
-                      <span className="asst-starter-ic" aria-hidden="true">{['🧾', '💰', '🏆', '📦'][i] || '💬'}</span>
-                      <span className="asst-starter-tx">{sugg}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-                        {!showChats && (
-              <div className="asst-dock" aria-label="إجراءات سريعة">
-                <button type="button" onClick={() => void send('تقرير اليوم')}>🧾 تقرير اليوم</button>
-                <button type="button" onClick={() => void send('الخزنة فيها كام؟')}>💰 الخزنة</button>
-                <button type="button" onClick={() => void send('مصاريف الشهر ده كام؟')}>💸 مصاريف الشهر</button>
-                <button type="button" onClick={() => void send('أحسن موظف النهارده؟')}>🏆 نجوم الفريق</button>
-                <button type="button" onClick={() => void send('أوامر الشراء المعلقة')}>🚚 أوامر معلقة</button>
-                <button type="button" onClick={() => { go('pos'); onOpenChange(false); }}>🛒 الكاشير</button>
-                <button type="button" onClick={() => { go('settings'); onOpenChange(false); }}>⚙️ الإعدادات</button>
-              </div>
-            )}
 
 {imageDraft && (
               <div className="asst-imgdraft">

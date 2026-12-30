@@ -26,18 +26,6 @@ const signedTotal = (s) => (s.type === 'return' ? -Math.abs(numOf(s.total)) : nu
 const signedProfit = (s) => (s.type === 'return' ? -Math.abs(numOf(s.profit)) : numOf(s.profit));
 const round2 = (v) => Math.round(v * 100) / 100;
 
-export const DEFAULT_SUGGESTIONS = [
-  'كم مبيعات النهارده؟',
-  'حلل وضع المحل',
-  'اعمل لي طلبية مقترحة',
-  'مصاريف الشهر ده كام؟',
-  'أحسن موظف النهارده؟',
-  'راجع هوامش الأصناف',
-  'مين عليه آجل؟',
-  'ضيف عميل محمد علي 01012345678',
-  'سجل مصروف بنزين 300',
-];
-
 const VALID_VIEWS = ['dashboard', 'pos', 'products', 'inventory', 'purchases', 'sales', 'people', 'employees', 'treasury', 'reports', 'settings'];
 
 export function matchProductByName(products, name) {
@@ -498,7 +486,7 @@ export function answerLocal(db, question, opts = {}) {
     confident: extra.confident !== false,
     needsCloud: Boolean(extra.needsCloud),
     actions: extra.actions || [],
-    suggestions: extra.suggestions || DEFAULT_SUGGESTIONS,
+    suggestions: extra.suggestions || [],
   });
   const period = periodOf(q);
   const products = arr(db, 'products').filter((p) => p.active !== false);
@@ -521,6 +509,14 @@ export function answerLocal(db, question, opts = {}) {
     for (const [re, view, text] of NAV_INTENTS) {
       if (re.test(q)) return reply(text, `nav.${view}`, { actions: [{ type: 'navigate', view, label: 'تنقّل دلوقتي ←' }] });
     }
+  }
+
+  if (/(اعلي هامش|احسن هامش|افضل هامش|اكتر صنف مكسب|اعلي ربح)/.test(q)) {
+    const priced = products.filter((p) => numOf(p.price) > 0 && numOf(p.cost) > 0);
+    if (!priced.length) return reply('🏷️ محتاج أسعار بيع وتكاليف مسجلة الأول عشان أحسب هوامش الأصناف.', 'margin.best');
+    const best = [...priced].sort((a, b) => ((numOf(b.price) - numOf(b.cost)) / numOf(b.price)) - ((numOf(a.price) - numOf(a.cost)) / numOf(a.price)))[0];
+    const m = ((numOf(best.price) - numOf(best.cost)) / numOf(best.price)) * 100;
+    return reply(`🏆 أعلى هامش ربح عندك: «${best.name}» بهامش ${m.toFixed(1)}% (بيع ${money(best.price)} · تكلفة ${money(best.cost)}).`, 'margin.best', { actions: [{ type: 'navigate', view: 'products', label: 'مراجعة الأصناف ←' }] });
   }
 
   const salesAnswer = (per, focus) => {
@@ -1126,6 +1122,44 @@ export function answerLocal(db, question, opts = {}) {
     if (top) lines.push(`• 🏆 الأعلى ربحاً هذا الشهر: «${top.name}» (+${money(round2(top.profit))}).`);
     lines.push('💡 إن أردت التعمق في أي بند، اسأليني مثل: «مين عليه آجل؟» أو «اطلب ايه؟» — أنا جاهزة.');
     return reply(lines.join('\n'), 'insights', { suggestions: dynSuggestions.slice(0, 6) });
+  }
+
+  // ─── مهارات موسّعة 2.59: أرخص/أغلى صنف، عدد الأصناف، أعلى هامش، أكبر مورد، وإغلاق ودود ───
+  if (/(ارخص صنف|ارخص منتج|ارخص حاجه|اغلي صنف|اغلي منتج|اغلي حاجه|اعلي سعر|اقل سعر)/.test(q)) {
+    const cheap = /ارخص|اقل سعر/.test(q);
+    const priced = products.filter((p) => numOf(p.price) > 0);
+    if (!priced.length) return reply('🏷️ لسه مفيش أسعار بيع مسجلة لأي صنف — سجّل الأسعار الأول من شاشة الأصناف وهقولك على طول.', 'product.extremes');
+    const sorted = [...priced].sort((a, b) => cheap ? numOf(a.price) - numOf(b.price) : numOf(b.price) - numOf(a.price));
+    const top = sorted[0];
+    const marginTxt = numOf(top.cost) > 0 && numOf(top.price) > 0 ? ` (تكلفة ${money(top.cost)} · هامش ${(((numOf(top.price) - numOf(top.cost)) / numOf(top.price)) * 100).toFixed(1)}%)` : (numOf(top.cost) > 0 ? ` (تكلفة ${money(top.cost)})` : '');
+    return reply([
+      `🏷️ ${cheap ? 'أرخص' : 'أغلى'} صنف عندك بسعر البيع: «${top.name}» بـ ${money(top.price)}${marginTxt}.`,
+      `• مخزونه الحالي: ${num(numOf(top.stock), 1)} ${top.unit || 'قطعة'}${sorted[1] ? ` · اللي بعده: «${sorted[1].name}» بـ ${money(sorted[1].price)}` : ''}.`,
+    ].join('\n'), 'product.extremes', { actions: [{ type: 'navigate', view: 'products', label: 'فتح الأصناف ←' }] });
+  }
+
+  if (/(كام صنف عندنا|عندنا كام صنف|عدد الاصناف|اجمالي الاصناف|كام منتج عندنا|عندنا كام منتج)/.test(q)) {
+    const units = round2(products.reduce((a, p) => a + numOf(p.stock), 0));
+    return reply(`📦 عندك ${num(products.length, 0)} صنف نشط في المخزون بإجمالي ${num(units, 1)} وحدة.`, 'products.count', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }] });
+  }
+
+  if (/(اكبر مورد|اكتر مورد بنشتري|مين اكبر مورد|اكبر موردين)/.test(q)) {
+    const agg = new Map();
+    for (const p of arr(db, 'purchases')) {
+      const id = p.supplierId || '';
+      if (!id) continue;
+      const c = agg.get(id) || { total: 0, n: 0 };
+      c.total += numOf(p.total); c.n += 1;
+      agg.set(id, c);
+    }
+    if (!agg.size) return reply('🚚 لسه مفيش مشتريات مسجلة من موردين — سجّل أول أمر شراء وهيظهر الترتيب هنا.', 'supplier.top');
+    const supName = (id) => arr(db, 'suppliers').find((s) => s.id === id)?.name || 'مورد';
+    const ranked = [...agg.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 5);
+    return reply([`🚚 أكبر موردينك بحجم المشتريات:`, ...ranked.map(([id, v], i) => `${i + 1}. «${supName(id)}» — ${money(round2(v.total))} من ${num(v.n, 0)} أمر شراء`)].join('\n'), 'supplier.top', { actions: [{ type: 'navigate', view: 'people', label: 'فتح حسابات الموردين ←' }] });
+  }
+
+  if (/(^|\s)(شكرا|شكراً|مشكور|تسلمي|تمام كده|خلاص تمام|اوك|أوكي)(\s|!|\.|$)/.test(q) && q.length <= 30) {
+    return reply('🩷 العفو! أنا دايماً جاهزة — لو احتجت حاجة في محلك: مبيعات، مخزون، خزنة، آجل، أو تنفيذ إجراء، قولي على طول.', 'thanks');
   }
 
   if (productHit) return reply(productCard(productHit.e), 'product.card');

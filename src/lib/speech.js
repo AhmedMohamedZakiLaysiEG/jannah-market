@@ -91,6 +91,8 @@ export function polishForSpeech(content) {
     .replace(/٪|%/g, ' في المية')
     .replace(/[—–]/g, '، ')
     .replace(/\{[^}]*\}/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[*`~|]/g, ' ')
     .replace(/\s+/g, ' ');
   s = convertNumbersInText(s);
   return s.replace(/\s+/g, ' ').trim();
@@ -299,8 +301,18 @@ export const TTS_ENGINES = [
   { id: 'device', label: 'صوت الجهاز', icon: '🔊' },
 ];
 const ENGINE_KEY = 'jannah-tts-engine-v2';
+// ترحيل دائم 2.59: من اختار «قوقل» يدوياً قديماً (الصوت المسطح) يعود لـ«تلقائي ذكي» مرة واحدة —
+// لأن الاختيار القديم كان قفلاً كاملاً ويحبس الصوت الطبيعي للأبد؛ بعد الترحيل الاختيار اليدوي تفضيلٌ لا قفل.
+const ENGINE_MIGRATED_KEY = 'jannah-tts-engine-migrated-v3';
 export function getTtsEngine() {
-  try { const v = localStorage.getItem(ENGINE_KEY); return TTS_ENGINES.some((e) => e.id === v) ? v : 'auto'; } catch { return 'auto'; }
+  try {
+    if (!localStorage.getItem(ENGINE_MIGRATED_KEY)) {
+      try { localStorage.setItem(ENGINE_MIGRATED_KEY, '1'); } catch { }
+      if (localStorage.getItem(ENGINE_KEY) === 'google') localStorage.setItem(ENGINE_KEY, 'auto');
+    }
+    const v = localStorage.getItem(ENGINE_KEY);
+    return TTS_ENGINES.some((e) => e.id === v) ? v : 'auto';
+  } catch { return 'auto'; }
 }
 export function setTtsEngine(v) { try { localStorage.setItem(ENGINE_KEY, v); } catch { } }
 export function providerLabel(id) {
@@ -401,7 +413,15 @@ async function fetchWorkerSource(text, ratePct, pitchPct, voice, signal) {
 }
 
 function providerOrder(engine) {
-  if (engine && engine !== 'auto') return engine === 'device' ? [] : [engine];
+  if (engine === 'device') return [];
+  if (engine && engine !== 'auto') {
+    // الاختيار اليدوي «تفضيل أول» لا قفل: يبدأ بمحرك المستخدم ثم يكمل بسلسلة الجودة — فلا يعلق أبداً على صوت مسطح وحده
+    const pref = [];
+    const pp = (id) => { if (id && !pref.includes(id)) pref.push(id); };
+    if (TTS_WORKER_URL) pp('worker');
+    pp(engine); pp('gemini'); pp('vercel'); pp('google');
+    return pref.filter((id) => !isBroken(id));
+  }
   const order = [];
   const push = (id) => { if (id && !order.includes(id)) order.push(id); };
   if (TTS_WORKER_URL) push('worker');
