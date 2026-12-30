@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { answerLocal, buildContext, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { answerLocal, buildContext, proactiveInsights, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
 import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
@@ -139,6 +139,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
   });
   const [cloudInfo, setCloudInfo] = useState(null);
   const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
+  const insights = useMemo(() => (open ? proactiveInsights(db) : []), [open, db]);
   const [imageDraft, setImageDraft] = useState(null);
 
   const dbRef = useRef(db);
@@ -730,6 +731,17 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <button type="button" className="btn ghost sm" onClick={exportAllChats} title="تصدير كل المحادثات كنسخة احتياطية">⬇️ نسخ الكل</button>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>🛡️ {num(book.conversations.length, 0)} محادثة محفوظة تلقائياً</span>
             </div>
+
+            {!showChats && insights.length > 0 && (
+              <div className="asst-insights" aria-label="رؤى جنة الاستباقية اليوم">
+                <span className="asst-insights-h">👩‍💼 جنة اليوم</span>
+                {insights.map((ins, i) => (
+                  <button key={`${ins.ask}-${i}`} type="button" className="asst-insight-chip riseIn" style={{ animationDelay: `${0.06 * i}s` }} onClick={() => void send(ins.ask)} title={`اسأل جنة: ${ins.ask}`}>
+                    <span aria-hidden="true">{ins.icon}</span> {ins.text}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="assistant-messages">
               {showChats ? (

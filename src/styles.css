@@ -203,6 +203,10 @@ tr:hover td{background:#faf6ec}
 .asst-close{background:rgba(255,255,255,.16);color:#fff;border:0;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;flex:0 0 34px}
 .asst-close:hover{background:rgba(255,255,255,.3)}
 .asst-modes{padding:10px 12px 2px}
+.asst-insights{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--border);background:linear-gradient(135deg,var(--green-soft),transparent)}
+.asst-insights-h{font-size:12px;font-weight:800;color:var(--green);margin-inline-end:2px}
+.asst-insight-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--gold);border-radius:999px;padding:4px 10px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.asst-insight-chip:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(6,63,34,.18)}
 .assistant-messages{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px;background:#fbf8ef}
 .amsg{display:flex;flex-direction:column;max-width:92%}
 .amsg.user{align-self:flex-start;align-items:flex-start}

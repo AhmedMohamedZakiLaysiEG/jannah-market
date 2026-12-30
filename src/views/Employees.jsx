@@ -3,7 +3,7 @@ import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
 import { cashierKpis, posExceptions, labourProductivity } from '../lib/science.js';
-import { hashSecret, needsUpgrade, isLegacyHash } from '../lib/crypto.js';
+import { hashSecret, needsUpgrade, isLegacyHash, isV2Secret } from '../lib/crypto.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -93,7 +93,13 @@ export default function Employees({ db, mutate, notify, printDoc }) {
           <tbody>
             {db.employees.map((e, i) => (
               <tr key={e.id} style={{ animation: i < 16 ? `riseIn .4s var(--ease-out) ${0.03 * i}s backwards` : undefined, ...(e.active === false ? { opacity: .55 } : {}) }}>
-                <td><b>{e.name}</b></td><td><span className="badge">{e.role}</span></td><td>{e.shift}</td>
+                <td><b>{e.name}</b><div style={{ marginTop: 3 }}>{!e.pin
+                  ? <span className="badge red" title="هذا الموظف بلا PIN — لا يستطيع الدخول بقفل التطبيق، وعيّن له رقماً من تعديل بياناته">بدون PIN ⚠️</span>
+                  : isV2Secret(e.pin)
+                    ? <span className="badge ok" title="PIN مخزّن بتجزئة قوية مملّحة v2 (SHA-256 ×٢٠٬٠٠٠)">PIN قوي v2 🔐</span>
+                    : isLegacyHash(e.pin)
+                      ? <span className="badge warn" title="هاش تراثي — سيُرقّى تلقائياً إلى v2 عند دخول الموظف التالي">PIN تراثي — سيُرقّى عند الدخول</span>
+                      : <span className="badge warn" title="PIN مخزّن كنص تراثي — افتح تعديل الموظف واحفظه لترقيته فوراً إلى تجزئة قوية">PIN نصي تراثي ⚠️</span>}</div></td><td><span className="badge">{e.role}</span></td><td>{e.shift}</td>
                 <td dir="ltr" style={{ textAlign: 'right' }}>{e.phone}</td><td>{money(e.salary || 0)}</td><td>{e.hireDate ? fmtDate(e.hireDate) : '—'}</td>
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>
                 <td>

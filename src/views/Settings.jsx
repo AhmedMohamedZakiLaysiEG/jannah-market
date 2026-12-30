@@ -76,7 +76,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const SET_TABS = [
     { key: 'store', label: '🏪 المتجر والمظهر', count: 5 },
     { key: 'sync', label: '☁️ التزامن والنسخ الاحتياطي', count: 4 },
-    { key: 'security', label: '🔒 الأمان والاعتماد', count: 4 },
+    { key: 'security', label: '🔒 الأمان والاعتماد', count: 5 },
     { key: 'system', label: '⚙️ النظام والذكاء', count: 4 },
   ];
   const SET_SECTIONS = {
@@ -89,6 +89,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     otaSec: { tab: 'sync', title: 'تحديثات التطبيق التلقائية', desc: 'نسخة واحدة دائماً في أحدث إصدار عبر OTA', kws: 'تحديثات تطبيق تلقائية نسخة جديدة تنزيل ترقية apk' },
     backupSec: { tab: 'sync', title: 'النسخ الاحتياطي واستعادة البيانات', desc: 'نقاط استعادة وملفات نسخ كاملة', kws: 'نسخ احتياطي استعادة ملف تنزيل استيراد تصدير نقطة' },
     driveSec: { tab: 'sync', title: 'النسخ الاحتياطي التلقائي إلى Google Drive', desc: 'رفع دوري تلقائي لنسخك إلى درايف', kws: 'جوجل درايف سحابة رفع تلقائي google درايف' },
+    secScore: { tab: 'security', title: 'مؤشر الأمان المؤسسي', desc: 'درجة موزونة لجاهزية الضوابط الأمنية مع توصيات إصلاح فورية', kws: 'مؤشر أمان درجة حماية ضوابط تقييم أمني ثغرات توصيات' },
     appLock: { tab: 'security', title: 'قفل التطبيق برقم سري', desc: 'حماية فتح التطبيق برقم سري', kws: 'قفل رقم سري أمان حماية كلمة مرور' },
     managerSec: { tab: 'security', title: 'اعتماد المدير للعمليات الحساسة', desc: 'فصل مهام وحدود اعتماد مؤسسية', kws: 'اعتماد مدير خصومات مرتجعات موافقة صلاحية فصل مهام حدود' },
     roleSec: { tab: 'security', title: 'صلاحيات الأدوار — من يرى ماذا', desc: 'مصفوفة صلاحيات لكل دور وظيفي عند دخول الموظفين بـPIN', kws: 'صلاحيات أدوار rbac مصفوفة من يرى ماذا كاشير محاسب أمين مخزن موظف دخول pin وصول أقسام' },
@@ -205,6 +206,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       case 'backupSec': return { done: lastSnapAt > 0, label: lastSnapAt ? 'محفوظة' : 'لا نقاط بعد' };
       case 'driveSec': { const ok = Boolean(db.settings.lastDriveBackup); return { done: ok, label: ok ? 'آخر رفع محفوظ' : db.settings.driveClientId ? 'جاهز للرفع' : 'غير مربوط' }; }
       case 'appLock': return { done: pinActive, label: pinActive ? 'مفعّل' : 'معطّل' };
+      case 'secScore': return { done: secScoreData.score >= 80, label: `الأمان ${num(secScoreData.score, 0)}٪` };
       case 'managerSec': return { done: managerPinActive, label: managerPinActive ? 'مفعّل' : 'معطّل' };
       case 'roleSec': { const custom = JSON.stringify(normalizeRoleMatrix(db.settings.rolePermissions)) !== JSON.stringify(normalizeRoleMatrix(null)); return { done: custom ? true : null, label: custom ? 'مصفوفة مخصّصة' : 'الافتراضيات' }; }
       case 'auditSec': return { done: (db.auditLog || []).length > 0, label: `${num((db.auditLog || []).length, 0)} حدث` };
@@ -243,6 +245,23 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const secPendingRef = useRef(null);
   const guardSec = (fn) => { if (!currentEmp || !db.settings.managerPinHash) return fn(); secPendingRef.current = fn; setSecGate(true); };
   const pinStrength = (s) => !s ? 'غير مفعّل' : (isV2Secret(s) ? 'قوي — v2 (ملح عشوائي + ٢٠٬٠٠٠ تكرار SHA-256) ✓' : 'تراثي — يُرقّى تلقائياً إلى v2 عند أول تحقق ناجح');
+  // مؤشر الأمان المؤسسي (2.46): درجة موزونة ١٠٠ = ضوابط مكتملة، مع توصية لكل عامل ناقص
+  const secScoreData = useMemo(() => {
+    const s = db.settings;
+    let chainOk = false;
+    try { const v = verifyAuditChain(db.auditLog || []); chainOk = v.ok && v.checked > 0; } catch { }
+    const factors = [
+      { icon: '🔒', label: 'قفل التطبيق برقم سري', done: !!s.appPinHash, points: 20, sec: 'appLock', fix: 'فعّل رقم قفل التطبيق' },
+      { icon: '🔐', label: 'تجزئة قوية v2 لقفل التطبيق', done: !!s.appPinHash && isV2Secret(s.appPinHash), points: 10, sec: 'appLock', fix: 'هاش تراثي — سيُرقّى تلقائياً عند أول فتح ناجح' },
+      { icon: '👨‍💼', label: 'اعتماد المدير للعمليات الحساسة', done: !!s.managerPinHash, points: 20, sec: 'managerSec', fix: 'فعّل رقم اعتماد المدير (فصل مهام)' },
+      { icon: '🔐', label: 'تجزئة قوية v2 لاعتماد المدير', done: !!s.managerPinHash && isV2Secret(s.managerPinHash), points: 10, sec: 'managerSec', fix: 'سيُرقّى هاش المدير عند أول اعتماد ناجح' },
+      { icon: '⏱️', label: 'القفل التلقائي عند الخمول', done: Number(s.autoLockMinutes ?? 5) > 0, points: 10, sec: 'appLock', fix: 'فعّل القفل التلقائي عند الخمول' },
+      { icon: '📋', label: 'سلسلة التدقيق سليمة وموثقة', done: chainOk, points: 15, sec: 'auditSec', fix: 'راجع سلامة سلسلة التجزئة بسجل التدقيق' },
+      { icon: '🛡️', label: 'مصفوفة صلاحيات أدوار مخصصة', done: roleCustom, points: 10, sec: 'roleSec', fix: 'خصّص صلاحيات الأدوار بدل الافتراضيات' },
+      { icon: '💾', label: 'نقطة استعادة أو نسخ سحابي', done: (snapshots || []).length > 0 || !!s.lastDriveBackup, points: 5, sec: 'backupSec', fix: 'أنشئ نقطة استعادة الآن من مركز النسخ' },
+    ];
+    return { factors, score: factors.reduce((a, f) => a + (f.done ? f.points : 0), 0) };
+  }, [db.settings, db.auditLog, snapshots, roleCustom]);
   const applyPin = () => guardSec(() => {
     if (pinActive && !verifySecret(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
     if (!pinForm.next || pinForm.next.length < 4) return notify('الرقم السري الجديد يجب أن يكون ٤ أرقام/حروف على الأقل', 'err');
@@ -314,7 +333,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       `المزامنة السحابية: ${sync?.info?.enabled ? 'مفعّلة وتلقائية دائمة' : 'غير مفعّلة'}`, `حجم البيانات المحلي: ${num(dbSizeMB, 2)} MB`,
       `آخر نقطة استعادة: ${lastSnapAt ? fmtDateTime(new Date(lastSnapAt).toISOString()) : 'لا توجد بعد'}`, '',
       '── الأمان والحوكمة ──',
-      `قفل التطبيق برقم سري: ${pinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.appPinHash)}`, `اعتماد المدير (Maker-Checker): ${managerPinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.managerPinHash)}`, `القفل التلقائي عند الخمول: ${Number(db.settings.autoLockMinutes ?? 5) > 0 ? `كل ${Number(db.settings.autoLockMinutes ?? 5)} دقيقة` : 'معطّل'}`, `قفل مؤقت ضد التخمين بعد ٥ محاولات فاشلة (تصاعدي حتى ${num(Number(db.settings.lockoutMaxSec) || 300, 0)} ثانية)`,
+      `قفل التطبيق برقم سري: ${pinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.appPinHash)}`, `اعتماد المدير (Maker-Checker): ${managerPinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.managerPinHash)}`, `القفل التلقائي عند الخمول: ${Number(db.settings.autoLockMinutes ?? 5) > 0 ? `كل ${Number(db.settings.autoLockMinutes ?? 5)} دقيقة` : 'معطّل'}`, `مؤشر الأمان المؤسسي: ${num(secScoreData.score, 0)}٪`, `قفل مؤقت ضد التخمين بعد ٥ محاولات فاشلة (تصاعدي حتى ${num(Number(db.settings.lockoutMaxSec) || 300, 0)} ثانية)`,
       `صلاحيات الأدوار: ${roleCustom ? 'مصفوفة مخصّصة' : 'افتراضية'}`, `أحداث سجل التدقيق الموثّقة: ${num((db.auditLog || []).length, 0)}`, '',
       '── جاهزية الإعدادات الأساسية ──',
       ...readinessItems.map((it) => `${it.done === true ? '[✓]' : '[ ]'} ${it.label}`),
@@ -908,6 +927,28 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <Field label="كلفة حيازة المخزون السنوية (٪ من قيمة التكلفة)"><input className="input" type="number" min="1" max="100" value={planForm.holdingPct} onChange={(e) => setPlanForm({ ...planForm, holdingPct: e.target.value })} /></Field>
             </div>
             <button type="button" className={`btn sm${savedFlash === 'plan' ? ' saved-ok' : ''}`} onClick={savePlan}>{savedFlash === 'plan' ? '✅ تم الحفظ' : '💾 حفظ قيم التخطيط'}</button>
+          </div>
+      )}
+      {secVisible('secScore') && (
+<div id={"setsec-secScore"} data-set-section="secScore" className="card set-card riseIn" style={{ marginBottom: 0 }}>
+            <h3><span className="set-sec-ic" aria-hidden="true">🛡️</span> <span>مؤشر الأمان المؤسسي</span></h3>
+            <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              <div className="ready-ring" style={{ '--ready-pct': secScoreData.score }} role="img" aria-label={`مؤشر الأمان المؤسسي ${num(secScoreData.score, 0)} بالمئة`}>
+                <b key={secScoreData.score} className="ready-num">{num(secScoreData.score, 0)}٪</b><small>أمان</small>
+              </div>
+              <div className="set-posture" style={{ flex: 1, minWidth: 260 }} aria-label="عوامل مؤشر الأمان">
+                {secScoreData.factors.map((f) => (
+                  <button key={f.label} type="button" className={`posture-tile${f.done ? ' ok' : ' warn'}`} onClick={() => jumpToSection(f.sec)} title={`${f.label}: ${f.done ? 'مكتمل' : f.fix} — اضغط للانتقال`}>
+                    <span className="posture-ic" aria-hidden="true">{f.done ? '✅' : f.icon}</span>
+                    <span className="posture-tx"><b>{f.label}</b><small>{f.done ? `${num(f.points, 0)} نقطة مكتملة` : f.fix}</small></span>
+                    <span className={`posture-dot${f.done ? '' : ' todo'}`} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '8px 0 0', lineHeight: 1.9 }}>
+              درجة موزونة من ١٠٠ تقيس جاهزية الضوابط المؤسسية لمتجرك: أقفال التطبيق والاعتماد، قوة التجزئة، القفل التلقائي، سلامة سلسلة التدقيق، تخصيص الصلاحيات، ووجود نسخ استعادة. كل عامل ناقص يعرض التوصية — واضغطه للانتقال الفوري لإصلاحه.
+            </p>
           </div>
       )}
       {secVisible('appLock') && (
