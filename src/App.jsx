@@ -978,10 +978,11 @@ export default function App() {
   return (
     <div className={`app-shell${navCollapsed ? ' collapsed' : ''}`} data-view={view}>
       <div className="scroll-progress anim" ref={progressRef} aria-hidden="true" />
+      <div className={`ambient ambient-${view}`} aria-hidden="true"><span className="ambient-orb o1" /><span className="ambient-orb o2" /><span className="ambient-orb o3" /></div>
       <a className="skip-link" href="#main-content">تخطَّ إلى المحتوى الرئيسي ⏭️</a>
       <aside className="sidebar">
         <div className="brand">
-          <div className="logo"><img src="./logo.png" alt="جنة ماركت" /></div>
+          <div className="logo"><img src="./logo.png" alt="جنة ماركت" /><span className="brand-live" aria-hidden="true" /></div>
           <div className="brand-txt">
             <h1>{db.settings.storeName || 'جنة ماركت'}</h1>
             <small>نظام إدارة السوبر ماركت المتكامل</small>
@@ -1127,9 +1128,9 @@ export default function App() {
                 </div>
               </div>
             )}
-            <div className="menu-grid">
-              {NAV.filter((n) => canView(n.id)).map((n) => (
-                <button type="button" key={n.id} className={`menu-item ${view === n.id && n.id !== 'assistant' ? 'on' : ''}`} onClick={() => { setMenuOpen(false); if (n.id === 'assistant') setAssistantOpen(true); else go(n.id); }}>
+            <div className="menu-grid stagger">
+              {NAV.filter((n) => canView(n.id)).map((n, i) => (
+                <button type="button" key={n.id} className={`menu-item riseIn ${view === n.id && n.id !== 'assistant' ? 'on' : ''}`} style={{ animationDelay: `${Math.min(0.04 * i, 0.4)}s` }} onClick={() => { setMenuOpen(false); if (n.id === 'assistant') setAssistantOpen(true); else go(n.id); }}>
                   <span className="mic">{n.icon}</span>
                   <span>{n.label}</span>
                   {badges[n.id] > 0 && <span className="mbadge">{badges[n.id]}</span>}
@@ -1166,10 +1167,10 @@ export default function App() {
                   else if (e.key === 'Enter') { e.preventDefault(); choosePaletteItem(paletteItems[paletteIndex]); }
                 }} aria-label="بحث شامل" />
             </div>
-            <div className="palette-list">
+            <div className="palette-list stagger">
               {paletteItems.length === 0 && <div style={{ padding: '18px 10px', textAlign: 'center', color: 'var(--muted)' }}>لا نتائج — جرّب اسماً آخر 🌿</div>}
               {paletteItems.map((it, i) => (
-                <button type="button" key={it.kind + it.id} className={`palette-item${i === paletteIndex ? ' sel' : ''}`} onMouseEnter={() => setPaletteIndex(i)} onClick={() => choosePaletteItem(it)}>
+                <button type="button" key={it.kind + it.id} className={`palette-item riseIn${i === paletteIndex ? ' sel' : ''}`} style={{ animationDelay: `${Math.min(0.03 * i, 0.3)}s` }} onMouseEnter={() => setPaletteIndex(i)} onClick={() => choosePaletteItem(it)}>
                   <span className="palette-ic" aria-hidden="true">{it.icon}</span><span className="palette-t">{it.title}</span><span className="ph">{it.hint}</span>
                 </button>
               ))}

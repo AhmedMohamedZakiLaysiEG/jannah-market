@@ -188,12 +188,12 @@ export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
         <p style={{ color: 'var(--muted)', fontSize: 13.5, lineHeight: 1.8, margin: '8px 0 14px' }}>
           إدارة علمية مش تخمين: المؤشرات دي بتقيس صحة كل قرار — التسعير، الشراء، المخزون، التحصيل. القيم المرجعية المكتوبة تحت كل مؤشر هي استرشادية لمتاجر البقالة والسوبر ماركت، و«جنة» بتربطها ببيانات محلك في تحليلها الدوري.
         </p>
-        <div className="grid g3" style={{ marginBottom: 12 }}>
-          <Stat label="هامش الربح الإجمالي (٣٠ يوم)" value={kpis.marginPct30 != null ? `${num(kpis.marginPct30, 1)}٪` : '—'} hint="الربح ÷ صافي المبيعات بدون الضريبة · النموذجي للبقالة ١٥–٢٥٪" icon="📈" />
-          <Stat label="دوران المخزون / سنة" value={kpis.turnover != null ? `${num(kpis.turnover, 1)} مرة` : '—'} hint={`تكلفة المبيعات ÷ المخزون · المستهدف ٨–١٢ مرة${kpis.daysSupply ? ` · تغطية ${num(kpis.daysSupply, 0)} يوم` : ''}`} icon="🔄" cls="gold" />
-          <Stat label="عائد المخزون GMROI" value={kpis.gmroi != null ? num(kpis.gmroi, 2) : '—'} hint="إجمالي الربح السنوي ÷ قيمة المخزون · أكتر من ٢ يعني المخزون بيشتغل" icon="💹" cls="blue" />
-          <Stat label="نسبة البضاعة الراكدة" value={`${num(kpis.deadRatioPct || 0, 1)}٪`} hint="راكد فوق شهر ÷ إجمالي قيمة المخزون · المستهدف أقل من ١٠٪" icon="🐌" cls="red" />
-          <Stat label="أيام تحصيل الآجل" value={kpis.collectDays != null ? `${num(kpis.collectDays, 0)} يوم` : '—'} hint="مستحقات العملاء ÷ متوسط مبيعات اليوم · الأقل أفضل للسيولة" icon="⏳" />
+        <div className="grid g3 stagger" style={{ marginBottom: 12 }}>
+          <Stat label="هامش الربح الإجمالي (٣٠ يوم)" value={kpis.marginPct30 != null ? `${num(kpis.marginPct30, 1)}٪` : '—'} hint="الربح ÷ صافي المبيعات بدون الضريبة · النموذجي للبقالة ١٥–٢٥٪" icon="📈" cls="riseIn" />
+          <Stat label="دوران المخزون / سنة" value={kpis.turnover != null ? `${num(kpis.turnover, 1)} مرة` : '—'} hint={`تكلفة المبيعات ÷ المخزون · المستهدف ٨–١٢ مرة${kpis.daysSupply ? ` · تغطية ${num(kpis.daysSupply, 0)} يوم` : ''}`} icon="🔄" cls="gold riseIn" />
+          <Stat label="عائد المخزون GMROI" value={kpis.gmroi != null ? num(kpis.gmroi, 2) : '—'} hint="إجمالي الربح السنوي ÷ قيمة المخزون · أكتر من ٢ يعني المخزون بيشتغل" icon="💹" cls="blue riseIn" />
+          <Stat label="نسبة البضاعة الراكدة" value={`${num(kpis.deadRatioPct || 0, 1)}٪`} hint="راكد فوق شهر ÷ إجمالي قيمة المخزون · المستهدف أقل من ١٠٪" icon="🐌" cls="red riseIn" />
+          <Stat label="أيام تحصيل الآجل" value={kpis.collectDays != null ? `${num(kpis.collectDays, 0)} يوم` : '—'} hint="مستحقات العملاء ÷ متوسط مبيعات اليوم · الأقل أفضل للسيولة" icon="⏳" cls="riseIn" />
           <Stat label="نقطة التعادل الشهرية (تقريبي)" value={kpis.breakEvenMonth ? money(kpis.breakEvenMonth) : '—'} hint="مصروفات الشهر ÷ هامش الربح · المبيعات الصافية اللازمة شهرياً لتغطيتها" icon="⚖️" cls="gold" />
         </div>
         {(() => {

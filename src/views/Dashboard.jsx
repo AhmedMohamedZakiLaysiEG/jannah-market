@@ -88,7 +88,7 @@ export default function Dashboard({ db, go, askJanna }) {
           </div>
         </div>
       )}
-      <div className="grid g4 dash-stats" style={{ marginBottom: 16 }}>
+      <div className="grid g4 dash-stats stagger" style={{ marginBottom: 16 }}>
         <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" spark={data.sparkSales} />
         <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" spark={data.sparkProfit} />
         <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
@@ -196,8 +196,8 @@ export default function Dashboard({ db, go, askJanna }) {
             <table>
               <thead><tr><th>رقم</th><th>الوقت</th><th>الدفع</th><th>الإجمالي</th></tr></thead>
               <tbody>
-                {data.lastSales.map((s) => (
-                  <tr key={s.id}><td><b>{s.invoiceNo}</b></td><td>{fmtDate(s.date)}</td><td>{s.payment}</td><td><b>{money(s.total)}</b></td></tr>
+                {data.lastSales.map((s, i) => (
+                  <tr key={s.id} style={{ animation: `riseIn .4s var(--ease-out) ${0.04 * i}s backwards` }}><td><b>{s.invoiceNo}</b></td><td>{fmtDate(s.date)}</td><td>{s.payment}</td><td><b>{money(s.total)}</b></td></tr>
                 ))}
                 {data.lastSales.length === 0 && <tr><td colSpan={4}><Empty text="لا فواتير بعد" /></td></tr>}
               </tbody>
@@ -228,7 +228,7 @@ export default function Dashboard({ db, go, askJanna }) {
 
       <div className="card" style={{ marginTop: 16 }}>
         <h3><span className="acc-ic" aria-hidden="true">⚡</span> <span>إجراءات سريعة</span></h3>
-        <div className="row qa-grid">
+        <div className="row qa-grid stagger">
           <button type="button" className="btn qa-btn" onClick={() => go('pos')}>🛒 فتح الكاشير POS</button>
           <button type="button" className="btn gold qa-btn" onClick={() => go('purchases')}>➕ استلام بضاعة / أمر شراء</button>
           <button type="button" className="btn ghost qa-btn" onClick={() => go('products')}>📦 إضافة صنف جديد</button>

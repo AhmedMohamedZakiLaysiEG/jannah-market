@@ -125,11 +125,11 @@ export default function Finance({ db, mutate, notify }) {
 
   return (
     <div>
-      <div className="grid g4" style={{ marginBottom: 16 }}>
-        <Stat label="رصيد الخزنة الآن (نقدي)" value={money(stats.balance)} hint={`منها مبيعات نقدية صافية ${money(stats.cashSales)}`} icon="💰" cls="gold" />
-        <Stat label="دفعات واردة من العملاء" value={money(stats.custIn)} hint="سداد آجل سابق" icon="👥" cls="blue" />
-        <Stat label="مدفوعات للموردين" value={money(stats.supOut)} hint="من الخزنة" icon="🚚" />
-        <Stat label="مصروفات هذا الشهر" value={money(stats.expMonth)} hint={`إيرادات أخرى: ${money(stats.incMonth)}`} icon="🧾" cls="red" />
+      <div className="grid g4 stagger" style={{ marginBottom: 16 }}>
+        <Stat label="رصيد الخزنة الآن (نقدي)" value={money(stats.balance)} hint={`منها مبيعات نقدية صافية ${money(stats.cashSales)}`} icon="💰" cls="gold riseIn" />
+        <Stat label="دفعات واردة من العملاء" value={money(stats.custIn)} hint="سداد آجل سابق" icon="👥" cls="blue riseIn" />
+        <Stat label="مدفوعات للموردين" value={money(stats.supOut)} hint="من الخزنة" icon="🚚" cls="riseIn" />
+        <Stat label="مصروفات هذا الشهر" value={money(stats.expMonth)} hint={`إيرادات أخرى: ${money(stats.incMonth)}`} icon="🧾" cls="red riseIn" />
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

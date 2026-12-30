@@ -452,11 +452,11 @@ export default function Products({ db, mutate, notify, printDoc }) {
 
       {card360 && (
         <Modal title={`📋 كارت الصنف — ${card360.product.icon || '📦'} ${card360.product.name}`} sub="الخط الزمني الموحد من كل مستندات المتجر: فواتير بيع ومرتجعات، أوامر شراء، وتسويات مخزون" onClose={() => setCardFor(null)} wide>
-          <div className="grid g4" style={{ marginBottom: 12 }}>
-            <div className="stat"><div className="lbl">إجمالي المبيعات</div><div className="val">{num(card360.soldQty, 1)}</div><div className="hint">وحدة عبر كل الفواتير</div></div>
-            <div className="stat"><div className="lbl">إجمالي المشتريات</div><div className="val">{num(card360.boughtQty, 1)}</div><div className="hint">وحدة عبر أوامر الشراء</div></div>
-            <div className="stat gold"><div className="lbl">المخزون الحالي</div><div className="val">{num(card360.product.stock, 1)}</div><div className="hint">بالتكلفة {money((Number(card360.product.stock) || 0) * (Number(card360.product.cost) || 0))}</div></div>
-            <div className="stat"><div className="lbl">أحداث بالكارت</div><div className="val">{num(card360.events, 0)}</div><div className="hint">يُعرض آخر ٦٠ حدثاً بالجدول</div></div>
+          <div className="grid g4 stagger" style={{ marginBottom: 12 }}>
+            <div className="stat riseIn"><div className="lbl">إجمالي المبيعات</div><div className="val">{num(card360.soldQty, 1)}</div><div className="hint">وحدة عبر كل الفواتير</div></div>
+            <div className="stat riseIn"><div className="lbl">إجمالي المشتريات</div><div className="val">{num(card360.boughtQty, 1)}</div><div className="hint">وحدة عبر أوامر الشراء</div></div>
+            <div className="stat gold riseIn"><div className="lbl">المخزون الحالي</div><div className="val">{num(card360.product.stock, 1)}</div><div className="hint">بالتكلفة {money((Number(card360.product.stock) || 0) * (Number(card360.product.cost) || 0))}</div></div>
+            <div className="stat riseIn"><div className="lbl">أحداث بالكارت</div><div className="val">{num(card360.events, 0)}</div><div className="hint">يُعرض آخر ٦٠ حدثاً بالجدول</div></div>
           </div>
           {card360.priceHistory.length > 0 && (
             <div style={{ marginBottom: 12 }}>

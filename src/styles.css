@@ -2357,3 +2357,140 @@ img.logo,.logo img,.brand .logo{filter:drop-shadow(0 4px 10px rgba(6,63,34,.18))
 .asst-avatar{box-shadow:0 6px 16px rgba(0,0,0,.22)}
 @keyframes fabIn{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes typingDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
+
+/* ==========================================================================
+   3.1 — الذكاء البيئي، التركيز، التفاعل العميق، التدفق المتكامل
+   ========================================================================== */
+/* ------------------------------------------------------------ 3.1.0 ambient */
+.ambient{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;opacity:.9}
+.ambient-orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.5;will-change:transform}
+.ambient .o1{width:46vmax;height:46vmax;left:-12vmax;top:-14vmax;background:radial-gradient(circle,var(--amb-c1,rgba(20,146,79,.32)),transparent 66%);animation:ambientDrift1 32s ease-in-out infinite alternate}
+.ambient .o2{width:40vmax;height:40vmax;right:-12vmax;top:8vmax;background:radial-gradient(circle,var(--amb-c2,rgba(201,162,39,.28)),transparent 66%);animation:ambientDrift2 38s ease-in-out infinite alternate}
+.ambient .o3{width:38vmax;height:38vmax;left:28vmax;bottom:-16vmax;background:radial-gradient(circle,var(--amb-c3,rgba(11,107,58,.24)),transparent 66%);animation:ambientDrift3 44s ease-in-out infinite alternate}
+@keyframes ambientDrift1{from{transform:translate(0,0) scale(1)}to{transform:translate(8vmax,6vmax) scale(1.12)}}
+@keyframes ambientDrift2{from{transform:translate(0,0) scale(1.05)}to{transform:translate(-7vmax,5vmax) scale(.92)}}
+@keyframes ambientDrift3{from{transform:translate(0,0) scale(.95)}to{transform:translate(6vmax,-6vmax) scale(1.1)}}
+/* view-aware accent harmony — environment responds to the view */
+.ambient-dashboard{--amb-c1:rgba(20,146,79,.34);--amb-c2:rgba(201,162,39,.3);--amb-c3:rgba(11,107,58,.26)}
+.ambient-pos{--amb-c1:rgba(13,148,136,.34);--amb-c2:rgba(16,185,129,.28);--amb-c3:rgba(6,95,70,.26)}
+.ambient-sales{--amb-c1:rgba(244,63,94,.26);--amb-c2:rgba(201,162,39,.28);--amb-c3:rgba(136,19,55,.2)}
+.ambient-products{--amb-c1:rgba(79,70,229,.3);--amb-c2:rgba(59,130,246,.26);--amb-c3:rgba(37,99,235,.2)}
+.ambient-inventory{--amb-c1:rgba(245,158,11,.3);--amb-c2:rgba(234,88,12,.24);--amb-c3:rgba(180,83,9,.2)}
+.ambient-purchases{--amb-c1:rgba(139,92,246,.3);--amb-c2:rgba(109,40,217,.24);--amb-c3:rgba(91,33,182,.2)}
+.ambient-people{--amb-c1:rgba(20,164,139,.32);--amb-c2:rgba(13,148,136,.26);--amb-c3:rgba(15,118,110,.22)}
+.ambient-employees{--amb-c1:rgba(14,165,233,.3);--amb-c2:rgba(56,189,248,.24);--amb-c3:rgba(2,132,199,.2)}
+.ambient-treasury{--amb-c1:rgba(201,162,39,.34);--amb-c2:rgba(20,146,79,.26);--amb-c3:rgba(180,83,9,.22)}
+.ambient-reports{--amb-c1:rgba(99,102,241,.3);--amb-c2:rgba(79,70,229,.26);--amb-c3:rgba(67,56,202,.2)}
+.ambient-settings{--amb-c1:rgba(100,116,139,.3);--amb-c2:rgba(139,92,246,.26);--amb-c3:rgba(71,85,105,.2)}
+.ambient-assistant{--amb-c1:rgba(192,132,252,.3);--amb-c2:rgba(168,85,247,.26);--amb-c3:rgba(157,23,77,.2)}
+html[data-theme="dark"] .ambient-orb{opacity:.42}
+
+/* ------------------------------------------------------- 3.1.1 focus-first */
+:focus-visible{outline:none}
+.btn:focus-visible,.nav-collapse-btn:focus-visible,.side-status:focus-visible,.sync-chip:focus-visible,.theme-chip:focus-visible,.bb-btn:focus-visible,.menu-item:focus-visible,.set-quick-btn:focus-visible,.set-preset-chip:focus-visible,.set-result-chip:focus-visible,.j-node:focus-visible,.pos-item:focus-visible,.cart-row button:focus-visible,.set-index-item:focus-visible,.set-card button:focus-visible,.card:focus-within{box-shadow:0 0 0 3px rgba(201,162,39,.55),0 0 0 6px rgba(20,146,79,.28);transition:box-shadow .15s var(--ease-out)}
+.skip-link:focus-visible{top:8px;left:8px;z-index:9999;box-shadow:0 0 0 3px var(--gold),0 12px 24px rgba(0,0,0,.3)}
+.nav button:focus-visible{transform:translateX(3px)}
+
+/* --------------------------------------------------- 3.1.2 micro-interact */
+/* buttons: hover glow (لا نعيد تعريف ::after — طبقة 3.0 تستخدمه لشريط الضياء المنحرف) */
+.btn{position:relative;isolation:isolate}
+.btn.gold:hover{box-shadow:0 10px 26px -8px rgba(201,162,39,.55)}
+.btn:active{transform:scale(.97)}
+/* cards: hover lift (لا نعيد تعريف ::before — طبقة 3.0 تستخدمها لقناع الحدّ المتدرج) */
+.card{position:relative;transition:transform .25s var(--ease-out),box-shadow .25s var(--ease-out),border-color .25s}
+.card:hover{box-shadow:0 18px 44px -16px rgba(6,63,34,.34),0 0 0 1px rgba(20,146,79,.12)}
+/* nav active: عمق إضافي (لا نعيد تعريف ::after — 3.0 تستخدمه للمؤشر الذهبي العمودي) */
+.nav button.active{box-shadow:inset 0 0 0 1px rgba(20,146,79,.25)}
+/* badges: layered pulse */
+.badge{position:relative}
+.badge::before{content:"";position:absolute;inset:-2px;border-radius:inherit;background:radial-gradient(circle,rgba(20,146,79,.35),transparent 70%);z-index:-1;animation:badgeGlow 2.4s ease-in-out infinite}
+@keyframes badgeGlow{0%,100%{opacity:.4}50%{opacity:.9}}
+/* stat tiles: hover focus depth */
+.stat-tile:hover,.Stat:hover{transform:translateY(-3px)}
+/* progress bars: shimmer track */
+.progress{position:relative;overflow:hidden}
+.progress>span{position:relative}
+.progress>span::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);transform:translateX(-100%);animation:progShine2 2.8s linear infinite}
+@keyframes progShine2{to{transform:translateX(100%)}}
+
+/* ------------------------------------------------------- 3.1.3 flow/integr */
+/* view transition: sweep glow on mount */
+.view-anim{position:relative}
+.view-anim::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:linear-gradient(110deg,transparent 30%,rgba(20,146,79,.12) 50%,transparent 70%);transform:translateX(-60%);animation:viewSweep .9s var(--ease-out) forwards}
+@keyframes viewSweep{to{transform:translateX(60%);opacity:0}}
+.view-anim>*{position:relative;z-index:1}
+/* scroll progress: gradient + glow (الشريط يُحرّك بـtransform:scaleX — لا width) */
+.scroll-progress{background:linear-gradient(90deg,var(--green),var(--gold));box-shadow:0 0 12px rgba(201,162,39,.6);transition:transform .1s linear,opacity .3s}
+/* bottom bar: عمق للنشط (لا نعيد تعريف ::after — 3.0 تستخدمه للمؤشر العلوي) */
+.bb-btn.on{position:relative}
+.bb-pos-wrap.on{box-shadow:0 0 0 2px rgba(20,146,79,.3),0 12px 26px -10px rgba(20,146,79,.4)}
+/* palette/menu: depth glow */
+.palette-backdrop{backdrop-filter:blur(8px)}
+/* topbar glass: طبقة 3.0 تغطي الشريط السفلي — لا نعيد تعريف ::after هنا */
+/* section headers: count-in */
+.card h3{position:relative}
+/* assistant: deeper aurora + glow link */
+.assistant-panel{position:relative}
+
+/* ------------------------------------------------ 3.1.4 mobile depth */
+@media (max-width:860px){
+  .ambient .o1{width:70vmax;height:70vmax}
+  .ambient .o2{width:60vmax;height:60vmax}
+  .ambient .o3{width:55vmax;height:55vmax}
+  .card:hover{transform:none}
+  .btn::after{display:none}
+  .btn:active{transform:scale(.97)}
+  .nav button:focus-visible{transform:none}
+  /* larger touch targets */
+  .sync-chip{min-height:40px}
+  .bb-btn{min-height:54px}
+}
+/* -------------------------------------------------- 3.1.5 safety */
+@media (prefers-reduced-motion:reduce){
+  .ambient-orb,.nav button.active::after,.progress>span::after,.glass-top::after,.view-anim::before,.badge::before{animation:none !important}
+}
+@media print{
+  .ambient,.view-anim::before,.card::before,.btn::after,.nav button.active::after,.glass-top::after,.progress>span::after,.badge::before{display:none !important}
+}
+
+/* -------------------------------------------- 3.1.6 live pulse & depth */
+/* brand live indicator */
+.brand-live{position:absolute;right:-3px;bottom:-3px;width:12px;height:12px;border-radius:50%;background:var(--ok);border:2px solid var(--card);box-shadow:0 0 0 0 rgba(34,197,94,.5);animation:livePulse 2.4s var(--ease-out) infinite;z-index:2}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 9px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.logo{position:relative}
+/* inputs & selects: focus depth (مستخدمة فعلاً في التطبيق) */
+.input,.select,textarea{transition:border-color .2s,box-shadow .2s,background .2s}
+.input:focus,.select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(201,162,39,.25),0 0 0 1px var(--green)}
+.input:hover,.select:hover,textarea:hover{border-color:var(--green)}
+/* table depth */
+table tbody tr{transition:background .15s,transform .15s}
+table tbody tr:hover{background:var(--green-light);transform:translateX(2px)}
+table tbody tr:hover td{box-shadow:inset 3px 0 0 var(--green)}
+.tbl-wrap{overflow-x:auto}
+.tbl-wrap::-webkit-scrollbar{height:9px}
+/* stat cards depth (لا نعيد تعريف ::after — طبقة 3.0 تستخدمها للشريط العلوي) */
+.stat{transition:transform .25s var(--ease-out),box-shadow .25s}
+.stat:hover{transform:translateY(-3px);box-shadow:0 14px 32px -14px rgba(6,63,34,.3)}
+/* empty state depth */
+.empty{position:relative}
+.empty::before{content:"";position:absolute;inset:-20px;z-index:-1;background:radial-gradient(circle,var(--green-light),transparent 70%);opacity:.5;pointer-events:none}
+/* to-top: طبقة 3.0 تغطي العمق — لا نعرّف هنا */
+/* palette search input glow */
+.palette input{transition:box-shadow .2s}
+.palette input:focus{box-shadow:0 0 0 3px rgba(201,162,39,.3),0 0 24px rgba(20,146,79,.15)}
+/* breadcrumb active depth */
+.crumb{position:relative}
+.crumb span:first-child{position:relative}
+.crumb span:first-child::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;background:linear-gradient(90deg,var(--green),transparent);border-radius:2px;opacity:.6}
+/* mobile brand live */
+@media (max-width:860px){
+  .brand-live{width:10px;height:10px}
+  .stat:hover{transform:none}
+  table tbody tr:hover{transform:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .brand-live{animation:none}
+}
+@media print{
+  .brand-live,.stat::after,.empty::before{display:none !important}
+}

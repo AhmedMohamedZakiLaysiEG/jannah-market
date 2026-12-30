@@ -101,10 +101,10 @@ export default function Sales({ db, mutate, notify, printDoc }) {
 
   return (
     <div>
-      <div className="grid g3" style={{ marginBottom: 16 }}>
-        <div className="stat"><div className="lbl">صافي مبيعات اليوم</div><div className="val">{money(todayNet)}</div><div className="hint">بعد خصم المرتجعات</div></div>
-        <div className="stat gold"><div className="lbl">إجمالي الفواتير المعروضة</div><div className="val">{num(filtered.length, 0)}</div><div className="hint">بيع ومرتجعات</div></div>
-        <div className="stat red"><div className="lbl">مرتجعات مسجلة</div><div className="val">{num(returnsCount, 0)}</div><div className="hint">تُعيد البضاعة للمخزون تلقائياً</div></div>
+      <div className="grid g3 stagger" style={{ marginBottom: 16 }}>
+        <div className="stat riseIn"><div className="lbl">صافي مبيعات اليوم</div><div className="val">{money(todayNet)}</div><div className="hint">بعد خصم المرتجعات</div></div>
+        <div className="stat gold riseIn"><div className="lbl">إجمالي الفواتير المعروضة</div><div className="val">{num(filtered.length, 0)}</div><div className="hint">بيع ومرتجعات</div></div>
+        <div className="stat red riseIn"><div className="lbl">مرتجعات مسجلة</div><div className="val">{num(returnsCount, 0)}</div><div className="hint">تُعيد البضاعة للمخزون تلقائياً</div></div>
       </div>
 
       <div className="card">

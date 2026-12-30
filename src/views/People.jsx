@@ -229,11 +229,11 @@ export default function People({ db, mutate, notify }) {
           <p style={{ fontSize: 13, color: 'var(--muted)', marginTop: 0, lineHeight: 1.9 }}>
             نقارن أيام «آخر شراء» بالفاصل المعتاد بين مشتريات كل عميل: من تجاوز ضعفي فاصلته المعتاد فهو غالباً غادر دون إخبارك — استرجعه برسالة قبل أن يعتاد منافسك.
           </p>
-          <div className="grid g4" style={{ marginBottom: 12 }}>
-            <div className="stat"><div className="lbl">عملاء لديهم نقاط</div><div className="val">{num(loyalty.members, 0)}</div><div className="hint">من {num(loyalty.customers, 0)} عميل مسجل</div></div>
-            <div className="stat gold"><div className="lbl">نقاط قائمة لم تُستبدل</div><div className="val">{num(loyalty.outstandingPoints, 0)}</div><div className="hint">التزام مستقبلي على المتجر</div></div>
-            <div className="stat"><div className="lbl">قيمة الالتزام بالنقاط</div><div className="val">{money(loyalty.liabilityValue)}</div><div className="hint">النقاط × قيمة النقطة بالإعدادات</div></div>
-            <div className="stat"><div className="lbl">معدل استبدال النقاط</div><div className="val">{loyalty.redemptionRate == null ? '—' : `${num(loyalty.redemptionRate, 1)}٪`}</div><div className="hint">المُستبدل ÷ المُكتسب تاريخياً</div></div>
+          <div className="grid g4 stagger" style={{ marginBottom: 12 }}>
+            <div className="stat riseIn"><div className="lbl">عملاء لديهم نقاط</div><div className="val">{num(loyalty.members, 0)}</div><div className="hint">من {num(loyalty.customers, 0)} عميل مسجل</div></div>
+            <div className="stat gold riseIn"><div className="lbl">نقاط قائمة لم تُستبدل</div><div className="val">{num(loyalty.outstandingPoints, 0)}</div><div className="hint">التزام مستقبلي على المتجر</div></div>
+            <div className="stat riseIn"><div className="lbl">قيمة الالتزام بالنقاط</div><div className="val">{money(loyalty.liabilityValue)}</div><div className="hint">النقاط × قيمة النقطة بالإعدادات</div></div>
+            <div className="stat riseIn"><div className="lbl">معدل استبدال النقاط</div><div className="val">{loyalty.redemptionRate == null ? '—' : `${num(loyalty.redemptionRate, 1)}٪`}</div><div className="hint">المُستبدل ÷ المُكتسب تاريخياً</div></div>
           </div>
           {churnThreats.length === 0 ? <Empty icon="💚" text="لا مؤشرات تسرب حالياً — عملاؤك في مواعيدهم المعتادة" /> : (
             <div className="tbl-wrap" style={{ maxHeight: 340, overflowY: 'auto' }}>

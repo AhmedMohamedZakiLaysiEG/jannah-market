@@ -123,11 +123,11 @@ export default function Inventory({ db, mutate, notify }) {
 
   return (
     <div>
-      <div className="grid g4" style={{ marginBottom: 16 }}>
-        <Stat label="إجمالي الوحدات بالمخزون" value={num(stats.units, 0)} icon="📦" />
-        <Stat label="قيمة المخزون بالتكلفة" value={money(stats.valueCost)} icon="🏭" cls="blue" />
-        <Stat label="أصناف نافدة / منخفضة" value={`${stats.out} / ${stats.low}`} hint="تحتاج إعادة طلب من المورد" icon="🚨" cls="red" />
-        <Stat label="قرب انتهاء / منتهي" value={`${stats.expSoon} / ${stats.expired}`} hint="خلال ٣٠ يوماً أو منتهي فعلاً" icon="⏰" cls="gold" />
+      <div className="grid g4 stagger" style={{ marginBottom: 16 }}>
+        <Stat label="إجمالي الوحدات بالمخزون" value={num(stats.units, 0)} icon="📦" cls="riseIn" />
+        <Stat label="قيمة المخزون بالتكلفة" value={money(stats.valueCost)} icon="🏭" cls="blue riseIn" />
+        <Stat label="أصناف نافدة / منخفضة" value={`${stats.out} / ${stats.low}`} hint="تحتاج إعادة طلب من المورد" icon="🚨" cls="red riseIn" />
+        <Stat label="قرب انتهاء / منتهي" value={`${stats.expSoon} / ${stats.expired}`} hint="خلال ٣٠ يوماً أو منتهي فعلاً" icon="⏰" cls="gold riseIn" />
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>
