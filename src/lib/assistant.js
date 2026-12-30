@@ -30,6 +30,8 @@ export const DEFAULT_SUGGESTIONS = [
   'كم مبيعات النهارده؟',
   'حلل وضع المحل',
   'اعمل لي طلبية مقترحة',
+  'مصاريف الشهر ده كام؟',
+  'أحسن موظف النهارده؟',
   'راجع هوامش الأصناف',
   'مين عليه آجل؟',
   'ضيف عميل محمد علي 01012345678',
@@ -332,6 +334,15 @@ export function proactiveInsights(db) {
     const pct = Math.abs(((sT.net - sY.net) / sY.net) * 100).toFixed(0);
     out.push({ icon: sT.net >= sY.net ? '📈' : '📉', text: `مبيعات اليوم ${sT.net >= sY.net ? 'أعلى من أمس بـ' : 'أقل من أمس بـ'} ${pct}٪`, ask: 'ملخص مبيعات اليوم' });
   }
+  const lastMapIns = lastSaleDays(db);
+  const staleIns = products.filter((p) => numOf(p.stock) > 0 && (!lastMapIns.get(p.id) || daysUntil(lastMapIns.get(p.id)) <= -30));
+  if (staleIns.length) out.push({ icon: '📦', text: `${num(staleIns.length, 0)} صنف راكد بلا بيع من ٣٠ يوم+`, ask: 'الأصناف الراكدة عندي ايه؟' });
+  const ptsHolders = arr(db, 'customers').filter((c) => numOf(c.points) > 0);
+  if (ptsHolders.length) {
+    const pvIns = numOf(db.settings?.pointValue);
+    const totIns = ptsHolders.reduce((a, c) => a + numOf(c.points), 0);
+    out.push({ icon: '⭐', text: `نقاط عملاء مستحقة ${num(totIns, 0)} نقطة (${money(totIns * pvIns)})`, ask: 'إجمالي نقاط العملاء كام؟' });
+  }
   return out.slice(0, 4);
 }
 
@@ -491,6 +502,26 @@ export function answerLocal(db, question, opts = {}) {
   });
   const period = periodOf(q);
   const products = arr(db, 'products').filter((p) => p.active !== false);
+
+  // ─── تنقّل فوري (2.47): «افتح الكاشير» ينقلك للقسم بزر تنفيذ جاهز ───
+  {
+    const NAV_INTENTS = [
+      [/افتح الكاشير|روح الكاشير|شغل الكاشير|افتح نقطه البيع|روح نقطه البيع/, 'pos', '🛒 حاضر! دوس الزرار الجاي وهتتنقل للكاشير فوراً…'],
+      [/افتح الاعدادات|روح الاعدادات|افتح الاعداد|روح الاعداد/, 'settings', '⚙️ حاضر! دوس الزرار الجاي وهتتنقل للإعدادات والنسخ…'],
+      [/افتح المخزون|روح المخزون/, 'inventory', '📦 حاضر! دوس الزرار الجاي وهتتنقل للمخزون…'],
+      [/افتح الاصناف|روح الاصناف/, 'products', '🏷️ حاضر! دوس الزرار الجاي وهتتنقل للأصناف…'],
+      [/افتح التقارير|روح التقارير/, 'reports', '📊 حاضر! دوس الزرار الجاي وهتتنقل للتقارير…'],
+      [/افتح العملاء|روح العملاء|افتح الموردين|روح الموردين/, 'people', '👥 حاضر! دوس الزرار الجاي وهتتنقل للعملاء والموردين…'],
+      [/افتح الخزنه|روح الخزنه|افتح المصروفات|روح المصروفات/, 'treasury', '💰 حاضر! دوس الزرار الجاي وهتتنقل للخزنة والمصروفات…'],
+      [/افتح المشتريات|روح المشتريات/, 'purchases', '🚚 حاضر! دوس الزرار الجاي وهتتنقل للمشتريات وأوامر الشراء…'],
+      [/افتح الموظفين|روح الموظفين|افتح الورديات|روح الورديات/, 'employees', '👨‍💼 حاضر! دوس الزرار الجاي وهتتنقل للموظفين والورديات…'],
+      [/افتح المبيعات|روح المبيعات/, 'sales', '🧾 حاضر! دوس الزرار الجاي وهتتنقل لسجل المبيعات…'],
+      [/افتح لوحه التحكم|روح لوحه التحكم|ارجع للرئيسيه|افتح الرئيسيه/, 'dashboard', '🏠 حاضر! دوس الزرار الجاي وهتتنقل للوحة التحكم…'],
+    ];
+    for (const [re, view, text] of NAV_INTENTS) {
+      if (re.test(q)) return reply(text, `nav.${view}`, { actions: [{ type: 'navigate', view, label: 'تنقّل دلوقتي ←' }] });
+    }
+  }
 
   const salesAnswer = (per, focus) => {
     const s = summarizeSales(db, per.test);
@@ -785,6 +816,15 @@ export function answerLocal(db, question, opts = {}) {
     return reply(lines.join('\n'), 'heldBills', { actions: [{ type: 'navigate', view: 'pos', label: 'فتح الكاشير ←' }] });
   }
 
+  if (/اجمالي نقاط|نقاط العملاء كام|قيمه النقاط|النقاط اللي علينا|مجموع النقاط|نقاط كام عند العملاء/.test(q)) {
+    const pv2 = numOf(db.settings?.pointValue);
+    let ptsAll = 0;
+    let holdersAll = 0;
+    for (const c of arr(db, 'customers')) { const pp = numOf(c.points); if (pp > 0) { ptsAll += pp; holdersAll += 1; } }
+    if (!ptsAll) return reply('⭐ مفيش نقاط مستحقة على العملاء حالياً — كل أرصدة النقاط صفر.', 'points.total');
+    return reply(`⭐ إجمالي نقاط ولاء العملاء: ${num(ptsAll, 0)} نقطة مستحقة عند ${num(holdersAll, 0)} عميل — قيمتها الاستبدالية ${money(ptsAll * pv2)}. دي التزامات مستقبلية عند الاستبدال، مش نقد خارج دلوقتي.`, 'points.total', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء ←' }] });
+  }
+
   if (/(نقاط[^؟?]{0,30}(كام|عنده|عندها|الولاء)|كام نقطه|نقاط الولاء)/.test(q)) {
     const hit = findEntities(arr(db, 'customers'), raw, 'name', 0.6)[0];
     if (hit) {
@@ -813,6 +853,45 @@ export function answerLocal(db, question, opts = {}) {
     const pays = arr(db, 'cashPayments').filter((p) => p.partyType === 'customer' && dayOf(p) === today);
     const total = round2(pays.reduce((a, p) => a + numOf(p.amount), 0));
     return reply(`💵 تحصيلات العملاء النهارده: ${money(total)} من ${num(pays.length, 0)} دفعة نقدية دخلت الخزنة.`, 'collections.today', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة ←' }] });
+  }
+
+  // ─── نوايا ذكية موسّعة (2.47) ───
+  if (/اكبر عميل مديون|اكبر مديون|اعلى مديونه|اعلى مديونيه|اكبر اجل|مين اكبر واحد عليه|اكتر عميل عليه اجل/.test(q)) {
+    const debtors = arr(db, 'customers').filter((c) => numOf(c.balance) > 0).sort((a, b) => numOf(b.balance) - numOf(a.balance));
+    if (!debtors.length) return reply('✅ مفيش أي عميل عليه آجل حالياً — الديون صفر والسيولة نضيفة!', 'customer.topdebt');
+    const totalDebt = debtors.reduce((a, c) => a + numOf(c.balance), 0);
+    const lines = debtors.slice(0, 5).map((c, i) => `${i + 1}. «${c.name}» — عليه ${money(c.balance)}${numOf(c.creditLimit) > 0 ? ` من حد ائتمان ${money(c.creditLimit)}` : ''}`);
+    return reply([`👤 أكبر العملاء المديونين (إجمالي الآجل ${money(totalDebt)}):`, ...lines, '', 'عايز تفاصيل عميل معين؟ قولي اسمه وهجيبلك رصيده وآخر حركاته.'].join('\n'), 'customer.topdebt', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء ←' }] });
+  }
+
+  if (/مصاريف الشهر|مصروفات الشهر|صرفنا كام في الشهر|مصاريف الشهر ده|صرفنا كام الشهر ده/.test(q)) {
+    const prefixM = todayStr().slice(0, 7);
+    const expsM = arr(db, 'expenses').filter((e) => String(e.date || '').startsWith(prefixM) && e.kind !== 'إيراد');
+    if (!expsM.length) return reply('🧾 لسه مفيش مصاريف متسجلة الشهر ده — الصرف صفر حتى الآن.', 'expenses.month', { actions: [{ type: 'navigate', view: 'treasury', label: 'تسجيل مصروف ←' }] });
+    const totalM = round2(expsM.reduce((a, e) => a + numOf(e.amount), 0));
+    const byCat = new Map();
+    for (const e of expsM) { const k = e.category || e.name || 'أخرى'; byCat.set(k, (byCat.get(k) || 0) + numOf(e.amount)); }
+    const topCats = [...byCat.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    return reply([`💸 مصاريف شهر ${prefixM} حتى الآن: ${money(totalM)} من ${num(expsM.length, 0)} عملية.`, ...topCats.map(([n, v], i) => `${i + 1}. ${n}: ${money(v)}`)].join('\n'), 'expenses.month', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة والمصروفات ←' }] });
+  }
+
+  if (/احسن موظف|افضل موظف|احسن بائع|افضل بائع|ترتيب الموظفين|مبيعات الموظفين|مين احسن واحد بيبيع/.test(q)) {
+    const aggE = new Map();
+    for (const s of arr(db, 'sales')) {
+      if (!period.test(dayOf(s))) continue;
+      const cid = s.cashierId || '';
+      if (!cid) continue;
+      const cur = aggE.get(cid) || { sales: 0, profit: 0, n: 0 };
+      cur.sales += signedTotal(s);
+      cur.profit += signedProfit(s);
+      cur.n += 1;
+      aggE.set(cid, cur);
+    }
+    if (!aggE.size) return reply(`👨‍💼 لسه مفيش مبيعات منسوبة لكاشير (${period.label}) — اختر الكاشير عند البيع وهظهرلك الترتيب هنا.`, 'employees.rank');
+    const nameOfE = (id) => arr(db, 'employees').find((e) => e.id === id)?.name || 'موظف';
+    const medals = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'];
+    const rankedE = [...aggE.entries()].sort((a, b) => b[1].sales - a[1].sales).slice(0, 5);
+    return reply([`🏆 ترتيب الموظفين بالمبيعات (${period.label}):`, ...rankedE.map(([id, v], i) => `${medals[i] || '•'} «${nameOfE(id)}» — مبيعات ${money(v.sales)} · ربح ${money(v.profit)} · ${num(v.n, 0)} فاتورة`)].join('\n'), 'employees.rank', { actions: [{ type: 'navigate', view: 'employees', label: 'فتح الموظفين ←' }] });
   }
 
   if (/(هوامش الاصناف|هوامش الأصناف|هوامش الربح|اصناف خاسره|أصناف خاسرة|اصناف خاسرة|راجع الاسعار|راجع الأسعار|تحت التكلفه|تحت التكلفة|اسعار غلط|أسعار غلط)/.test(q)) {

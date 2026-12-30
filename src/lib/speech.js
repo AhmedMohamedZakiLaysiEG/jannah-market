@@ -203,56 +203,7 @@ async function geminiDirectOnce(md, key, text, _ratePct, signal) {
   return pcmToWavBlob(data, rate);
 }
 
-// ذاكرة تبريد عميلة: سلة (مفتاح×موديل) رُفضت مرتين تُتخطى ٥ دقائق حتى لا تهدر كل دفعة وقتها على سلال ميتة
-const directDeadUntil = new Map();
-
-async function fetchGeminiDirect(text, ratePct, signal) {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const started = Date.now();
-  let lastErr = null;
-  let sawThrottle = false;
-  for (let pass = 0; pass < 2; pass++) {
-    for (let ki = 0; ki < GEMINI_DIRECT_KEYS.length; ki++) {
-      const key = GEMINI_DIRECT_KEYS[ki];
-      for (const md of GEMINI_DIRECT_MODELS) {
-        const ck = `${ki}|${md.name}`;
-        if ((directDeadUntil.get(ck) || 0) > Date.now()) continue;
-        const maxAttempts = pass === 0 ? 2 : 1;
-        for (let attempt = 0; attempt < maxAttempts; attempt++) {
-          if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-          const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), md.ms);
-          const onAbort = () => ctrl.abort();
-          signal?.addEventListener?.('abort', onAbort, { once: true });
-          try {
-            const blob = await geminiDirectOnce(md, key, text, ratePct, ctrl.signal);
-            directDeadUntil.delete(ck);
-            return blob;
-          } catch (e) {
-            lastErr = e;
-            if (signal?.aborted) throw e;
-            if (e.status === 429 || e.status === 503) {
-              sawThrottle = true;
-              if (attempt === 0 && maxAttempts === 2) { await sleep(1800); continue; }
-              directDeadUntil.set(ck, Date.now() + 300000);
-            }
-            break;
-          } finally {
-            clearTimeout(timer);
-            signal?.removeEventListener?.('abort', onAbort);
-          }
-        }
-      }
-    }
-    // جولة أخيرة بعد تنفس ١٢ ثانية عند رفض جماعي عابر (حد ٣/دقيقة يتجدد خلالها):
-    // غالباً يحدث الانتظار أثناء تشغيل الدفعة السابقة فلا يُحسّ به المستخدم إطلاقاً
-    if (pass === 0 && sawThrottle && !signal?.aborted && Date.now() - started < 20000) {
-      await sleep(12000);
-      directDeadUntil.clear();
-    }
-  }
-  throw lastErr || new Error('gemini direct failed');
-}
+// (حذف مسار جيميني المباشر البطيء في 2.47 — استُبدل بسلسلة مزوّدين سريعة ذاتية الشفاء أدناه)
 
 // كاش صوت دائم (localStorage): نفس النص لا يحرق الحصة اليومية مرتين حتى بعد إغلاق التطبيق
 const TTS_PERSIST_KEY = 'jannah-tts-cache-v1';
@@ -335,73 +286,172 @@ export function stopNeuralSpeech() {
   try { neuralAudio?.pause(); } catch { }
 }
 
-async function fetchChunkBlob(text, ratePct, pitchPct, voice, signal, retries = 1) {
-  const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
-  if (neuralCache.has(key)) return neuralCache.get(key);
-  if (voice.startsWith('gemini-')) {
-    const persisted = await persistGet(key);
-    if (persisted && persisted.size >= 400) { neuralCache.set(key, persisted); return persisted; }
-  }
-  const tryCache = (blob) => {
-    neuralCache.set(key, blob);
-    if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
-    persistSet(key, blob);
-    return blob;
-  };
-  // ١) Cloudflare Worker إن كان مهيأً (المفتاح مخفي) ٢) جيميني مباشرة من الجهاز ٣) خادم Vercel الاحتياطي
-  if (TTS_WORKER_URL) {
-    try { return tryCache(await fetchWorkerBlob(text, ratePct, pitchPct, voice, signal)); }
-    catch (e) { if (signal?.aborted) throw e; }
-  }
-  if (voice.startsWith('gemini-') && GEMINI_DIRECT_KEYS.length) {
-    try {
-      const blob = await fetchGeminiDirect(text, ratePct, signal);
-      if (blob && blob.size >= 400) return tryCache(blob);
-    } catch (e) { if (signal?.aborted) throw e; }
-  }
-  const doFetch = async () => {
-    const res = await fetch(TTS_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
-      signal,
-    });
-    if (!res.ok) throw new Error(`tts http ${res.status}`);
-    const provider = res.headers?.get?.('x-tts-provider') || '';
-    const blob = await res.blob();
-    if (!blob || blob.size < 400) throw new Error('tts empty audio');
-    return { blob, provider };
-  };
-  let { blob, provider } = await doFetch();
-  // لو سقط الخادم احتياطياً (حصة جيميني لحظياً) نعيد الطلب بعد تنفّس قصير —
-  // للدفعات التالية يحدث ذلك أثناء تشغيل السابقة فلا تأخير محسوساً، وللأولى محاولة واحدة
-  const retryDelays = [4000, 9000];
-  for (let attempt = 0; attempt < retries && voice.startsWith('gemini-') && provider.includes('gemini-failed'); attempt++) {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(resolve, retryDelays[attempt] ?? 9000);
-      signal?.addEventListener?.('abort', () => {
-        clearTimeout(timer);
-        reject(new DOMException('aborted', 'AbortError'));
-      }, { once: true });
-    });
-    try {
-      const again = await doFetch();
-      if (!again.provider.includes('gemini-failed')) { blob = again.blob; provider = again.provider; break; }
-    } catch { break; }
-  }
-  // لا نخزّن صوت السقوط الاحتياطي (سلمى) — إعادة نفس النص لاحقاً تستحق محاولة جيميني من جديد
-  if (!provider.includes('gemini-failed')) {
-    neuralCache.set(key, blob);
-    if (neuralCache.size > 60) neuralCache.delete(neuralCache.keys().next().value);
-    persistSet(key, blob);
-  }
-  return blob;
+// ─── سلسلة مزوّدات الصوت (2.47): ذاتية الشفاء — آخر مزوّد ناجح يُحفظ ويُجرّب أولاً، والفاشل يُعزل مؤقتاً ───
+// الجذر الذي أصلحناه نهائياً: كان النظام معتمداً على حصة جيميني الصغيرة + خادم واحد،
+// وبطء محاولاتهما كان يُسقط النطق لصوت جهاز روبوتي. الآن أسرع مزوّد بشري مباشر من الجهاز
+// (قوقل الطبيعي بلا مفتاح وبلا خادم) يسبق الكل، وأي صوت بشري من الخادم يُقبل فوراً بلا انتظار.
+
+export const TTS_ENGINES = [
+  { id: 'auto', label: 'تلقائي ذكي', icon: '✨' },
+  { id: 'google', label: 'قوقل الطبيعي', icon: '🎧' },
+  { id: 'vercel', label: 'خادم الصوت', icon: '☁️' },
+  { id: 'gemini', label: 'جيميني مباشر', icon: '💎' },
+  { id: 'device', label: 'صوت الجهاز', icon: '🔊' },
+];
+const ENGINE_KEY = 'jannah-tts-engine-v2';
+const LASTGOOD_KEY = 'jannah-tts-lastgood-v2';
+export function getTtsEngine() {
+  try { const v = localStorage.getItem(ENGINE_KEY); return TTS_ENGINES.some((e) => e.id === v) ? v : 'auto'; } catch { return 'auto'; }
+}
+export function setTtsEngine(v) { try { localStorage.setItem(ENGINE_KEY, v); } catch { } }
+export function providerLabel(id) {
+  return { google: 'قوقل الطبيعي 🎧', vercel: 'خادم الصوت ☁️', gemini: 'جيميني مباشر 💎', device: 'صوت الجهاز 🔊', worker: 'خادم الصوت ☁️', cache: 'ذاكرة صوتية 💾' }[id] || 'تلقائي ذكي ✨';
+}
+const providerBrokenUntil = new Map();
+function markBroken(id) { providerBrokenUntil.set(id, Date.now() + 180000); }
+function isBroken(id) { return (providerBrokenUntil.get(id) || 0) > Date.now(); }
+function markGood(id) { providerBrokenUntil.delete(id); try { localStorage.setItem(LASTGOOD_KEY, id); } catch { } }
+function lastGoodProvider() { try { return localStorage.getItem(LASTGOOD_KEY) || ''; } catch { return ''; } }
+
+// قوقل TTS مباشر من الجهاز: رابط MP3 يُشغَّل بعنصر Audio — لا مفتاح ولا خادم ولا مشكلة CORS للتشغيل
+const GOOGLE_TTS_MAX = 180;
+export function googleTtsUrl(text) {
+  return `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ar&q=${encodeURIComponent(String(text).slice(0, GOOGLE_TTS_MAX))}`;
+}
+function probeAudioUrl(url, signal, ms = 6000) {
+  return new Promise((resolve) => {
+    let done = false;
+    const a = new Audio();
+    a.preload = 'auto';
+    const timer = setTimeout(() => finish(false), ms);
+    const onAbort = () => { clearTimeout(timer); finish(false); };
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      try { signal?.removeEventListener?.('abort', onAbort); } catch { }
+      try { a.pause(); a.removeAttribute('src'); a.load(); } catch { }
+      resolve(v);
+    };
+    const ok = () => { clearTimeout(timer); finish(true); };
+    a.onloadedmetadata = ok;
+    a.oncanplay = ok;
+    a.onerror = () => { clearTimeout(timer); finish(false); };
+    try { signal?.addEventListener?.('abort', onAbort, { once: true }); } catch { }
+    a.src = url;
+  });
+}
+async function fetchGoogleSource(text, signal) {
+  const url = googleTtsUrl(text);
+  if (!(await probeAudioUrl(url, signal))) throw new Error('google tts failed');
+  return { kind: 'url', value: url, provider: 'google' };
 }
 
-// نطق الدفعات بالصوت البشري بتسلسل، مع جلب الدفعة التالية أثناء تشغيل الحالية
-// حتى لا تتوقف بين الجمل. onChunkDone(i) بعد اكتمال كل دفعة فعلاً.
-// عند أي فشل يُرمى خطأ — على المستهلك إكمال الباقي بصوت الجهاز من حيث توقف.
-export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-aoede', onChunkDone } = {}) {
+// خادم الصوت (Vercel): محاولة واحدة سريعة — صوت بشري (جيميني أو سلمى) يُقبل فوراً بلا انتظار إعادة محاولة عقيم
+async function fetchVercelSource(text, ratePct, pitchPct, voice, signal) {
+  const res = await fetch(TTS_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`tts http ${res.status}`);
+  const blob = await res.blob();
+  if (!blob || blob.size < 400) throw new Error('tts empty audio');
+  return { kind: 'blob', value: blob, provider: 'vercel' };
+}
+
+// جيميني مباشر — نسخة خفيفة: موديلان ومهلة قصيرة (يأتي متأخراً في السلسلة، لا يحجب أبداً بقية المزوّدين)
+async function fetchGeminiFast(text, signal) {
+  let lastErr = null;
+  for (const key of GEMINI_DIRECT_KEYS) {
+    for (const md of GEMINI_DIRECT_MODELS.slice(0, 2)) {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const onAbort = () => ctrl.abort();
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+      try {
+        const blob = await geminiDirectOnce(md, key, text, 0, ctrl.signal);
+        if (blob && blob.size >= 400) return { kind: 'blob', value: blob, provider: 'gemini' };
+      } catch (e) {
+        lastErr = e;
+        if (signal?.aborted) throw e;
+      } finally {
+        clearTimeout(timer);
+        try { signal?.removeEventListener?.('abort', onAbort); } catch { }
+      }
+    }
+  }
+  throw lastErr || new Error('gemini failed');
+}
+
+async function fetchWorkerSource(text, ratePct, pitchPct, voice, signal) {
+  const blob = await fetchWorkerBlob(text, ratePct, pitchPct, voice, signal);
+  return { kind: 'blob', value: blob, provider: 'worker' };
+}
+
+function providerOrder(engine) {
+  if (engine && engine !== 'auto') return engine === 'device' ? [] : [engine];
+  const order = [];
+  const push = (id) => { if (id && !order.includes(id)) order.push(id); };
+  if (TTS_WORKER_URL) push('worker');
+  push(lastGoodProvider());
+  push('google');
+  push('vercel');
+  push('gemini');
+  return order.filter((id) => !isBroken(id));
+}
+
+const PROVIDER_TIMEOUTS = { google: 7000, vercel: 12000, gemini: 20000, worker: 12000 };
+const sourceCache = new Map();
+
+async function fetchChunkSource(text, { ratePct, pitchPct, voice, signal }) {
+  const engine = getTtsEngine();
+  if (engine === 'device') { const e = new Error('device-only'); e.deviceOnly = true; throw e; }
+  const key = `${voice}|${ratePct}|${pitchPct}|${text}`;
+  const cached = sourceCache.get(key);
+  if (cached) return cached;
+  if (voice.startsWith('gemini-')) {
+    const persisted = await persistGet(key);
+    if (persisted && persisted.size >= 400) {
+      const s = { kind: 'blob', value: persisted, provider: 'cache' };
+      sourceCache.set(key, s);
+      return s;
+    }
+  }
+  let lastErr = null;
+  for (const pid of providerOrder(engine)) {
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    if (pid === 'gemini' && !GEMINI_DIRECT_KEYS.length) continue;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PROVIDER_TIMEOUTS[pid] || 10000);
+    const onAbort = () => ctrl.abort();
+    signal?.addEventListener?.('abort', onAbort, { once: true });
+    try {
+      let src;
+      if (pid === 'google') src = await fetchGoogleSource(text, ctrl.signal);
+      else if (pid === 'vercel') src = await fetchVercelSource(text, ratePct, pitchPct, voice, ctrl.signal);
+      else if (pid === 'worker') src = await fetchWorkerSource(text, ratePct, pitchPct, voice, ctrl.signal);
+      else src = await fetchGeminiFast(text, ctrl.signal);
+      markGood(pid);
+      sourceCache.set(key, src);
+      if (sourceCache.size > 80) sourceCache.delete(sourceCache.keys().next().value);
+      if (src.kind === 'blob') persistSet(key, src.value);
+      return src;
+    } catch (e) {
+      lastErr = e;
+      if (signal?.aborted) throw e;
+      markBroken(pid);
+    } finally {
+      clearTimeout(timer);
+      try { signal?.removeEventListener?.('abort', onAbort); } catch { }
+    }
+  }
+  throw lastErr || new Error('all tts providers failed');
+}
+
+// نطق الدفعات بتسلسل مع جلب الدفعة التالية أثناء تشغيل الحالية (بلا وقفات)، والإعلان عن المحرك المستخدم
+export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-aoede', onChunkDone, onEngine } = {}) {
   if (!chunks?.length) return;
   stopNeuralSpeech();
   const ctrl = new AbortController();
@@ -410,16 +460,18 @@ export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-a
   audio.preload = 'auto';
   neuralAudio = audio;
   const ratePct = rateToProsody(rate);
-  const getBlob = (i) => fetchChunkBlob(chunks[i], ratePct, pitchToProsody(pitchForChunk(chunks[i])), voice, ctrl.signal, i === 0 ? 1 : 2);
-  let pending = getBlob(0);
+  const getSrc = (i) => fetchChunkSource(chunks[i], { ratePct, pitchPct: pitchToProsody(pitchForChunk(chunks[i])), voice, signal: ctrl.signal });
+  let pending = getSrc(0);
+  let announced = '';
   for (let i = 0; i < chunks.length; i++) {
-    const blob = await pending;
+    const src = await pending;
+    if (src.provider !== announced) { announced = src.provider; try { onEngine?.(src.provider); } catch { } }
     if (i + 1 < chunks.length) {
-      pending = getBlob(i + 1);
-      pending.catch(() => { }); // تجنّب unhandled rejection قبل await التالي
+      pending = getSrc(i + 1);
+      pending.catch(() => { });
     }
     if (ctrl.signal.aborted) throw new DOMException('aborted', 'AbortError');
-    const url = URL.createObjectURL(blob);
+    const url = src.kind === 'blob' ? URL.createObjectURL(src.value) : src.value;
     try {
       await new Promise((resolve, reject) => {
         let settled = false;
@@ -439,8 +491,46 @@ export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-a
         if (pr && pr.catch) pr.catch((e) => settleReject(e));
       });
     } finally {
-      URL.revokeObjectURL(url);
+      if (src.kind === 'blob') URL.revokeObjectURL(url);
     }
     onChunkDone?.(i);
   }
 }
+
+// ─── أصوات الجهاز: تصنيف أفضل صوت عربي (مصري أولاً ثم نسائي) — الاحتياطي الأخير فقط ───
+const FEMALE_VOICE_HINTS = ['salma', 'zariyah', 'zaria', 'layla', 'leila', 'maryam', 'mariam', 'noura', 'noora', 'latifa', 'hessa', 'sara', 'sarah', 'fatima', 'fatimah', 'amira', 'rania', 'female', 'woman'];
+function scoreDeviceVoice(v) {
+  const lang = String(v.lang || '').toLowerCase();
+  const name = String(v.name || '').toLowerCase();
+  let sc = 0;
+  if (lang === 'ar-eg') sc += 100;
+  else if (lang.startsWith('ar')) sc += 40;
+  if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) sc += 60;
+  if (name.includes('salma')) sc += 30;
+  if (v.default) sc += 5;
+  return sc;
+}
+export function listArabicDeviceVoices() {
+  try {
+    const voices = window.speechSynthesis?.getVoices?.() || [];
+    return voices
+      .filter((v) => String(v.lang || '').toLowerCase().startsWith('ar'))
+      .sort((a, b) => scoreDeviceVoice(b) - scoreDeviceVoice(a))
+      .map((v) => ({ voiceURI: v.voiceURI, name: v.name, lang: v.lang, isDefault: !!v.default }));
+  } catch { return []; }
+}
+export function pickArabicDeviceVoice(preferredURI = '') {
+  try {
+    const voices = window.speechSynthesis?.getVoices?.() || [];
+    if (!voices.length) return null;
+    if (preferredURI) {
+      const pref = voices.find((v) => v.voiceURI === preferredURI);
+      if (pref) return pref;
+    }
+    const ranked = [...voices].sort((a, b) => scoreDeviceVoice(b) - scoreDeviceVoice(a));
+    const best = ranked[0];
+    if (best && String(best.lang || '').toLowerCase().startsWith('ar')) return best;
+    return ranked.find((v) => String(v.lang || '').toLowerCase().startsWith('ar')) || null;
+  } catch { return null; }
+}
+export const DEVICE_VOICE_KEY = 'jannah-device-voice-uri';

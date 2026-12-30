@@ -130,5 +130,22 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     employees.includes('isV2Secret(e.pin)') && employees.includes('PIN قوي v2') && employees.includes('بدون PIN'));
 }
 
+{
+  // صوت جنة الثوري 2.47: سلسلة مزوّدات ذاتية الشفاء + واجهة صوت + نوايا تنقّل وذكية
+  const speech = read('src/lib/speech.js');
+  const asst = read('src/components/Assistant.jsx');
+  const asstJs = read('src/lib/assistant.js');
+  check('صوت 2.47: سلسلة مزوّدات (قوقل مباشر ← خادم ← جيميني) مع ذاكرة آخر ناجح وعزل الفاشل',
+    speech.includes('translate.google.com/translate_tts') && speech.includes('providerOrder') && speech.includes('markGood') && speech.includes('markBroken') && speech.includes('LASTGOOD_KEY'));
+  check('صوت 2.47: بلا مسارات عقيمة (لا انتظار إعادة خادم طويل ولا جيميني بطيء)',
+    !speech.includes('retryDelays') && speech.includes('fetchVercelSource') && speech.includes('fetchGeminiFast'));
+  check('واجهة صوت 2.47: لوحة إعدادات (محرك/صوت جهاز/سرعة/تجربة) وشريط محرك حي موصولان',
+    asst.includes('asst-voicecfg') && asst.includes('إعدادات صوت جنة') && asst.includes('asst-enginebar') && asst.includes('setTtsEngine(e.id)'));
+  check('واجهة 2.47: ترحيب حي + رصيف إجراءات سريعة + فقاعة ناطقة متوهجة',
+    asst.includes('asst-hero') && asst.includes('asst-dock') && asst.includes('speaking-now'));
+  check('ذكاء 2.47: نوايا تنقّل فوري + مصاريف شهر + ترتيب موظفين + أكبر مديون + نقاط إجمالية',
+    asstJs.includes('NAV_INTENTS') && asstJs.includes("'expenses.month'") && asstJs.includes("'employees.rank'") && asstJs.includes("'customer.topdebt'") && asstJs.includes("'points.total'"));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
