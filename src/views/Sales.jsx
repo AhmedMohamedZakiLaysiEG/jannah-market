@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDateTime, todayStr, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Modal, Empty, Receipt, InvoiceA4, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
+import { hashSecret } from '../lib/crypto.js';
+const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 
 export default function Sales({ db, mutate, notify, printDoc }) {
   const [q, setQ] = useState('');
@@ -203,7 +205,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
           </div>
         </Modal>
       )}
-      {pinGate && returnFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — مرتجع كبير" sub="قيمة هذا المرتجع تتجاوز حد الاعتماد المؤسسي — أدخل رقم المدير للتنفيذ." onClose={() => setPinGate(false)} onSuccess={() => { setPinGate(false); doReturn(true); }} />}
+      {pinGate && returnFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — مرتجع كبير" sub="قيمة هذا المرتجع تتجاوز حد الاعتماد المؤسسي — أدخل رقم المدير للتنفيذ." onClose={() => setPinGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setPinGate(false); doReturn(true); }} />}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, exportCSV } from '../lib/utils.js';
 import { Empty, Stat, ConfirmButton, PinPromptModal, ProgressRing, AnimatedBar } from '../components/ui.jsx';
+import { hashSecret } from '../lib/crypto.js';
+const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { analyzeStore } from '../lib/analyses.js';
 import { categoryProductivity, deadStockList, forecastSales, hourlyPattern, WEEKDAY_NAMES, shrinkageReport, promoEffectiveness, institutionalKpis, vatReport, invoiceSequenceAudit, periodCloseChecklist } from '../lib/science.js';
 import { renderTableImage, shareImageBlob, canvasToBlob } from '../lib/invoiceImage.js';
@@ -414,7 +416,7 @@ export default function Reports({ db, mutate, printDoc, notify, currentEmp }) {
             })}
           </tbody>
         </table></div>
-        {reopenFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 إعادة فتح فترة محاسبية" sub={`إعادة فتح شهر ${reopenFor} تتطلب رقم المدير السري وستُوثَّق في سجل التدقيق.`} onClose={() => setReopenFor(null)} onSuccess={() => { const m = reopenFor; setReopenFor(null); openPeriod(m); }} />}
+        {reopenFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 إعادة فتح فترة محاسبية" sub={`إعادة فتح شهر ${reopenFor} تتطلب رقم المدير السري وستُوثَّق في سجل التدقيق.`} onClose={() => setReopenFor(null)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { const m = reopenFor; setReopenFor(null); openPeriod(m); }} />}
       </div>
 
 <div className="card">

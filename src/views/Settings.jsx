@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState, Fragment } from 'react';
 import { money, num, uid, fmtDate, fmtDateTime, download, todayStr } from '../lib/utils.js';
 import { seedDB, EXISTING_KEY } from '../lib/data.js';
 import { fetchSyncHealth } from '../lib/sync.js';
-import { Modal, Empty, Field, ConfirmButton, Segmented } from '../components/ui.jsx';
+import { Modal, Empty, Field, ConfirmButton, Segmented, PinPromptModal } from '../components/ui.jsx';
 import { safeBalance } from './Finance.jsx';
 import { listSnapshots, createSnapshot, snapshotStats, listChatSnapshots, createChatSnapshot } from '../lib/backup.js';
 import { idbGet } from '../lib/idb.js';
-import { hashPin, verifyPin, normalizeRoleMatrix, VIEW_PERMISSIONS, ROLE_NAMES } from '../lib/auth.js';
+import { normalizeRoleMatrix, VIEW_PERMISSIONS, ROLE_NAMES } from '../lib/auth.js';
+import { hashSecret, verifySecret, isV2Secret, encryptBackupJSON, decryptBackupJSON, isEncryptedBackup } from '../lib/crypto.js';
 import { AUDIT_TYPES, auditReportText, verifyAuditChain } from '../lib/audit.js';
 import { dataQuality } from '../lib/science.js';
 import { getOtaStatus, checkAndDownloadOta, rollbackOtaNow, compareVersions } from '../lib/ota.js';
@@ -236,35 +237,41 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     setRoleDraft(normalizeRoleMatrix(db.settings.rolePermissions));
     notify('↩️ تم التراجع عن كل التغييرات غير المحفوظة');
   };
-  const applyPin = () => {
-    if (pinActive && !verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
+  // بوابة أمنية مؤسسية: من جلسة موظف (غير المالك) لا تتغير الأرقام السرية ولا
+  // الصلاحيات ولا حدود الاعتماد ولا النسخ الاحتياطية إلا باعتماد رقم المدير.
+  const [secGate, setSecGate] = useState(false);
+  const secPendingRef = useRef(null);
+  const guardSec = (fn) => { if (!currentEmp || !db.settings.managerPinHash) return fn(); secPendingRef.current = fn; setSecGate(true); };
+  const pinStrength = (s) => !s ? 'غير مفعّل' : (isV2Secret(s) ? 'قوي — v2 (ملح عشوائي + ٢٠٬٠٠٠ تكرار SHA-256) ✓' : 'تراثي — يُرقّى تلقائياً إلى v2 عند أول تحقق ناجح');
+  const applyPin = () => guardSec(() => {
+    if (pinActive && !verifySecret(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
     if (!pinForm.next || pinForm.next.length < 4) return notify('الرقم السري الجديد يجب أن يكون ٤ أرقام/حروف على الأقل', 'err');
     if (pinForm.next !== pinForm.confirm) return notify('تأكيد الرقم السري غير مطابق', 'err');
-    mutate((d) => { d.settings.appPinHash = hashPin(pinForm.next); });
+    mutate((d) => { d.settings.appPinHash = hashSecret(pinForm.next); });
     setPinForm({ cur: '', next: '', confirm: '' });
     notify('🔒 تم تفعيل قفل التطبيق — سيُطلب الرقم السري عند كل فتح جديد للتطبيق');
-  };
-  const disablePin = () => {
-    if (!verifyPin(pinForm.cur, db.settings.appPinHash)) return notify('أدخل الرقم السري الحالي أولاً لإلغاء القفل', 'err');
+});
+  const disablePin = () => guardSec(() => {
+    if (!verifySecret(pinForm.cur, db.settings.appPinHash)) return notify('أدخل الرقم السري الحالي أولاً لإلغاء القفل', 'err');
     mutate((d) => { d.settings.appPinHash = ''; });
     setPinForm({ cur: '', next: '', confirm: '' });
     notify('تم إلغاء قفل التطبيق 🔓');
-  };
-  const applyManagerPin = () => {
-    if (managerPinActive && !verifyPin(mPinForm.cur, db.settings.managerPinHash)) return notify('رقم المدير الحالي غير صحيح', 'err');
+});
+  const applyManagerPin = () => guardSec(() => {
+    if (managerPinActive && !verifySecret(mPinForm.cur, db.settings.managerPinHash)) return notify('رقم المدير الحالي غير صحيح', 'err');
     if (!mPinForm.next || mPinForm.next.length < 4) return notify('رقم المدير الجديد يجب أن يكون ٤ أحرف على الأقل', 'err');
     if (mPinForm.next !== mPinForm.confirm) return notify('تأكيد رقم المدير غير مطابق', 'err');
-    mutate((d) => { d.settings.managerPinHash = hashPin(mPinForm.next); });
+    mutate((d) => { d.settings.managerPinHash = hashSecret(mPinForm.next); });
     setMPinForm({ cur: '', next: '', confirm: '' });
     notify('تم حفظ رقم اعتماد المدير 👨‍💼');
-  };
-  const disableManagerPin = () => {
-    if (!verifyPin(mPinForm.cur, db.settings.managerPinHash)) return notify('أدخل رقم المدير الحالي أولاً لإلغائه', 'err');
+});
+  const disableManagerPin = () => guardSec(() => {
+    if (!verifySecret(mPinForm.cur, db.settings.managerPinHash)) return notify('أدخل رقم المدير الحالي أولاً لإلغائه', 'err');
     mutate((d) => { d.settings.managerPinHash = ''; });
     setMPinForm({ cur: '', next: '', confirm: '' });
     notify('أُلغي اعتماد المدير — الضوابط معطّلة');
-  };
-  const saveSensitive = (silent = false) => {
+});
+  const saveSensitive = (silent = false) => guardSec(() => {
     const dp = parseFloat(sensDisc), rv = parseFloat(sensRet), pt = parseFloat(poThresh) || 0;
     if (!(dp >= 0 && dp <= 100)) return notify('نسبة الخصم يجب أن تكون بين ٠ و١٠٠', 'err');
     if (!(rv >= 0)) return notify('حد قيمة المرتجع يجب أن يكون صفراً أو أكثر', 'err');
@@ -272,12 +279,12 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     mutate((d) => { d.settings.sensitiveDiscountPct = dp; d.settings.sensitiveReturnValue = rv; d.settings.requirePoApproval = reqApproval; d.settings.poApprovalThreshold = pt; });
     flashSaved('sens');
     if (!silent) notify('تم حفظ ضوابط الاعتماد المؤسسي ✅');
-  };
-  const saveRoleMatrix = (silent = false) => {
+});
+  const saveRoleMatrix = (silent = false) => guardSec(() => {
     mutate((d) => { d.settings.rolePermissions = roleDraft; });
     flashSaved('roles');
     if (!silent) notify('✅ تم حفظ مصفوفة صلاحيات الأدوار — تُطبَّق من تسجيل الدخول التالي للموظفين');
-  };
+});
   const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); sessionStorage.removeItem('jm-current-employee'); } catch { } window.location.reload(); };
   const [auditFilter, setAuditFilter] = useState('all');
   const [auditVerify, setAuditVerify] = useState(null);
@@ -307,7 +314,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
       `المزامنة السحابية: ${sync?.info?.enabled ? 'مفعّلة وتلقائية دائمة' : 'غير مفعّلة'}`, `حجم البيانات المحلي: ${num(dbSizeMB, 2)} MB`,
       `آخر نقطة استعادة: ${lastSnapAt ? fmtDateTime(new Date(lastSnapAt).toISOString()) : 'لا توجد بعد'}`, '',
       '── الأمان والحوكمة ──',
-      `قفل التطبيق برقم سري: ${pinActive ? 'مفعّل' : 'معطّل'}`, `اعتماد المدير (Maker-Checker): ${managerPinActive ? 'مفعّل' : 'معطّل'}`,
+      `قفل التطبيق برقم سري: ${pinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.appPinHash)}`, `اعتماد المدير (Maker-Checker): ${managerPinActive ? 'مفعّل' : 'معطّل'} — ${pinStrength(db.settings.managerPinHash)}`, `القفل التلقائي عند الخمول: ${Number(db.settings.autoLockMinutes ?? 5) > 0 ? `كل ${Number(db.settings.autoLockMinutes ?? 5)} دقيقة` : 'معطّل'}`, `قفل مؤقت ضد التخمين بعد ٥ محاولات فاشلة (تصاعدي حتى ${num(Number(db.settings.lockoutMaxSec) || 300, 0)} ثانية)`,
       `صلاحيات الأدوار: ${roleCustom ? 'مصفوفة مخصّصة' : 'افتراضية'}`, `أحداث سجل التدقيق الموثّقة: ${num((db.auditLog || []).length, 0)}`, '',
       '── جاهزية الإعدادات الأساسية ──',
       ...readinessItems.map((it) => `${it.done === true ? '[✓]' : '[ ]'} ${it.label}`),
@@ -411,29 +418,59 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
     notify('✅ تم حفظ كل التغييرات المعلّقة — ستنعكس فوراً على كل الشاشات');
   };
 
-  const exportBackup = () => {
-    download(`jannah-market-backup-${todayStr()}.json`, JSON.stringify(db, null, 2), 'application/json');
-    notify('تم تنزيل النسخة الاحتياطية 📦');
+  const [bkExportOpen, setBkExportOpen] = useState(false);
+  const [bkPw, setBkPw] = useState(''); const [bkPw2, setBkPw2] = useState(''); const [bkBusy, setBkBusy] = useState(false); const [bkErr, setBkErr] = useState('');
+  const exportBackupPlain = () => guardSec(() => { download(`jannah-market-backup-${todayStr()}.json`, JSON.stringify(db, null, 2), 'application/json'); notify('تم تنزيل النسخة النصية 📦 — ليست مشفّرة، احفظها في مكان آمن'); });
+  const exportBackup = () => guardSec(() => { setBkPw(''); setBkPw2(''); setBkErr(''); setBkExportOpen(true); });
+  const doExportEncrypted = async () => {
+    if (bkPw.length < 6) { setBkErr('كلمة مرور النسخة يجب أن تكون ٦ أحرف على الأقل'); return; }
+    if (bkPw !== bkPw2) { setBkErr('تأكيد كلمة المرور غير مطابق'); return; }
+    setBkBusy(true); setBkErr('');
+    try {
+      const env = await encryptBackupJSON(db, bkPw);
+      download(`jannah-market-backup-encrypted-${todayStr()}.json`, JSON.stringify(env, null, 2), 'application/json');
+      notify('تم تنزيل النسخة المشفّرة 🔐 — بدون كلمة المرور لا يستطيع أحد قراءتها');
+      setBkExportOpen(false);
+    } catch { setBkErr('تعذّر إنشاء النسخة المشفّرة — حاول مجدداً'); }
+    finally { setBkBusy(false); }
   };
 
+  const applyImportedDB = (parsed) => {
+    const required = ['products', 'sales', 'settings', 'categories'];
+    if (!required.every((k) => k in parsed)) throw new Error('bad');
+    if (!['products', 'sales', 'categories'].every((k) => Array.isArray(parsed[k])) || !parsed.settings || typeof parsed.settings !== 'object') throw new Error('bad');
+    parsed.cashPayments = parsed.cashPayments || [];
+    parsed.movements = parsed.movements || [];
+    parsed.expenses = parsed.expenses || [];
+    parsed.coupons = parsed.coupons || [];
+    parsed.purchases = parsed.purchases || [];
+    replaceDB(parsed);
+    setForm({ ...parsed.settings });
+  };
+  const [impEnv, setImpEnv] = useState(null); const [impPw, setImpPw] = useState(''); const [impBusy, setImpBusy] = useState(false); const [impErr, setImpErr] = useState('');
+  const doImportEncrypted = async () => {
+    if (!impEnv) return;
+    setImpBusy(true); setImpErr('');
+    try {
+      const parsed = await decryptBackupJSON(impEnv, impPw);
+      applyImportedDB(parsed);
+      setImpEnv(null); setImpPw('');
+      notify('تمت استعادة النسخة المشفّرة بنجاح ✅');
+    } catch (e) { setImpErr(e?.message === 'bad-password' ? 'كلمة المرور غير صحيحة — لم يتغيّر شيء في بياناتك' : 'تعذّرت قراءة النسخة — تأكد من سلامة الملف'); }
+    finally { setImpBusy(false); }
+  };
   const importBackup = (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     if (file.size > 80 * 1024 * 1024) { notify('الملف أكبر من ٨٠MB — رُفض حمايةً للجهاز. صدّر نسخة أحدث من التطبيق نفسه فهي أصغر وأسلم.', 'err'); e.target.value = ''; return; }
     file.text().then((text) => {
-      try {
-        const parsed = JSON.parse(text);
-        const required = ['products', 'sales', 'settings', 'categories'];
-        if (!required.every((k) => k in parsed)) throw new Error('bad');
-        if (!['products', 'sales', 'categories'].every((k) => Array.isArray(parsed[k])) || !parsed.settings || typeof parsed.settings !== 'object') throw new Error('bad');
-        parsed.cashPayments = parsed.cashPayments || [];
-        parsed.movements = parsed.movements || [];
-        parsed.expenses = parsed.expenses || [];
-        parsed.coupons = parsed.coupons || [];
-        parsed.purchases = parsed.purchases || [];
-        replaceDB(parsed);
-        setForm({ ...parsed.settings });
-        notify('تمت استعادة النسخة الاحتياطية بنجاح ✅');
-      } catch { notify('الملف غير صالح — تأكد أنه نسخة احتياطية من هذا التطبيق', 'err'); }
+      guardSec(() => {
+        try {
+          const parsed = JSON.parse(text);
+          if (isEncryptedBackup(parsed)) { setImpEnv(parsed); setImpPw(''); setImpErr(''); return; }
+          applyImportedDB(parsed);
+          notify('تمت استعادة النسخة الاحتياطية بنجاح ✅');
+        } catch { notify('الملف غير صالح — تأكد أنه نسخة احتياطية من هذا التطبيق', 'err'); }
+      });
     });
     e.target.value = '';
   };
@@ -882,6 +919,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                 { icon: '👨‍💼', label: 'اعتماد المدير', val: managerPinActive ? 'مفعّل' : 'معطّل', ok: managerPinActive, sec: 'managerSec' },
                 { icon: '🛡️', label: 'صلاحيات الأدوار', val: roleCustom ? 'مصفوفة مخصّصة' : 'افتراضية', ok: roleCustom, sec: 'roleSec' },
                 { icon: '📋', label: 'سجل التدقيق', val: `${num((db.auditLog || []).length, 0)} حدث موثّق`, ok: (db.auditLog || []).length > 0, sec: 'auditSec' },
+                { icon: '⏱️', label: 'القفل التلقائي', val: pinActive ? (Number(db.settings.autoLockMinutes ?? 5) > 0 ? `كل ${num(Number(db.settings.autoLockMinutes ?? 5), 0)} دقيقة` : 'معطّل') : 'بلا قفل', ok: pinActive && Number(db.settings.autoLockMinutes ?? 5) > 0, sec: 'appLock' },
               ].map((t) => (
                 <button key={t.label} type="button" className={`posture-tile${t.ok ? ' ok' : ' warn'}`} onClick={() => jumpToSection(t.sec)} title={`${t.label}: ${t.val} — اضغط للانتقال`}>
                   <span className="posture-ic" aria-hidden="true">{t.icon}</span>
@@ -906,6 +944,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               {pinActive && <ConfirmButton label="🔓 إلغاء القفل نهائياً" className="btn ghost sm" title="إلغاء قفل التطبيق؟" text="سيُحذف الرقم السري ولن يُطلب عند فتح التطبيق بعد الآن. يمكنك إعادة تفعيله في أي وقت." onConfirm={disablePin} />}
               {pinActive && <button type="button" className="btn ghost sm" onClick={lockNow}>🔒 قفل الآن</button>}
             </div>
+            <div className="alertbox ok" style={{ marginTop: 12, fontSize: 13, lineHeight: 2 }}>
+              🛡️ <b>حالة تشفير الأسرار:</b> قفل التطبيق — {pinStrength(db.settings.appPinHash)}<br />
+              👨‍💼 <b>اعتماد المدير:</b> {pinStrength(db.settings.managerPinHash)}<br />
+              👤 <b>الجلسة الحالية:</b> {currentEmp ? `${currentEmp.name} (${currentEmp.role})` : 'المالك 👑 بصلاحيات كاملة'}
+            </div>
+            <div className="form-grid" style={{ marginTop: 10 }}>
+              <Field label="قفل تلقائي عند الخمول (دقائق — ٠ = إيقاف)"><select className="select" value={Number(db.settings.autoLockMinutes ?? 5)} onChange={(e) => mutate((d) => { d.settings.autoLockMinutes = Math.max(0, Number(e.target.value) || 0); })}>{[0, 1, 2, 5, 10, 15, 30].map((m) => <option key={m} value={m}>{m === 0 ? 'معطّل' : `كل ${m} دقيقة`}</option>)}</select></Field>
+            </div>
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.9 }}>بعد ٥ محاولات فاشلة على شاشة القفل يفرض التطبيق قفلاً مؤقتاً متصاعداً (يبدأ ٣٠ ثانية ويتضاعف حتى ٥ دقائق) ضد تخمين الرقم السري. ومن جلسة موظف لا يمكن تغيير الأرقام السرية أو الصلاحيات أو حدود الاعتماد أو تصدير/استيراد النسخ إلا بعد اعتماد رقم المدير.</p>
           </div>
       )}
       {secVisible('managerSec') && (
@@ -1052,7 +1099,8 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               🗄️ التخزين الدائم الاحتياطي (IndexedDB): {idbInfo ? <>مفعّل — آخر مرآة تلقائية لقاعدة بياناتك بتاريخ {fmtDateTime(new Date(idbInfo.at).toISOString())}، ويعمل حتى لو امتلأت مساحة المتصفح أو كبرت البيانات جداً جداً.</> : 'سيظهر هنا آخر حفظ تلقائي بمجرد أول تعديل على البيانات — طبقة حماية إضافية تعمل بجانب الحفظ المحلي والمزامنة السحابية.'}
             </p>
             <div className="row">
-              <button type="button" className="btn" onClick={exportBackup}>📥 تنزيل نسخة احتياطية JSON</button>
+              <button type="button" className="btn" onClick={exportBackup}>🔐 تنزيل نسخة مشفّرة (كلمة مرور)</button>
+              <button type="button" className="btn ghost" onClick={exportBackupPlain} title="ملف JSON نصي مقروء لأي شخص يصل إليه — للاستخدام المؤقت فقط">📥 نسخة نصية JSON</button>
               <button type="button" className="btn ghost" onClick={() => importRef.current?.click()}>📤 استعادة من ملف</button>
               <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup} />
             </div>
@@ -1204,6 +1252,46 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             <button type="button" className="btn sm" onClick={saveAllSettings}>💾 حفظ الكل</button>
           </div>
         </div>
+      )}
+
+      {secGate && (
+        <PinPromptModal
+          hash={db.settings.managerPinHash}
+          title="👨‍💼 اعتماد المدير مطلوب — إجراء أمني"
+          sub="أنت مسجل الدخول كموظف. تغيير الأرقام السرية والصلاحيات وحدود الاعتماد والنسخ الاحتياطية يتطلب رقم المدير السري (فصل مهام مؤسسي)."
+          onClose={() => { setSecGate(false); secPendingRef.current = null; }}
+          onUpgrade={(pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); })}
+          onSuccess={() => { setSecGate(false); const fn = secPendingRef.current; secPendingRef.current = null; if (fn) fn(); }}
+        />
+      )}
+
+      {bkExportOpen && (
+        <Modal title="🔐 تصدير نسخة احتياطية مشفّرة" sub="ستُشفَّر بياناتك بكلمة المرور قبل كتابة الملف — لا يمكن قراءتها بدونها مهما وصلت لأي جهة. احفظ كلمة المرور في مكان آمن: لا يوجد أي استرجاع لها." onClose={() => setBkExportOpen(false)}>
+          <form onSubmit={(e) => { e.preventDefault(); doExportEncrypted(); }}>
+            <div className="form-grid">
+              <Field label="كلمة مرور النسخة (٦ أحرف على الأقل)"><input className="input" type="password" autoComplete="new-password" value={bkPw} onChange={(e) => { setBkPw(e.target.value); setBkErr(''); }} placeholder="كلمة مرور قوية" /></Field>
+              <Field label="تأكيد كلمة المرور"><input className="input" type="password" autoComplete="new-password" value={bkPw2} onChange={(e) => { setBkPw2(e.target.value); setBkErr(''); }} placeholder="كرر كلمة المرور" /></Field>
+            </div>
+            {bkErr && <div className="alertbox warn" style={{ marginTop: 8 }}>{bkErr}</div>}
+            <div className="row" style={{ marginTop: 14 }}>
+              <button type="submit" className="btn gold" disabled={bkBusy}>{bkBusy ? 'جارٍ التشفير…' : '🔐 تشفير وتنزيل النسخة'}</button>
+              <button type="button" className="btn ghost" onClick={() => setBkExportOpen(false)}>إلغاء</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {impEnv && (
+        <Modal title="🔐 نسخة مشفّرة — أدخل كلمة المرور" sub="هذا الملف نسخة احتياطية مشفّرة. أدخل كلمة المرور التي شُفّر بها لاستعادة البيانات — كلمة مرور خاطئة لن تغيّر أي شيء في بياناتك الحالية." onClose={() => setImpEnv(null)}>
+          <form onSubmit={(e) => { e.preventDefault(); doImportEncrypted(); }}>
+            <Field label="كلمة مرور النسخة الاحتياطية"><input className="input" type="password" autoComplete="off" value={impPw} onChange={(e) => { setImpPw(e.target.value); setImpErr(''); }} placeholder="كلمة المرور" /></Field>
+            {impErr && <div className="alertbox warn" style={{ marginTop: 8 }}>{impErr}</div>}
+            <div className="row" style={{ marginTop: 14 }}>
+              <button type="submit" className="btn gold" disabled={impBusy}>{impBusy ? 'جارٍ فك التشفير…' : '🔓 فك التشفير والاستعادة'}</button>
+              <button type="button" className="btn ghost" onClick={() => setImpEnv(null)}>إلغاء</button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {couponForm && (

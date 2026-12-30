@@ -3,7 +3,7 @@ import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
 import { cashierKpis, posExceptions, labourProductivity } from '../lib/science.js';
-import { hashPin } from '../lib/auth.js';
+import { hashSecret, needsUpgrade, isLegacyHash } from '../lib/crypto.js';
 
 const ROLES = ['مدير', 'كاشير', 'أمين مخزن', 'محاسب', 'عامل توصيل', 'بائع'];
 
@@ -64,8 +64,10 @@ export default function Employees({ db, mutate, notify, printDoc }) {
     if (!form.name.trim()) return notify('اكتب اسم الموظف', 'err');
     const existingEmp = form.id ? db.employees.find((x) => x.id === form.id) : null;
     const existingPin = existingEmp?.pin || '';
-    const keptPin = /^[0-9a-f]{16}$/.test(existingPin) ? existingPin : (existingPin ? hashPin(existingPin) : '');
-    const payload = { ...form, salary: parseFloat(form.salary) || 0, commissionPct: Math.min(100, Math.max(0, parseFloat(form.commissionPct) || 0)), pin: form.pin ? hashPin(form.pin) : keptPin };
+    // ترحيل فوري حيث أمكن: النص التراثي معروف فيُهشَّر بقوة الآن؛ الهاش القديم
+    // 16-hex لا يمكن ترقيته دون معرفة الرقم (يُرقّى عند دخول الموظف التالي).
+    const keptPin = !existingPin ? '' : (!needsUpgrade(existingPin) ? existingPin : (isLegacyHash(existingPin) ? existingPin : hashSecret(existingPin)));
+    const payload = { ...form, salary: parseFloat(form.salary) || 0, commissionPct: Math.min(100, Math.max(0, parseFloat(form.commissionPct) || 0)), pin: form.pin ? hashSecret(form.pin) : keptPin };
     if (form.id) mutate((d) => { const e = d.employees.find((x) => x.id === form.id); if (e) Object.assign(e, payload); });
     else mutate((d) => d.employees.push({ ...payload, id: uid('emp') }));
     notify('تم حفظ الموظف ✅'); setForm(null);

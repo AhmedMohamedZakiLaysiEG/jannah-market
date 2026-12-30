@@ -1,4 +1,4 @@
-import { verifyPin } from '../lib/auth.js';
+import { verifySecret, needsUpgrade } from '../lib/auth.js';
 import { useEffect, useId, useRef, useState, isValidElement, cloneElement } from 'react';
 import jsQR from 'jsqr';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
@@ -56,14 +56,32 @@ export function Modal({ title, sub, onClose, children, wide }) {
   );
 }
 
-export function PinPromptModal({ hash, title = 'اعتماد المدير مطلوب 👨‍💼', sub = 'هذه العملية حساسة وتتطلب رقم المدير السري (فصل مهام مؤسسي).', onSuccess, onClose }) {
+export function PinPromptModal({ hash, title = 'اعتماد المدير مطلوب 👨‍💼', sub = 'هذه العملية حساسة وتتطلب رقم المدير السري (فصل مهام مؤسسي).', onSuccess, onClose, onUpgrade }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
+  const [fails, setFails] = useState(0);
+  const [coolUntil, setCoolUntil] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const cooling = coolUntil > now;
+  useEffect(() => {
+    if (!cooling) return undefined;
+    const iv = setInterval(() => setNow(Date.now()), 400);
+    return () => clearInterval(iv);
+  }, [cooling]);
   const submit = (e) => {
     e.preventDefault();
-    if (verifyPin(pin, hash)) { onSuccess && onSuccess(); return; }
-    setErr('الرقم السري للمدير غير صحيح — حاول مرة أخرى');
+    if (cooling) return;
+    if (verifySecret(pin, hash)) {
+      // ترحيل شفاف لهاش المدير القديم عند إثبات معرفته
+      if (onUpgrade && needsUpgrade(hash)) onUpgrade(pin);
+      onSuccess && onSuccess();
+      return;
+    }
+    const nf = fails + 1;
+    setFails(nf);
+    setErr(nf >= 5 ? '⛔ محاولات فاشلة متتالية — تم إيقاف الاعتماد مؤقتاً ٣٠ ثانية' : 'الرقم السري للمدير غير صحيح — حاول مرة أخرى');
+    if (nf >= 5) { setCoolUntil(Date.now() + 30000); setNow(Date.now()); }
     setShakeKey((k) => k + 1);
     setPin('');
   };
@@ -72,12 +90,13 @@ export function PinPromptModal({ hash, title = 'اعتماد المدير مطل
       <form onSubmit={submit}>
         <div key={shakeKey} className={shakeKey ? 'shake-x' : ''}>
           <Field label="الرقم السري للمدير">
-            <input className="input" type="password" inputMode="text" autoComplete="off" placeholder="رقم المدير السري" value={pin} onChange={(e) => { setPin(e.target.value); setErr(''); }} />
+            <input className="input" type="password" inputMode="text" autoComplete="off" placeholder="رقم المدير السري" disabled={cooling} value={pin} onChange={(e) => { setPin(e.target.value); setErr(''); }} />
           </Field>
         </div>
-        {err && <div className="alertbox warn" style={{ marginTop: 8 }}>{err}</div>}
+        {cooling && <div className="alertbox warn" style={{ marginTop: 8 }}>🛡️ إيقاف مؤقت ضد التخمين — تبقّى <b>{Math.max(0, Math.ceil((coolUntil - now) / 1000))}</b> ثانية</div>}
+        {err && !cooling && <div className="alertbox warn" style={{ marginTop: 8 }}>{err}</div>}
         <div className="row" style={{ marginTop: 14 }}>
-          <button type="submit" className="btn gold">👨‍💼 اعتماد وتنفيذ</button>
+          <button type="submit" className="btn gold" disabled={cooling}>👨‍💼 اعتماد وتنفيذ</button>
           <button type="button" className="btn ghost" onClick={onClose}>إلغاء</button>
         </div>
       </form>

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
 import jsQR from 'jsqr';
 import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
+import { hashSecret } from '../lib/crypto.js';
+const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
 import { catalogByBarcode } from '../lib/catalog.js';
 import { openShiftFor, shiftTotals } from '../lib/shifts.js';
@@ -597,8 +599,8 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
 
       {showCust && <QuickCustomer onClose={() => setShowCust(false)} mutate={mutate} notify={notify} onDone={(id) => { setCustomerId(id); setRedeemPoints(0); setShowCust(false); }} />}
       {showQuickProd && <QuickProduct initialBarcode={quickBarcode} initialItem={quickItem} onClose={() => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); }} db={db} mutate={mutate} notify={notify} onDone={(p) => { setShowQuickProd(false); setQuickBarcode(''); setQuickItem(null); addToCart(p); }} />}
-      {pinGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — خصم حساس" sub={`نسبة الخصم (${num(subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0, 0)}٪) تتجاوز حد الاعتماد (${num(Number(db.settings.sensitiveDiscountPct) || 30, 0)}٪) — أدخل رقم المدير للمتابعة.`} onClose={() => setPinGate(false)} onSuccess={() => { setPinGate(false); checkout(true); }} />}
-      {creditGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — تجاوز حد الائتمان" sub="هذا البيع الآجل يتجاوز حد ائتمان العميل — أدخل رقم المدير للتنفيذ وتوثيق التجاوز بالفاتورة." onClose={() => setCreditGate(false)} onSuccess={() => { setCreditGate(false); checkout(true); }} />}
+      {pinGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — خصم حساس" sub={`نسبة الخصم (${num(subtotal > 0 ? ((couponDisc + manual) / subtotal) * 100 : 0, 0)}٪) تتجاوز حد الاعتماد (${num(Number(db.settings.sensitiveDiscountPct) || 30, 0)}٪) — أدخل رقم المدير للمتابعة.`} onClose={() => setPinGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setPinGate(false); checkout(true); }} />}
+      {creditGate && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — تجاوز حد الائتمان" sub="هذا البيع الآجل يتجاوز حد ائتمان العميل — أدخل رقم المدير للتنفيذ وتوثيق التجاوز بالفاتورة." onClose={() => setCreditGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setCreditGate(false); checkout(true); }} />}
       {scanCam && <CameraScan db={db} onClose={() => setScanCam(false)} onFound={(p, qty = 1) => { scanFeedback(); addToCart(p, qty); notify(qty !== 1 ? `⚖️ باركود ميزان: ${p.name} × ${qty}` : `تم مسح: ${p.name}`); }} notify={notify} />}
     </div>
   );
