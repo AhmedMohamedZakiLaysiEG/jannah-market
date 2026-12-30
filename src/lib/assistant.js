@@ -313,6 +313,28 @@ export function safeBalanceLocal(db) {
   return round2(bal);
 }
 
+// رؤى استباقية لشريط «جنة اليوم» أعلى لوحة المساعد — تنبيهات تشغيلية فورية من بيانات الجهاز
+export function proactiveInsights(db) {
+  const today = todayStr();
+  const out = [];
+  const products = arr(db, 'products').filter((p) => p.active !== false);
+  const expiring7 = products.filter((p) => p.expiry && daysUntil(p.expiry) >= 0 && daysUntil(p.expiry) <= 7 && numOf(p.stock) > 0);
+  if (expiring7.length) out.push({ icon: '⏰', text: `${num(expiring7.length, 0)} صنف صلاحيته خلال أسبوع`, ask: 'صلاحية ايه قربت؟' });
+  const lowStock = products.filter((p) => numOf(p.minStock) > 0 && numOf(p.stock) <= numOf(p.minStock));
+  if (lowStock.length) out.push({ icon: '📦', text: `${num(lowStock.length, 0)} صنف عند حد إعادة الطلب أو تحته`, ask: 'اطلب ايه؟' });
+  const pendingPOs = arr(db, 'purchases').filter((p) => p.status !== 'مستلم');
+  if (pendingPOs.length) out.push({ icon: '🚚', text: `${num(pendingPOs.length, 0)} أمر شراء بانتظار الاستلام`, ask: 'أوامر الشراء المعلقة' });
+  const overLimit = arr(db, 'customers').filter((c) => numOf(c.balance) > 0 && numOf(c.creditLimit) > 0 && numOf(c.balance) >= numOf(c.creditLimit));
+  if (overLimit.length) out.push({ icon: '👤', text: `${num(overLimit.length, 0)} عميل تجاوز حد الائتمان`, ask: 'مين عليه آجل؟' });
+  const sT = summarizeSales(db, (d) => d === today);
+  const sY = summarizeSales(db, (d) => d === addDays(today, -1));
+  if (sT.net > 0 && sY.net > 0) {
+    const pct = Math.abs(((sT.net - sY.net) / sY.net) * 100).toFixed(0);
+    out.push({ icon: sT.net >= sY.net ? '📈' : '📉', text: `مبيعات اليوم ${sT.net >= sY.net ? 'أعلى من أمس بـ' : 'أقل من أمس بـ'} ${pct}٪`, ask: 'ملخص مبيعات اليوم' });
+  }
+  return out.slice(0, 4);
+}
+
 export function buildContext(db, opts = {}) {
   const today = todayStr();
   const pToday = periodOf('');
@@ -727,6 +749,70 @@ export function answerLocal(db, question, opts = {}) {
   if (/مبيعات|بيعنا|بعت كام|بيع كام|دخل/.test(q)) {
     const focus = /ربح|ارباح|مكسب/.test(q) ? 'profit' : (/ضريب/.test(q) ? 'tax' : null);
     return salesAnswer(period, focus);
+  }
+
+  // ─── استفسارات مؤسسية سريعة (2.46): قيمة المخزون، حالة الضريبة والفترة، المعلّقة، النقاط، تحصيل اليوم، أوامر معلقة ───
+  if (/(قيمه المخزون|قيمة المخزون|المخزون بكام|قيمه البضاعه|قيمة البضاعة|البضاعه اللي عندي بكام|راس المال في المخزون|رأس المال في المخزون)/.test(q)) {
+    const units = round2(products.reduce((a, p) => a + numOf(p.stock), 0));
+    const atCost = round2(products.reduce((a, p) => a + numOf(p.stock) * numOf(p.cost), 0));
+    const atSale = round2(products.reduce((a, p) => a + numOf(p.stock) * numOf(p.price), 0));
+    return reply([
+      `🏭 قيمة المخزون الآن (${num(products.length, 0)} صنف · ${num(units, 0)} وحدة):`,
+      `• بالتكلفة: ${money(atCost)} — ده رأس المال الواقف في المخزون`,
+      `• بسعر البيع: ${money(atSale)} — هامش متوقع ${money(round2(atSale - atCost))} عند بيع الكل`,
+    ].join('\n'), 'inventory.value', { actions: [{ type: 'navigate', view: 'inventory', label: 'فتح المخزون ←' }] });
+  }
+
+  if (/(اتسجلت ضريبياً|اتسجلت ضريبي|تسجيل ضريبي|قدمت الضريبه|قدمت الضريبة|الشهر اتقفل|الشهر مقفول|اتقفل محاسبي|الفتره المحاسبيه|الفترة المحاسبية|قفلنا الشهر|اقرار ضريبي|إقرار ضريبي|الضريبه اتدفعت|الضريبة اتدفعت)/.test(q)) {
+    const thisMonth = today.slice(0, 7);
+    const filedArr = Array.isArray(db?.settings?.vatFiledMonths) ? db.settings.vatFiledMonths : [];
+    const closedArr = (Array.isArray(db?.settings?.closedPeriods) ? db.settings.closedPeriods : []).map((pp) => (typeof pp === 'string' ? pp : pp?.month)).filter(Boolean);
+    const lines = [`🧾 حالة شهر ${thisMonth}:`];
+    lines.push(`• الإقرار الضريبي: ${filedArr.includes(thisMonth) ? '✅ مُقدَّم ومسجّل كمورَّد' : '⏳ لم يُسجَّل بعد كمورَّد — بعد تقديمه علّمه من شاشة «التقارير»'}`);
+    lines.push(`• الفترة المحاسبية: ${closedArr.includes(thisMonth) ? '🔒 مقفولة — محمية من التعديلات اللاحقة' : '🔓 مفتوحة — التسجيلات الجديدة تُضاف طبيعياً'}`);
+    if (closedArr.length) lines.push(`• فترات مقفولة مسجلة: ${num(closedArr.length, 0)} شهر (أحدثها: ${[...closedArr].slice(-3).join('، ')})`);
+    if (filedArr.length) lines.push(`• أشهر مُقرَّة ضريبياً: ${num(filedArr.length, 0)} شهر`);
+    return reply(lines.join('\n'), 'period.status', { actions: [{ type: 'navigate', view: 'reports', label: 'فتح التقارير ←' }] });
+  }
+
+  if (/(فواتير معلقه|فواتير معلقة|فواتير متعلقه|فاتوره معلقه|فاتورة معلقة|البيلات المعلقه|فواتير هولد)/.test(q)) {
+    const held = arr(db, 'heldBills');
+    if (!held.length) return reply('🧾 مفيش فواتير معلقة حالياً — الكاشير مكمّل كل بيعه.', 'heldBills', { actions: [{ type: 'navigate', view: 'pos', label: 'فتح الكاشير ←' }] });
+    const total = round2(held.reduce((a, b) => a + numOf(b.total), 0));
+    const lines = [`🧾 فواتير معلقة (${num(held.length, 0)}) بقيمة إجمالية ${money(total)}:`];
+    held.slice(0, 5).forEach((b) => lines.push(`• ${b.customerName || 'عميل نقدي'} — ${money(numOf(b.total))}${b.date ? ` (${dayOf(b)})` : ''}`));
+    lines.push('افتح الكاشير لاستكمال أي فاتورة أو إلغائها.');
+    return reply(lines.join('\n'), 'heldBills', { actions: [{ type: 'navigate', view: 'pos', label: 'فتح الكاشير ←' }] });
+  }
+
+  if (/(نقاط[^؟?]{0,30}(كام|عنده|عندها|الولاء)|كام نقطه|نقاط الولاء)/.test(q)) {
+    const hit = findEntities(arr(db, 'customers'), raw, 'name', 0.6)[0];
+    if (hit) {
+      const c = hit.e;
+      const pts = numOf(c.points);
+      const val = round2(pts * (numOf(db?.settings?.pointValue) || 1));
+      return reply([
+        `⭐ نقاط ولاء «${c.name}»: ${num(pts, 0)} نقطة — قيمتها الاستبدالية ${money(val)}.`,
+        numOf(c.balance) > 0 ? `• وعليه آجل حالياً ${money(c.balance)}.` : '• حسابه خالص من الآجل ✅',
+      ].join('\n'), 'customer.points', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء والموردين ←' }] });
+    }
+    return reply('⭐ قولي اسم العميل وأنا أقولك نقاطه وقيمتها، مثال: «نقاط محمد كام؟».', 'customer.points.help');
+  }
+
+  if (/(اوامر الشراء المعلقه|اوامر شراء معلقه|أوامر الشراء المعلقة|طلبات الشراء المعلقه|لسه ما استلمنا|ما استلمتش|بانتظار الاستلام|اوامر الشراء لسه|اوامر شراء لسه)/.test(q)) {
+    const pending = arr(db, 'purchases').filter((p) => p.status !== 'مستلم');
+    if (!pending.length) return reply('🚚 مفيش أوامر شراء معلقة — كل اللي اتطلب وصل وتم استلامه.', 'po.pending', { actions: [{ type: 'navigate', view: 'purchases', label: 'فتح المشتريات ←' }] });
+    const supName = (id) => arr(db, 'suppliers').find((s) => s.id === id)?.name || '—';
+    const total = round2(pending.reduce((a, p) => a + numOf(p.total), 0));
+    const lines = [`🚚 أوامر شراء بانتظار الاستلام (${num(pending.length, 0)}) بقيمة ${money(total)}:`];
+    pending.slice(0, 6).forEach((p) => lines.push(`• ${p.poNo || 'أمر شراء'} — ${supName(p.supplierId)} · ${money(numOf(p.total))} · الحالة: ${p.status || 'بانتظار الاعتماد'}`));
+    return reply(lines.join('\n'), 'po.pending', { actions: [{ type: 'navigate', view: 'purchases', label: 'فتح المشتريات ←' }] });
+  }
+
+  if (/(اتحصل كام|اتحصّل كام|كم اتحصل|استلمنا كام من العملاء|قبضنا كام النهارده|تحصيلات النهارده|تحصيلات النهاردة|لمينا كام)/.test(q)) {
+    const pays = arr(db, 'cashPayments').filter((p) => p.partyType === 'customer' && dayOf(p) === today);
+    const total = round2(pays.reduce((a, p) => a + numOf(p.amount), 0));
+    return reply(`💵 تحصيلات العملاء النهارده: ${money(total)} من ${num(pays.length, 0)} دفعة نقدية دخلت الخزنة.`, 'collections.today', { actions: [{ type: 'navigate', view: 'treasury', label: 'فتح الخزنة ←' }] });
   }
 
   if (/(هوامش الاصناف|هوامش الأصناف|هوامش الربح|اصناف خاسره|أصناف خاسرة|اصناف خاسرة|راجع الاسعار|راجع الأسعار|تحت التكلفه|تحت التكلفة|اسعار غلط|أسعار غلط)/.test(q)) {

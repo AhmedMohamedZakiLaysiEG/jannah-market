@@ -114,5 +114,21 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     auditJs.includes('hv: 2') && auditJs.includes('e.hv === 2 ? sha256Hex') && auditJs.includes('hashPin(chainPayload'));
 }
 
+{
+  // تطوير 2.46: مؤشر أمان مؤسسي + رؤى جنة الاستباقية + نوايا محلية موسّعة + شارات PIN
+  const settings = read('src/views/Settings.jsx');
+  const asstJs = read('src/lib/assistant.js');
+  const asst = read('src/components/Assistant.jsx');
+  const employees = read('src/views/Employees.jsx');
+  check('تطوير 2.46: مؤشر الأمان المؤسسي وبطاقة العوامل والتوصيات موصولة',
+    settings.includes('secScoreData') && settings.includes('مؤشر الأمان المؤسسي') && settings.includes('secScore: { tab:') && settings.includes("case 'secScore'"));
+  check('تطوير 2.46: رؤى جنة الاستباقية وشريط اللوحة وشرائحها الناطقة موصولة',
+    asstJs.includes('export function proactiveInsights') && asst.includes('proactiveInsights(db)') && asst.includes('asst-insights') && asst.includes('جنة اليوم'));
+  check('تطوير 2.46: نوايا محلية جديدة (قيمة مخزون/فترة ضريبية/معلقة/نقاط/تحصيل/أوامر معلقة)',
+    asstJs.includes("'inventory.value'") && asstJs.includes("'period.status'") && asstJs.includes("'heldBills'") && asstJs.includes("'customer.points'") && asstJs.includes("'po.pending'") && asstJs.includes("'collections.today'"));
+  check('تطوير 2.46: شارات حالة PIN بالموظفين (v2/تراثي/نصي/بدون)',
+    employees.includes('isV2Secret(e.pin)') && employees.includes('PIN قوي v2') && employees.includes('بدون PIN'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
