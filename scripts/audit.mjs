@@ -180,5 +180,20 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     read('src/views/POS.jsx').includes('scanImageFile') && read('src/views/POS.jsx').includes('createImageBitmap') && read('src/views/Settings.jsx').includes('alertNotifications') && app.includes('jannah-health-alert'));
 }
 
+{
+  // منصات 2.50: كاشف منصات + سمات نموذج + حارس رجوع + CSS مخصص لكل نموذج
+  const app = read('src/App.jsx');
+  const plat = read('src/lib/platform.js');
+  const css = read('src/styles.css');
+  check('منصات 2.50: كاشف Electron/Capacitor/متصفح يضبط data-platform/data-form/data-touch على الجذر',
+    plat.includes('export function detectPlatform') && plat.includes('export function initPlatform') && plat.includes('formOfWidth') && app.includes('initPlatform()'));
+  check('تجربة جوال 2.50: بلا سايدبار (شريط سفلي فقط) + خطوط إدخال 16px + حارس زر رجوع popstate',
+    css.includes('html[data-form="mobile"] .sidebar{display:none}') && css.includes('font-size:16px') && app.includes('jmBackGuard') && app.includes("addEventListener('popstate'"));
+  check('تجربة تابلت وسطح مكتب 2.50: سكة أيقونات 82px وكثافة فأرة وبلاطات كاشير أوسع وتلميحات اختصارات حسب اللمس',
+    css.includes('html[data-form="tablet"] .sidebar{display:flex;flex-direction:column;width:82px') && css.includes('html[data-form="desktop"] .pos-products') && css.includes('html[data-touch="coarse"] .side-kbd{display:none}'));
+  check('شفافية 2.50: بطاقة منصة التشغيل بالإعدادات تعرض النموذج والأبعاد وقدرات الجهاز',
+    read('src/views/Settings.jsx').includes('منصة التشغيل الحالية') && read('src/views/Settings.jsx').includes('platformInfo()'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

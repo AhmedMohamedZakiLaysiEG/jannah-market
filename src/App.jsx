@@ -8,6 +8,7 @@ import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
 import { dataHealth } from './lib/health.js';
+import { initPlatform } from './lib/platform.js';
 import { verifySecret, hashSecret, needsUpgrade, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
@@ -453,6 +454,25 @@ export default function App() {
       }
     } catch { }
   }, [locked, db.settings.alertNotifications, db]);
+
+
+  // تجربة المنصات (2.50): ضبط data-platform/data-form على الجذر + حارس زر الرجوع بالموبايل والتطبيقات الأصلية —
+  // أول رجوع يعود للوحة الرئيسية، والثاني (من اللوحة) يخرج من التطبيق طبيعياً بدل الخروج المفاجئ من أي قسم.
+  useEffect(() => initPlatform(), []);
+  useEffect(() => {
+    const pl = document.documentElement.dataset.platform || '';
+    const native = pl === 'windows' || pl === 'android';
+    const mobileForm = document.documentElement.dataset.form === 'mobile';
+    if (!native && !mobileForm) return undefined;
+    const pushGuard = () => { try { history.pushState({ jmBackGuard: 1 }, '', location.href); } catch { } };
+    pushGuard();
+    const onPop = () => {
+      const cur = document.querySelector('.app-shell')?.dataset?.view || 'dashboard';
+      if (cur !== 'dashboard') { goRef.current?.('dashboard'); pushGuard(); }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // نقطة استعادة عند كل تشغيل (تُمنع التكرار إن لم تتغير البيانات) + نسخ درايف التلقائي الدوري
   const driveCheckedRef = useRef(0);
