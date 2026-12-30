@@ -86,6 +86,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
   const activeChat = book.conversations.find((c) => c.id === book.activeId) || book.conversations[0];
   const messages = activeChat?.messages || [WELCOME];
   const [showChats, setShowChats] = useState(false);
+  const [showModes, setShowModes] = useState(false);
   const [chatQuery, setChatQuery] = useState('');
   const [renamingId, setRenamingId] = useState(null);
   const [renameText, setRenameText] = useState('');
@@ -721,17 +722,29 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <button type="button" className="asst-close" onClick={() => onOpenChange(false)} aria-label="إغلاق">✕</button>
             </div>
 
-            <div className="asst-modes chips stagger">
-              {MODES.map((m, i) => (
-                <button key={m.id} type="button" className={`riseIn ${mode === m.id ? 'on' : ''}`} style={{ animationDelay: `${0.05 * i}s` }} onClick={() => setMode(m.id)}>{m.label}</button>
-              ))}
-            </div>
-
-            <div className="asst-chatsbar">
-              <button type="button" className="btn ghost sm" onClick={() => setShowChats((v) => !v)}>{showChats ? '💬 رجوع للمحادثة' : '🕘 كل محادثاتي'}</button>
-              <button type="button" className="btn ghost sm" onClick={newChat}>➕ محادثة جديدة</button>
-              <button type="button" className="btn ghost sm" onClick={exportAllChats} title="تصدير كل المحادثات كنسخة احتياطية">⬇️ نسخ الكل</button>
-              <span style={{ fontSize: 11, color: 'var(--muted)' }}>🛡️ {num(book.conversations.length, 0)} محادثة محفوظة تلقائياً</span>
+            <div className="asst-toolbar">
+              <div className="asst-modewrap">
+                <button type="button" className="asst-modebtn" aria-haspopup="menu" aria-expanded={showModes} onClick={() => setShowModes((v) => !v)}>
+                  🧠 {MODES.find((m) => m.id === mode)?.label || 'تلقائي ذكي'} <span aria-hidden="true">▾</span>
+                </button>
+                {showModes && (
+                  <>
+                    <button type="button" className="asst-modebackdrop" aria-label="إغلاق قائمة وضع الذكاء" onClick={() => setShowModes(false)} />
+                    <div className="asst-modemenu" role="menu">
+                      {MODES.map((m) => (
+                        <button key={m.id} type="button" role="menuitemradio" aria-checked={mode === m.id} className={mode === m.id ? 'on' : ''} onClick={() => { setMode(m.id); setShowModes(false); }}>
+                          <span>{m.label}</span>{mode === m.id && <span aria-hidden="true">✓</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <span className="asst-toolbar-sp" />
+              <button type="button" className="asst-tbtn" onClick={() => setShowChats((v) => !v)} title={showChats ? 'رجوع للمحادثة' : 'كل محادثاتي'} aria-label={showChats ? 'رجوع للمحادثة' : 'كل محادثاتي'}>{showChats ? '💬' : '🕘'}</button>
+              <button type="button" className="asst-tbtn gold" onClick={newChat} title="محادثة جديدة" aria-label="محادثة جديدة">➕</button>
+              <button type="button" className="asst-tbtn" onClick={exportAllChats} title="تصدير كل المحادثات كنسخة احتياطية" aria-label="تصدير كل المحادثات">⬇️</button>
+              <span className="asst-saved" title={`${num(book.conversations.length, 0)} محادثة محفوظة تلقائياً على جهازك`}>🛡️ {num(book.conversations.length, 0)}</span>
             </div>
 
                         {speakingId !== null && (
@@ -849,11 +862,17 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               </>)}
             </div>
 
-            {!busy && !showChats && suggestions.length > 0 && (
-              <div className="asst-suggest stagger">
-                {suggestions.slice(0, 5).map((s, i) => (
-                  <button key={s} type="button" className="riseIn" style={{ animationDelay: `${0.05 * i}s` }} onClick={() => void send(s)}>{s}</button>
-                ))}
+            {!busy && !showChats && messages.length <= 1 && suggestions.length > 0 && (
+              <div className="asst-starters stagger" aria-label="بداية سريعة مع جنة">
+                <div className="asst-starters-h">💡 جرّب تسألني عن</div>
+                <div className="asst-starters-grid">
+                  {suggestions.slice(0, 4).map((sugg, i) => (
+                    <button key={sugg} type="button" className="asst-starter riseIn" style={{ animationDelay: `${0.05 * i}s` }} onClick={() => void send(sugg)}>
+                      <span className="asst-starter-ic" aria-hidden="true">{['🧾', '💰', '🏆', '📦'][i] || '💬'}</span>
+                      <span className="asst-starter-tx">{sugg}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -910,7 +929,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             )}
 
 <div className="asst-inputrow">
-              <div className="asst-tools">
+              <div className="asst-composer">
               <button type="button" className="btn ghost asst-mic" onClick={() => fileRef.current?.click()} title="إرفاق صورة: فاتورة مورد أو صنف" aria-label="إرفاق صورة">
                 📷
               </button>
@@ -930,13 +949,6 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <button type="button" className={`btn ghost asst-mic asst-voiceloop ${voiceLoop ? 'voiceloop-on' : ''}`} onClick={toggleVoiceLoop} title="محادثة صوتية مباشرة: اتكلم واسمع الرد واستمر في الحوار" aria-label="محادثة صوتية مباشرة">
                 {voiceLoop ? '⏹' : '🎧'}
               </button>
-              <button type="button" className="btn ghost asst-mic" onClick={cycleSpeechRate} title="سرعة صوت جنة — دوس للتبديل بين عادية / سريعة طبيعية / أسرع" aria-label="تغيير سرعة صوت جنة">
-                🔊<span className="asst-rate-lbl">{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}</span>
-              </button>
-              <button type="button" className={`btn ghost asst-mic ${showVoiceCfg ? 'voiceloop-on' : ''}`} onClick={() => setShowVoiceCfg((v) => !v)} title="إعدادات صوت جنة (المحرك والصوت والسرعة)" aria-label="إعدادات صوت جنة">
-                🎚️
-              </button>
-              </div>
               <input
                 ref={inputRef}
                 className="input"
@@ -949,10 +961,14 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <button type="button" className="btn asst-send" onClick={() => void send()} disabled={busy || (!input.trim() && !imageDraft)} aria-label="إرسال">
                 ➤
               </button>
+              </div>
+              <button type="button" className={`btn ghost asst-mic asst-cfgbtn ${showVoiceCfg ? 'voiceloop-on' : ''}`} onClick={() => setShowVoiceCfg((v) => !v)} title="إعدادات صوت جنة (المحرك والصوت والسرعة)" aria-label="إعدادات صوت جنة">
+                🎚️
+              </button>
             </div>
 
             <div className="asst-note">
-              الوضع المحلي لا يُرسل أي بيانات خارج جهازك. في الوضع السحابي تُرسل ملخصات مجمّعة عن المتجر فقط (بدون أرقام هواتف) إلى النموذج الذي اخترته.
+              🔒 المحلي لا يغادر جهازك · السحابي يرسل ملخصات مجمّعة فقط بلا أرقام هواتف
             </div>
           </div>
         </div>
