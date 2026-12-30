@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v91') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v92') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -264,6 +264,17 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     asst.includes('asst-welcome2') && asst.includes('asst-medal') && css.includes('backdrop-filter:blur(18px)') && css.includes('@keyframes spinSlow'));
   check('جنة 2.56: مُدخِل زجاجي بزر إرسال متدرج يضيء عند الكتابة (has-text) وفقاعات متدرجة',
     asst.includes('has-text') && css.includes('.asst-composer.has-text .asst-send') && css.includes('.assistant-messages .bubble.user'));
+}
+
+{
+  // صوت جنة 2.57: ترتيب جودة ثابت (جيميني ثم خادم سلمى ثم قوقل) بلا قفل lastGood، وتبريد أطول للمفتاح الميت، وانتظار أصوات الجهاز قبل النطق الاحتياطي ورفض espeak
+  const sp = read('src/lib/speech.js');
+  const asst = read('src/components/Assistant.jsx');
+  const gi = (x) => sp.indexOf(x);
+  check('صوت 2.57: جودة الصوت أولاً — gemini ثم vercel ثم google وبلا ترقية lastGood تقفل قوقل للأبد',
+    gi("push('gemini')") > -1 && gi("push('gemini')") < gi("push('vercel')") && gi("push('vercel')") < gi("push('google')") && !sp.includes('push(lastGoodProvider())'));
+  check('صوت 2.57: مفتاح ميت 401/403 يُعزل ساعة و429 ربع ساعة، وأصوات الجهاز تُنتظَر وتُرفض espeak',
+    sp.includes('60 * 60 * 1000') && sp.includes('15 * 60 * 1000') && sp.includes('ensureVoicesReady') && sp.includes("name.includes('espeak')") && asst.includes('ensureVoicesReady()'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

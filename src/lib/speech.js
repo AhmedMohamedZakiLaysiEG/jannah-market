@@ -244,7 +244,7 @@ async function fetchWorkerBlob(text, ratePct, pitchPct, voice, signal) {
     body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
     signal,
   });
-  if (!res.ok) throw new Error(`worker http ${res.status}`);
+  if (!res.ok) { const e = new Error(`worker http ${res.status}`); e.status = res.status; throw e; }
   const provider = res.headers?.get?.('x-tts-provider') || '';
   if (provider.includes('gemini-failed')) throw new Error('worker gemini-failed');
   const blob = await res.blob();
@@ -308,7 +308,13 @@ export function providerLabel(id) {
   return { google: 'قوقل الطبيعي 🎧', vercel: 'خادم الصوت ☁️', gemini: 'جيميني مباشر 💎', device: 'صوت الجهاز 🔊', worker: 'خادم الصوت ☁️', cache: 'ذاكرة صوتية 💾' }[id] || 'تلقائي ذكي ✨';
 }
 const providerBrokenUntil = new Map();
-function markBroken(id) { providerBrokenUntil.set(id, Date.now() + 180000); }
+function cooldownMsFor(e) {
+  const st = Number(e?.status) || 0;
+  if (st === 401 || st === 403) return 60 * 60 * 1000; // مفتاح/حساب ميت لن يُشفى وحده — يُعزل ساعة كاملة
+  if (st === 429) return 15 * 60 * 1000; // حصة يومية نفدت — ربع ساعة ثم إعادة محاولة لطيفة
+  return 180000;
+}
+function markBroken(id, e) { providerBrokenUntil.set(id, Date.now() + cooldownMsFor(e)); }
 function isBroken(id) { return (providerBrokenUntil.get(id) || 0) > Date.now(); }
 function markGood(id) { providerBrokenUntil.delete(id); try { localStorage.setItem(LASTGOOD_KEY, id); } catch { } }
 function lastGoodProvider() { try { return localStorage.getItem(LASTGOOD_KEY) || ''; } catch { return ''; } }
@@ -354,20 +360,24 @@ async function fetchVercelSource(text, ratePct, pitchPct, voice, signal) {
     body: JSON.stringify({ text, rate: ratePct, pitch: pitchPct, voice }),
     signal,
   });
-  if (!res.ok) throw new Error(`tts http ${res.status}`);
+  if (!res.ok) { const e = new Error(`tts http ${res.status}`); e.status = res.status; throw e; }
   const blob = await res.blob();
   if (!blob || blob.size < 400) throw new Error('tts empty audio');
   return { kind: 'blob', value: blob, provider: 'vercel' };
 }
 
-// جيميني مباشر — نسخة خفيفة: موديلان ومهلة قصيرة (يأتي متأخراً في السلسلة، لا يحجب أبداً بقية المزوّدين)
+// جيميني مباشر سريع الإخفاق: أول مزوّد بالسلسلة (أجود صوت) لكن بلا إهدار وقت —
+// مفتاح يرد 401/403 يُعلَّم ميتاً لهذه الجلسة فوراً ولا تُجرَّب عليه بقية الموديلات،
+// و429 ينقلنا للمفتاح التالي مباشرة؛ أي فشل سريع يسلّم لخادم الصوت بلا انتظار عقيم.
+const geminiDeadKeys = new Set();
 async function fetchGeminiFast(text, signal) {
   let lastErr = null;
   for (const key of GEMINI_DIRECT_KEYS) {
+    if (geminiDeadKeys.has(key)) continue;
     for (const md of GEMINI_DIRECT_MODELS.slice(0, 2)) {
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const timer = setTimeout(() => ctrl.abort(), 7000);
       const onAbort = () => ctrl.abort();
       signal?.addEventListener?.('abort', onAbort, { once: true });
       try {
@@ -376,6 +386,8 @@ async function fetchGeminiFast(text, signal) {
       } catch (e) {
         lastErr = e;
         if (signal?.aborted) throw e;
+        if (e?.status === 401 || e?.status === 403) { geminiDeadKeys.add(key); break; }
+        if (e?.status === 429) break;
       } finally {
         clearTimeout(timer);
         try { signal?.removeEventListener?.('abort', onAbort); } catch { }
@@ -395,10 +407,12 @@ function providerOrder(engine) {
   const order = [];
   const push = (id) => { if (id && !order.includes(id)) order.push(id); };
   if (TTS_WORKER_URL) push('worker');
-  push(lastGoodProvider());
-  push('google');
-  push('vercel');
+  // جودة الصوت أولاً دائماً: جيميني Aoede ← خادم الصوت (سلمى العصبية) ← قوقل ← جهاز.
+  // (كان lastGood يرفع أول ناجح للأبد — فبعد موت مفتاح جيميني قفل قوقل المسطح على القمة
+  //  حتى بعد عودة الأفضل؛ أُلغي القفل نهائياً، والعزل المؤقت وحده يتخطى الميت.)
   push('gemini');
+  push('vercel');
+  push('google');
   return order.filter((id) => !isBroken(id));
 }
 
@@ -441,7 +455,7 @@ async function fetchChunkSource(text, { ratePct, pitchPct, voice, signal }) {
     } catch (e) {
       lastErr = e;
       if (signal?.aborted) throw e;
-      markBroken(pid);
+      markBroken(pid, e);
     } finally {
       clearTimeout(timer);
       try { signal?.removeEventListener?.('abort', onAbort); } catch { }
@@ -498,7 +512,7 @@ export async function speakChunksNeural(chunks, { rate = 1.08, voice = 'gemini-a
 }
 
 // ─── أصوات الجهاز: تصنيف أفضل صوت عربي (مصري أولاً ثم نسائي) — الاحتياطي الأخير فقط ───
-const FEMALE_VOICE_HINTS = ['salma', 'zariyah', 'zaria', 'layla', 'leila', 'maryam', 'mariam', 'noura', 'noora', 'latifa', 'hessa', 'sara', 'sarah', 'fatima', 'fatimah', 'amira', 'rania', 'female', 'woman'];
+const FEMALE_VOICE_HINTS = ['salma', 'zari', 'zariyah', 'zaria', 'layla', 'leila', 'maryam', 'mariam', 'noura', 'noora', 'latifa', 'hessa', 'sara', 'sarah', 'fatima', 'fatimah', 'amira', 'rania', 'female', 'woman'];
 function scoreDeviceVoice(v) {
   const lang = String(v.lang || '').toLowerCase();
   const name = String(v.name || '').toLowerCase();
@@ -507,6 +521,10 @@ function scoreDeviceVoice(v) {
   else if (lang.startsWith('ar')) sc += 40;
   if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) sc += 60;
   if (name.includes('salma')) sc += 30;
+  if (name.includes('natural') || name.includes('neural') || name.includes('online')) sc += 50;
+  if (name.includes('microsoft')) sc += 25;
+  if (name.includes('google')) sc += 15;
+  if (name.includes('espeak')) sc -= 200; // صوت espeak آليّ صرف — لا يُختار أبداً إن وُجد بديل أعقل
   if (v.default) sc += 5;
   return sc;
 }
@@ -532,5 +550,20 @@ export function pickArabicDeviceVoice(preferredURI = '') {
     if (best && String(best.lang || '').toLowerCase().startsWith('ar')) return best;
     return ranked.find((v) => String(v.lang || '').toLowerCase().startsWith('ar')) || null;
   } catch { return null; }
+}
+export function ensureVoicesReady(timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    try {
+      const ss = window.speechSynthesis;
+      if (!ss) return resolve();
+      const has = () => (ss.getVoices?.() || []).some((v) => String(v.lang || '').toLowerCase().startsWith('ar'));
+      if (has()) return resolve();
+      let done = false;
+      const finish = () => { if (done) return; done = true; try { ss.removeEventListener?.('voiceschanged', onCh); } catch { } clearTimeout(timer); resolve(); };
+      const onCh = () => { if (has()) finish(); };
+      const timer = setTimeout(finish, timeoutMs);
+      try { ss.addEventListener?.('voiceschanged', onCh); ss.getVoices?.(); } catch { finish(); }
+    } catch { resolve(); }
+  });
 }
 export const DEVICE_VOICE_KEY = 'jannah-device-voice-uri';
