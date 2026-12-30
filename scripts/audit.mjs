@@ -224,5 +224,17 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     read('src/lib/webauthn.js').includes('verifyAssertionSignature') && app.includes('tryBiometricUnlock') && read('src/views/Settings.jsx').includes('enrollBiometric'));
 }
 
+{
+  // واجهة 2.53: جنة بشريط أدوات موحّد وبطاقات بداية ومُدخِل واحد، وتنفس عام بلا ازدحام
+  const asst = read('src/components/Assistant.jsx');
+  const css = read('src/styles.css');
+  check('جنة 2.53: شريط أدوات واحد (وضع ذكاء منبثق + محادثات دائرية) بدل صفوف الشرائح المتنافسة',
+    asst.includes('asst-toolbar') && asst.includes('asst-modemenu') && asst.includes('showModes') && !asst.includes('asst-modes chips'));
+  check('جنة 2.53: بطاقات بداية بالحالة الفارغة فقط ومُلخِّص إدخال موحّد بلا زر سرعة مكرر',
+    asst.includes('asst-starters-grid') && asst.includes('messages.length <= 1 && suggestions') && asst.includes('asst-composer') && asst.includes('asst-cfgbtn'));
+  check('راحة 2.53: تنفس سطح مكتب (حشوات أكبر وتباعد أوسع) وخلفية محيطية أهدأ وتذييل سايدبار أخف',
+    css.includes('html[data-form="desktop"] .main{padding:24px 28px 70px}') && css.includes('html[data-form="desktop"] .set-stack{gap:20px}') && css.includes('.ambient{opacity:.55}'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
