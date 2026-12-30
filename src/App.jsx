@@ -9,6 +9,7 @@ import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
 import { dataHealth } from './lib/health.js';
 import { initPlatform } from './lib/platform.js';
+import { webauthnAvailable, verifyBiometricAssertion } from './lib/webauthn.js';
 import { verifySecret, hashSecret, needsUpgrade, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
@@ -152,10 +153,11 @@ const loadRecentViews = () => {
 };
 
 const LOCKOUT_KEY = 'jm-lock-until';
-function LockScreen({ storeName, tryUnlock, onLockoutEngaged, onUnlockedAfterFails, lockoutBaseSec = 30, lockoutMaxSec = 300 }) {
+function LockScreen({ storeName, tryUnlock, onLockoutEngaged, onUnlockedAfterFails, onBiometric, biometricEnabled, lockoutBaseSec = 30, lockoutMaxSec = 300 }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
   const [attempts, setAttempts] = useState(0);
+  const [bioBusy, setBioBusy] = useState(false);
   const [fails, setFails] = useState(0);
   const [lockUntil, setLockUntil] = useState(() => { try { return Number(sessionStorage.getItem(LOCKOUT_KEY)) || 0; } catch { return 0; } });
   const [now, setNow] = useState(Date.now());
@@ -215,6 +217,16 @@ function LockScreen({ storeName, tryUnlock, onLockoutEngaged, onUnlockedAfterFai
             <button type="button" aria-label="مسح رقم" onClick={() => { setErr(false); setPin((p) => p.slice(0, -1)); }}>⌫</button>
           </div>
           <button type="submit" className="btn block" disabled={!pin || lockedOut}>🔓 فتح التطبيق</button>
+          {biometricEnabled && (
+            <button type="button" className="btn gold block" style={{ marginTop: 8 }} disabled={bioBusy || lockedOut} onClick={async () => {
+              setBioBusy(true);
+              const ok = await onBiometric?.().catch(() => false);
+              setBioBusy(false);
+              if (ok) { setFails(0); try { sessionStorage.removeItem(LOCKOUT_KEY); } catch { } }
+            }}>
+              {bioBusy ? 'جارٍ التحقق من البصمة…' : '🔐 افتح بالبصمة / الوجه'}
+            </button>
+          )}
         </form>
         <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 12, lineHeight: 1.9 }}>البيانات محفوظة بأمان على الجهاز والسحابة — القفل يمنع العبث العابر بالشاشات، والقفل المؤقت يمنع التخمين الآلي للرقم السري.</p>
       </div>
@@ -639,6 +651,19 @@ export default function App() {
       }
     } catch { }
   }, [db]);
+
+  // فتح بيومتري (WebAuthn): تحقق توقيع محلي كامل ثم نفس مسار فتح المالك — والرقم السري يبقى احتياطياً دائماً
+  const tryBiometricUnlock = async () => {
+    const stored = dbRef.current.settings.biometric;
+    if (!stored?.credId || !webauthnAvailable()) return false;
+    const ok = await verifyBiometricAssertion(stored).catch(() => false);
+    if (!ok) { notify('🔐 لم يُتحقق من البصمة على هذا الجهاز — استخدم الرقم السري', 'err'); return false; }
+    applyEmployee(null);
+    try { sessionStorage.setItem('jm-unlocked', '1'); } catch { }
+    setLocked(false);
+    notify('👑 فتح بالبصمة — مرحباً بعودتك');
+    return true;
+  };
 
   const appendSecurityAudit = (label, detail) => {
     try {
@@ -1146,6 +1171,8 @@ export default function App() {
         lockoutMaxSec={Number(db.settings.lockoutMaxSec) || 300}
         onLockoutEngaged={(nf, delaySec) => appendSecurityAudit('قفل مؤقت ضد التخمين — محاولات فاشلة', `${nf} محاولات متتالية خاطئة — فُرض قفل ${delaySec} ثانية`)}
         onUnlockedAfterFails={(nf) => appendSecurityAudit('فتح ناجح بعد محاولات فاشلة', `${nf} محاولات فاشلة قبل الفتح الصحيح`)}
+        biometricEnabled={!!db.settings.biometric?.credId}
+        onBiometric={tryBiometricUnlock}
         tryUnlock={(pin) => {
           if (verifySecret(pin, db.settings.appPinHash)) {
             // ترحيل شفاف: هاش قديم مقبول يُستبدل فوراً بصيغة v2 المملّحة

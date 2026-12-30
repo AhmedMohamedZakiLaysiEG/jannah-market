@@ -209,5 +209,20 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     read('index.html').includes('Content-Security-Policy') && fbj.includes('X-Content-Type-Options') && fbj.includes('camera=(self)') && sw.includes('u.origin === self.location.origin'));
 }
 
+{
+  // علوم ومكتبات 2.52: محلل GS1 + باركود JsBarcode حقيقي + بحث صوتي + NFC + فتح بيومتري WebAuthn
+  const gs1 = read('src/lib/gs1.js');
+  const pos = read('src/views/POS.jsx');
+  const app = read('src/App.jsx');
+  check('GS1 2.52: محلل Application Identifiers (GTIN/صلاحية/تشغيلة/وزن 310n) بمسارين (أقواس وفواصل FNC1)',
+    gs1.includes('export function parseGS1') && gs1.includes('export function gtinCheckDigitValid') && pos.includes('resolveGS1Scan') && pos.includes('gs1Hit.gs1.netWeightKg'));
+  check('ملصقات 2.52: JsBarcode مولّد حقيقي (EAN13/UPC/CODE128) بدل الخطوط الوهمية غير القابلة للمسح',
+    read('src/components/ui.jsx').includes("from 'jsbarcode'") && read('src/components/ui.jsx').includes("format: is13 ? 'EAN13'"));
+  check('إدخال 2.52: بحث صوتي عربي (SpeechRecognition) ومسح NFC (NDEFReader) مشروطان بالدعم الفعلي',
+    pos.includes('SpeechRecognition') && pos.includes('ar-EG') && pos.includes('NDEFReader') && pos.includes('startNfc'));
+  check('بيومتري 2.52: WebAuthn بتوقيع ECDSA محقق محلياً (UP+UV+تحدٍّ) والرقم السري احتياطي دائم',
+    read('src/lib/webauthn.js').includes('verifyAssertionSignature') && app.includes('tryBiometricUnlock') && read('src/views/Settings.jsx').includes('enrollBiometric'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

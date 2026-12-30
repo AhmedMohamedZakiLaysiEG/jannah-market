@@ -5,9 +5,19 @@ import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal } from '../c
 import { hashSecret } from '../lib/crypto.js';
 const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
+import { parseGS1 } from '../lib/gs1.js';
 let catalogModP = null;
 // الكتالوج الضخم (7024 صنف) يُحمّل كسولاً عند أول بحث باركود فعلي — لا يُبطئ بدء الكاشير اليومي
 const loadCatalogByBarcode = async (cc) => { try { catalogModP = catalogModP || import('../lib/catalog.js'); const m = await catalogModP; return m.catalogByBarcode(cc); } catch { return null; } };
+// حل GS1: كود مركب يحمل GTIN (+صلاحية/تشغيلة/وزن) → الصنف المحلي المقابل مع كميته الذكية
+const resolveGS1Scan = (code, products) => {
+  const g = parseGS1(code);
+  if (!g?.gtin) return null;
+  const norm = (v) => String(v || '').replace(/^0+(?=\d{6,})/, '').replace(/\D/g, '');
+  const ng = norm(g.gtin);
+  const product = (products || []).find((x) => x.active !== false && (String(x.barcode || '') === g.gtin || norm(x.barcode) === ng));
+  return product ? { product, gs1: g } : null;
+};
 import { openShiftFor, shiftTotals } from '../lib/shifts.js';
 import { promoPriceOf, isPromoActive, decodeScaleBarcode, basketPairs, suggestForCartIds } from '../lib/science.js';
 
@@ -124,6 +134,18 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
   const [quickItem, setQuickItem] = useState(null);
   const [scanCam, setScanCam] = useState(false);
   const searchRef = useRef(null);
+  const SR = (typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition)) || null;
+  const startVoiceSearch = () => {
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.lang = 'ar-EG'; rec.interimResults = false; rec.maxAlternatives = 1;
+      rec.onresult = (ev) => { const txt = ev.results?.[0]?.[0]?.transcript || ''; if (txt) { setQuery(txt.trim()); searchRef.current?.focus(); } };
+      rec.onerror = () => notify('تعذّر البحث الصوتي — امنح إذن الميكروفون أو اكتب يدوياً', 'err');
+      rec.start();
+      notify('🎙️ تحدث الآن بالعربية لبحث الأصناف…');
+    } catch { notify('البحث الصوتي غير متاح في هذا الجهاز', 'err'); }
+  };
   const scanBuffer = useRef({ text: '', last: 0 });
 
   useEffect(() => { searchRef.current?.focus(); }, []);
@@ -380,9 +402,16 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
                     const pq = parseQtyPrefix(rawV);
                     const code = pq ? pq.rest.trim() : rawV;
                     const qtyN = pq ? pq.qty : 1;
+                    const gs1Hit = resolveGS1Scan(code, db.products);
                     const sc2 = decodeScaleBarcode(code, db.products);
                     const p = sc2?.product || resolveProductByCode(code, db.products) || filtered[0];
-                    if (sc2 && addToCart(sc2.product, sc2.qty)) { flyToCart(e.currentTarget.getBoundingClientRect(), sc2.product.icon || '⚖️'); setQuery(''); notify(`⚖️ باركود ميزان: ${sc2.product.name} × ${sc2.qty} (المدمج ${money(sc2.embeddedPrice)})`); }
+                    if (gs1Hit && addToCart(gs1Hit.product, gs1Hit.gs1.netWeightKg || qtyN)) {
+                      const gExp = gs1Hit.gs1.expiry && gs1Hit.gs1.expiry < todayStr();
+                      flyToCart(e.currentTarget.getBoundingClientRect(), gs1Hit.product.icon || '🛒');
+                      setQuery('');
+                      notify(gExp ? `⚠️ GS1: ${gs1Hit.product.name} — منتهي الصلاحية ${gs1Hit.gs1.expiry}!` : `GS1: ${gs1Hit.product.name}${gs1Hit.gs1.batch ? ` · تشغيلة ${gs1Hit.gs1.batch}` : ''}${gs1Hit.gs1.netWeightKg ? ` · وزن ${gs1Hit.gs1.netWeightKg} كجم` : ''}${gs1Hit.gs1.expiry ? ` · صلاحية ${gs1Hit.gs1.expiry}` : ''}`, gExp ? 'err' : '');
+                    }
+                    else if (sc2 && addToCart(sc2.product, sc2.qty)) { flyToCart(e.currentTarget.getBoundingClientRect(), sc2.product.icon || '⚖️'); setQuery(''); notify(`⚖️ باركود ميزان: ${sc2.product.name} × ${sc2.qty} (المدمج ${money(sc2.embeddedPrice)})`); }
                     else if (p && addToCart(p, qtyN)) { flyToCart(e.currentTarget.getBoundingClientRect(), p.icon || '🛒'); setQuery(''); }
                     else if (code) {
                       const tlv = decodeEgyptianInvoiceQR(code);
@@ -392,6 +421,7 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
                   }}
                   placeholder="ابحث بالاسم أو امسح الباركود — أو اكتب 3×لبن لإضافة كمية مباشرة..." />
               </div>
+              {SR && <button type="button" className="btn ghost" aria-label="بحث صوتي بالعربية" title="بحث صوتي بالعربية" onClick={startVoiceSearch}>🎙️</button>}
               <button type="button" className="btn ghost" onClick={() => setScanCam(true)}>📷 مسح كود</button>
               <button type="button" className="btn gold" onClick={() => setShowQuickProd(true)}>➕ صنف سريع</button>
             </div>
@@ -684,6 +714,13 @@ function CameraScan({ db, onClose, onFound, notify }) {
       const now = Date.now();
       if (code === lastCodeRef.current.raw && now - lastCodeRef.current.at < 3000) return;
       lastCodeRef.current = { raw: code, at: now };
+      const gs1Hit = resolveGS1Scan(code, db.products);
+      if (gs1Hit) {
+        const gExp = gs1Hit.gs1.expiry && gs1Hit.gs1.expiry < todayStr();
+        onFound(gs1Hit.product, gs1Hit.gs1.netWeightKg || 1);
+        if (gExp) notify(`⚠️ GS1: ${gs1Hit.product.name} منتهي الصلاحية ${gs1Hit.gs1.expiry}`, 'err');
+        onClose(); return;
+      }
       const sc3 = decodeScaleBarcode(code, db.products);
       if (sc3) { onFound(sc3.product, sc3.qty); onClose(); return; }
       const p = resolveProductByCode(code, db.products);
@@ -729,6 +766,21 @@ function CameraScan({ db, onClose, onFound, notify }) {
       if (code) handleCode(code);
       else { setDetected('لم يُعثر على باركود أو QR مقروء في هذه الصورة — جرّب صورة أوضح بإضاءة أفضل ومن مسافة أقرب'); notify('لم يُقرأ أي كود من الصورة', 'err'); }
     } catch { setDetected('تعذّر قراءة الصورة المختارة — جرّب ملف صورة آخر'); }
+  };
+
+  // مسح ملصقات NFC (Web NFC): قراءة نصية تُعامَل ككود ممسوح — تظهر فقط حيث يدعمها الجهاز (أندرويد كروم)
+  const startNfc = async () => {
+    try {
+      const reader = new window.NDEFReader();
+      await reader.scan();
+      setDetected('📶 جاهز لمسح NFC — قرّب الملصق/البطاقة من ظهر الجهاز…');
+      reader.addEventListener('reading', (ev) => {
+        for (const rec of ev.message?.records || []) {
+          try { const txt = new TextDecoder().decode(rec.data); if (txt) { handleCode(txt); return; } } catch { }
+        }
+        setDetected('تمت قراءة ملصق NFC بلا محتوى نصي مقروء');
+      });
+    } catch { setDetected('قراءة NFC غير متاحة في هذا المتصفح/الجهاز — استخدم الكاميرا أو الصورة'); }
   };
 
   useEffect(() => {
@@ -790,6 +842,7 @@ function CameraScan({ db, onClose, onFound, notify }) {
       <label className="btn ghost block" style={{ marginTop: 10, cursor: 'pointer' }}>🖼️ أو امسح من صورة على الجهاز (باركود خطي / QR)
         <input type="file" accept="image/*" style={{ display: 'none' }} aria-label="مسح باركود من صورة" onChange={(ev) => { scanImageFile(ev.target.files?.[0]); ev.target.value = ''; }} />
       </label>
+      {typeof window !== 'undefined' && 'NDEFReader' in window && <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={startNfc}>📶 مسح ملصق NFC</button>}
       <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
     </Modal>
   );
