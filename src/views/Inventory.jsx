@@ -136,8 +136,9 @@ export default function Inventory({ db, mutate, notify }) {
           <span style={{ fontSize: 13.5 }}>نسبة الأصناف السليمة مقابل التنبيهات</span>
         </div>
         {(() => {
-          const total = db.products.filter((p) => p.active !== false).length;
-          const issueCount = stats.out + stats.low + stats.expSoon + stats.expired;
+          const act = db.products.filter((p) => p.active !== false);
+          const total = act.length;
+          const issueCount = act.filter((p) => productAlerts(p).length > 0).length;
           const healthy = total > 0 ? Math.max(0, Math.min(100, Math.round(((total - issueCount) / total) * 100))) : 100;
           const color = healthy >= 80 ? 'var(--green)' : healthy >= 60 ? 'var(--gold)' : 'var(--danger)';
           return (

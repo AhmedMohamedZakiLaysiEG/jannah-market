@@ -236,5 +236,15 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     css.includes('html[data-form="desktop"] .main{padding:24px 28px 70px}') && css.includes('html[data-form="desktop"] .set-stack{gap:20px}') && css.includes('.ambient{opacity:.55}'));
 }
 
+{
+  // فحص شامل 2.54: إصلاحان موثقان بفحص يدوي مفصّل — تخزين SW المسبق للحزم، وعدّ مؤشر صحة المخزون بالأصناف لا بالتنبيهات المكررة
+  const sw = read('public/sw.js');
+  const inv = read('src/views/Inventory.jsx');
+  check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
+    sw.includes('jannah-market-v89') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+  check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
+    inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
