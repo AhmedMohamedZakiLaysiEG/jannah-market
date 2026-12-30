@@ -1,6 +1,8 @@
 import { verifySecret, needsUpgrade } from '../lib/auth.js';
 import { useEffect, useId, useRef, useState, isValidElement, cloneElement } from 'react';
 import jsQR from 'jsqr';
+import JsBarcode from 'jsbarcode';
+import { gtinCheckDigitValid } from '../lib/gs1.js';
 import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { renderInvoiceImageBlob, shareInvoiceImage, downloadInvoiceImage, copyInvoiceText, whatsappInvoiceLink } from '../lib/invoiceImage.js';
@@ -386,20 +388,18 @@ export function Segmented({ options = [], value, onChange, ariaLabel }) {
 }
 
 export function Barcode({ code, height = 44 }) {
-  const runs = barcodeRuns(code);
-  const quiet = 10; 
-  const totalW = runs.reduce((a, b) => a + b, 0) + quiet * 2;
-  let x = quiet;
-  const rects = runs.map((w, i) => {
-    const rx = x; x += w;
-    return i % 2 === 0 ? <rect key={i} x={rx} y={0} width={w} height={height} fill="#111" /> : null;
-  });
-  return (
-    <svg viewBox={`0 0 ${totalW} ${height}`} width="100%" preserveAspectRatio="none" style={{ maxWidth: 210, height }} aria-label={`barcode ${code}`}>
-      <rect width={totalW} height={height} fill="#fff" />
-      {rects}
-    </svg>
-  );
+  // باركود حقيقي قابل للمسح فعلياً (JsBarcode): EAN13 عند صحة خانة التحقق، UPC لـ12 رقماً، وإلا CODE128
+  const ref = useRef(null);
+  const text = String(code ?? '');
+  useEffect(() => {
+    if (!ref.current || !text) return;
+    const is13 = /^\d{13}$/.test(text) && gtinCheckDigitValid(text);
+    const is12 = /^\d{12}$/.test(text) && gtinCheckDigitValid(`0${text}`);
+    const opts = { height, width: 2, displayValue: false, margin: 0, background: '#ffffff', lineColor: '#111111' };
+    try { JsBarcode(ref.current, text, { ...opts, format: is13 ? 'EAN13' : is12 ? 'UPC' : 'CODE128' }); }
+    catch { try { JsBarcode(ref.current, text, { ...opts, format: 'CODE128' }); } catch { } }
+  }, [text, height]);
+  return <svg ref={ref} width="100%" preserveAspectRatio="none" style={{ maxWidth: 210, height }} aria-label={`barcode ${text}`} role="img" />;
 }
 
 const partyName = (db, id, list) => list.find((x) => x.id === id)?.name || '';

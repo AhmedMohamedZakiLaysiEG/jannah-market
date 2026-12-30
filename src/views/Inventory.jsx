@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV, todayStr } from '../lib/utils.js';
+import { money, num, uid, fmtDate, fmtDateTime, daysUntil, productAlerts, exportCSV, todayStr, addDays } from '../lib/utils.js';
 import { Modal, Empty, Stat, Field, ConfirmButton, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import { computeReplenishment, groupSuggestedOrders } from '../lib/replenish.js';
 
@@ -305,7 +305,7 @@ export default function Inventory({ db, mutate, notify }) {
                       <td><b>{r.icon}</b> {r.name}</td>
                       <td>{num(r.stock, 1)}</td>
                       <td>{num(r.daily30, 1)}</td>
-                      <td><span className={`badge ${r.daysCover != null && r.daysCover <= 3 ? 'red' : r.daysCover != null && r.daysCover <= 7 ? 'warn' : 'grey'}`}>{r.daysCover == null ? '—' : `${num(r.daysCover, 1)} يوم`}</span></td>
+                      <td><span className={`badge ${r.daysCover != null && r.daysCover <= 3 ? 'red' : r.daysCover != null && r.daysCover <= 7 ? 'warn' : 'grey'}`}>{r.daysCover == null ? '—' : `${num(r.daysCover, 1)} يوم · ينفد ${fmtDate(addDays(todayStr(), Math.max(0, Math.floor(r.daysCover))))}`}</span></td>
                       <td>{num(r.rop, 0)}</td>
                       <td>{num(r.safetyStock, 1)}</td>
                       <td><span className={`badge ${r.abc === 'A' ? 'red' : r.abc === 'B' ? 'warn' : 'grey'}`}>{r.abc}{r.xyz}</span></td>

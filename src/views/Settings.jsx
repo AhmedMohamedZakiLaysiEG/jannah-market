@@ -17,6 +17,7 @@ import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { dataHealth } from '../lib/health.js';
 import { pinStrengthScore } from '../lib/crypto.js';
 import { platformInfo, PLATFORM_LABELS, FORM_LABELS } from '../lib/platform.js';
+import { enrollBiometric, webauthnAvailable } from '../lib/webauthn.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, currentEmp, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
@@ -1035,6 +1036,16 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               {managerPinActive && <Field label="رقم المدير الحالي"><input className="input" type="password" autoComplete="off" value={mPinForm.cur} onChange={(e) => setMPinForm({ ...mPinForm, cur: e.target.value })} /></Field>}
               <Field label="رقم المدير الجديد (٤+)"><input className="input" type="password" autoComplete="off" value={mPinForm.next} onChange={(e) => setMPinForm({ ...mPinForm, next: e.target.value })} /></Field>
               {mPinForm.next && <div className={`pin-strength s${mgrPinStrength.score}`} role="status"><b>قوة رقم المدير الجديد: {mgrPinStrength.label}</b>{mgrPinStrength.score < 4 && <span> — {mgrPinStrength.hint}</span>}</div>}
+              <div style={{ borderTop: '1px dashed var(--line)', marginTop: 12, paddingTop: 10 }}>
+                <div className="spread" style={{ fontSize: 13.5 }}><span>🔐 الفتح بالبصمة / الوجه (WebAuthn)</span><b>{db.settings.biometric?.credId ? 'مفعّل ✓' : 'غير مفعّل'}</b></div>
+                <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.9, margin: '4px 0 8px' }}>مفاتيح مرور قياسية: البصمة نفسها لا تُحفظ أبداً — يُحفظ المفتاح العام فقط ويُتحقق من التوقيع محلياً. الرقم السري يبقى احتياطياً دائماً، والتفعيل لكل جهاز على حدة.</p>
+                {webauthnAvailable() ? (db.settings.biometric?.credId ? (
+                  <button type="button" className="btn ghost sm" onClick={() => mutate((d) => { d.settings.biometric = null; })}>إلغاء تفعيل البصمة</button>
+                ) : (
+                  <button type="button" className="btn gold sm" onClick={async () => { try { const b = await enrollBiometric(); mutate((d) => { d.settings.biometric = b; }); notify('تم تفعيل الفتح بالبصمة على هذا الجهاز ✅'); } catch { notify('تعذّر التفعيل البيومتري — تأكد من دعم الجهاز/المتصفح للبصمة', 'err'); } }}>👆 فعّل البصمة على هذا الجهاز</button>
+                )) : <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: 0 }}>هذا المتصفح/الجهاز لا يدعم WebAuthn — يبقى الرقم السري وسيلة الدخول.</p>}
+              </div>
+
               <Field label="تأكيد رقم المدير الجديد"><input className="input" type="password" autoComplete="off" value={mPinForm.confirm} onChange={(e) => setMPinForm({ ...mPinForm, confirm: e.target.value })} /></Field>
               <Field label="حد نسبة الخصم للاعتماد (٪)"><input className="input" type="number" min="0" max="100" step="1" value={sensDisc} onChange={(e) => setSensDisc(e.target.value)} /></Field>
               <Field label="حد قيمة المرتجع للاعتماد (ج.م)"><input className="input" type="number" min="0" step="50" value={sensRet} onChange={(e) => setSensRet(e.target.value)} /></Field>
