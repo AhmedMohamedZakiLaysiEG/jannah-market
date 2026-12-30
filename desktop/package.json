@@ -1,6 +1,6 @@
 {
   "name": "jannah-market-desktop",
-  "version": "2.46.0",
+  "version": "2.47.0",
   "description": "جنة ماركت — نسخة ويندوز لسطح المكتب (Electron)",
   "main": "main.cjs",
   "private": true,

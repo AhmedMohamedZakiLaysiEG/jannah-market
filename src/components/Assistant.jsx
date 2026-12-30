@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerLocal, buildContext, proactiveInsights, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
-import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech } from '../lib/speech.js';
+import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, pickArabicDeviceVoice, listArabicDeviceVoices, getTtsEngine, setTtsEngine, TTS_ENGINES, providerLabel } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
 import { createChatSnapshot } from '../lib/backup.js';
@@ -80,31 +80,6 @@ const loadHistory = () => {
   } catch { return []; }
 };
 
-const FEMALE_VOICE_HINTS = ['salma', 'zariyah', 'zaria', 'layla', 'leila', 'maryam', 'mariam', 'noura', 'noora', 'latifa', 'hessa', 'sara', 'sarah', 'fatima', 'fatimah', 'amira', 'rania', 'female', 'woman'];
-
-// اختيار أفضل صوت عربي نسائي — أولوية قصوى للهجة المصرية ar-EG (مثل Salma)
-const pickArabicVoice = () => {
-  try {
-    const voices = window.speechSynthesis.getVoices() || [];
-    if (!voices.length) return null;
-    const scoreVoice = (v) => {
-      const lang = String(v.lang || '').toLowerCase();
-      const name = String(v.name || '').toLowerCase();
-      let sc = 0;
-      if (lang === 'ar-eg') sc += 100; else if (lang.startsWith('ar')) sc += 40;
-      if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) sc += 60;
-      if (name.includes('salma')) sc += 30;
-      if (v.default) sc += 5;
-      return sc;
-    };
-    const ranked = [...voices].sort((a, b) => scoreVoice(b) - scoreVoice(a));
-    const best = ranked[0];
-    if (best && String(best.lang || '').toLowerCase().startsWith('ar')) return best;
-    return ranked.find((v) => String(v.lang || '').toLowerCase().startsWith('ar')) || null;
-  } catch { return null; }
-};
-
-// تجهيز النص للنطق البشري الطبيعي: حذف الرموز والروابط، وتحويل «ج.م» و«٪» لكلمات منطوقة واضحة
 
 export default function Assistant({ db, mutate, notify, go, open, onOpenChange, askPreset }) {
   const [book, setBook] = useState(loadBook);
@@ -122,8 +97,19 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
   const [speechRate, setSpeechRate] = useState(() => { try { return Number(localStorage.getItem('jannah-market-speech-rate-v1')) || 1.08; } catch { return 1.08; } });
   const speechRateRef = useRef(1.08);
   speechRateRef.current = speechRate;
-  const speechVoiceRef = useRef('gemini-aoede');
-  speechVoiceRef.current = 'gemini-aoede';
+  const [engineNow, setEngineNow] = useState(null);
+  const [enginePref, setEnginePref] = useState(() => getTtsEngine());
+  const [showVoiceCfg, setShowVoiceCfg] = useState(false);
+  const [deviceVoices, setDeviceVoices] = useState(() => listArabicDeviceVoices());
+  const [deviceVoiceURI, setDeviceVoiceURI] = useState(() => { try { return localStorage.getItem('jannah-device-voice-uri') || ''; } catch { return ''; } });
+  const deviceVoiceURIRef = useRef('');
+  deviceVoiceURIRef.current = deviceVoiceURI;
+  useEffect(() => {
+    const refresh = () => setDeviceVoices(listArabicDeviceVoices());
+    try { window.speechSynthesis?.addEventListener?.('voiceschanged', refresh); } catch { }
+    return () => { try { window.speechSynthesis?.removeEventListener?.('voiceschanged', refresh); } catch { } };
+  }, []);
+  useEffect(() => { if (showVoiceCfg) setDeviceVoices(listArabicDeviceVoices()); }, [showVoiceCfg]);
   const cycleSpeechRate = () => {
     const opts = [1.0, 1.08, 1.18];
     const idx = opts.findIndex((r) => Math.abs(r - speechRateRef.current) < 0.01);
@@ -635,9 +621,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     const clean = polishForSpeech(content);
     if (!clean) { onDone?.(); return false; }
     const token = ++speakTokenRef.current;
-    // نطق على دفعات بجمل كاملة: الأساسي صوت «سلمى» البشري عبر البروكسي،
-    // وعند أي تعذّر (لا إنترنت مثلاً) يُكمل صوت الجهاز من نفس نقطة التوقف
-    const chunks = chunkForSpeech(clean, (voice || speechVoiceRef.current).startsWith('gemini-') ? 700 : 200);
+    // دفعات قصيرة (١٨٠ حرفاً) تناسب كل المحركات — والمحرك الأسرع يبدأ فوراً بلا انتظار عقيم ولا سقوط للصوت الروبوتي
+    const chunks = chunkForSpeech(clean, 180);
     let finished = false;
     const finish = () => {
       if (finished) return;
@@ -646,6 +631,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
       onDone?.();
     };
     const speakDeviceFrom = (start) => {
+      if (speakTokenRef.current === token) setEngineNow('device');
       const speakPart = (i) => {
         if (speakTokenRef.current !== token) return;
         if (i >= chunks.length) { finish(); return; }
@@ -654,8 +640,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
         u.lang = 'ar-EG';
         u.rate = speechRateRef.current;
         u.pitch = pitchForChunk(chunks[i]);
-        const voice = pickArabicVoice();
-        try { if (voice) u.voice = voice; } catch { }
+        const dv = pickArabicDeviceVoice(deviceVoiceURIRef.current);
+        try { if (dv) u.voice = dv; } catch { }
         u.onend = () => speakPart(i + 1);
         u.onerror = () => speakPart(i + 1);
         try { window.speechSynthesis.speak(u); } catch { speakPart(i + 1); }
@@ -665,11 +651,13 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     try { window.speechSynthesis?.cancel(); } catch { }
     stopNeuralSpeech();
     setSpeakingId(id ?? -1);
+    setEngineNow(null);
     let completed = 0;
     speakChunksNeural(chunks, {
       rate: speechRateRef.current,
-      voice: voice || speechVoiceRef.current,
+      voice: voice || 'gemini-aoede',
       onChunkDone: (i) => { completed = i + 1; },
+      onEngine: (pid) => { if (speakTokenRef.current === token) setEngineNow(pid); },
     }).then(() => {
       if (speakTokenRef.current === token) finish();
     }).catch(() => {
@@ -679,17 +667,31 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     return true;
   };
 
+  const stopSpeaking = () => {
+    speakTokenRef.current += 1;
+    stopNeuralSpeech();
+    try { window.speechSynthesis?.cancel(); } catch { }
+    setSpeakingId(null);
+  };
+
   const speak = (m, i) => {
-    if (speakingId === i) {
-      speakTokenRef.current += 1;
-      stopNeuralSpeech();
-      try { window.speechSynthesis?.cancel(); } catch { }
-      setSpeakingId(null);
-      return;
-    }
+    if (speakingId === i) { stopSpeaking(); return; }
     speakText(m.content, { id: i });
   };
 
+  const heroGreeting = (() => { const h = new Date().getHours(); return h < 12 ? '☀️ صباح الخير' : h < 18 ? '🌤️ نهارك سعيد' : '🌙 مساء الخير'; })();
+  const heroDate = (() => { try { return new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch { return ''; } })();
+  const heroPulse = (() => {
+    try {
+      const t = todayStr();
+      const st = (db?.sales || []).filter((s) => String(s.date || '').startsWith(t)).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(Number(s.total) || 0) : Number(s.total) || 0), 0);
+      const low = (db?.products || []).filter((x) => x.active !== false && Number(x.minStock || 0) > 0 && Number(x.stock || 0) <= Number(x.minStock || 0)).length;
+      const parts = [];
+      if (st > 0) parts.push(`مبيعات اليوم ${money(st)}`);
+      if (low > 0) parts.push(`${num(low, 0)} صنف عند حد الطلب`);
+      return parts.join(' · ');
+    } catch { return ''; }
+  })();
   const configuredNames = (cloudInfo?.providers || []).filter((p) => p.configured).map((p) => p.name).join(' · ');
 
   return (
@@ -703,7 +705,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
           <div className="assistant-panel" role="dialog" aria-label="جنة — المساعد الذكي">
             <div className="asst-head">
               <div className="asst-head-main">
-                <div className="asst-avatar">👩‍💼</div>
+                <div className={`asst-avatar${speakingId !== null ? ' talking' : ''}`} aria-hidden="true">👩‍💼</div>
                 <div>
                   <div className="asst-title">جنة</div>
                   {voiceLoop && <div className="asst-status">🎧 محادثة صوتية مباشرة — اتكلم دلوقتي…</div>}
@@ -732,7 +734,15 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>🛡️ {num(book.conversations.length, 0)} محادثة محفوظة تلقائياً</span>
             </div>
 
-            {!showChats && insights.length > 0 && (
+                        {speakingId !== null && (
+              <div className="asst-enginebar" role="status">
+                <span className="eq" aria-hidden="true"><i /><i /><i /></span>
+                <span>{engineNow ? `🎧 صوت جنة: ${providerLabel(engineNow)}` : '🔎 جنة بتتصل بأفضل صوت بشري…'}</span>
+                <button type="button" className="asst-engine-stop" onClick={stopSpeaking}>⏹ إيقاف</button>
+              </div>
+            )}
+
+{!showChats && insights.length > 0 && (
               <div className="asst-insights" aria-label="رؤى جنة الاستباقية اليوم">
                 <span className="asst-insights-h">👩‍💼 جنة اليوم</span>
                 {insights.map((ins, i) => (
@@ -784,8 +794,17 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
                   {sortedChats.length === 0 && <div className="empty">لا توجد محادثات محفوظة بعد</div>}
                 </div>
               ) : (<>
+                            {messages.length <= 1 && (
+                <div className="asst-hero riseIn">
+                  <div className="asst-hero-ic" aria-hidden="true">👩‍💼</div>
+                  <div className="asst-hero-tx">
+                    <b>{heroGreeting} 👋</b>
+                    <p>{heroDate}{heroPulse ? ` · ${heroPulse}` : ''} — اسألني عن أي حاجة في المحل، أو دوس الميكروفون وكلمني صوت، أو اضغط 🔊 واسمعني.</p>
+                  </div>
+                </div>
+              )}
               {messages.map((m, i) => (
-                <div key={i} className={`amsg ${m.role}`} style={{ animation: `riseIn .35s var(--ease-out) ${Math.min(0.04 * i, 0.4)}s backwards` }}>
+                <div key={i} className={`amsg ${m.role}${speakingId === i ? ' speaking-now' : ''}`} style={{ animation: `riseIn .35s var(--ease-out) ${Math.min(0.04 * i, 0.4)}s backwards` }}>
                   <div className={`bubble ${m.role === 'user' ? 'user' : 'ai'}`}>
                     {m.role === 'user' && m.image && <img className="asst-thumb" src={m.image} alt="صورة مرفقة" />}
                     {m.content}
@@ -838,7 +857,19 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               </div>
             )}
 
-            {imageDraft && (
+                        {!showChats && (
+              <div className="asst-dock" aria-label="إجراءات سريعة">
+                <button type="button" onClick={() => void send('تقرير اليوم')}>🧾 تقرير اليوم</button>
+                <button type="button" onClick={() => void send('الخزنة فيها كام؟')}>💰 الخزنة</button>
+                <button type="button" onClick={() => void send('مصاريف الشهر ده كام؟')}>💸 مصاريف الشهر</button>
+                <button type="button" onClick={() => void send('أحسن موظف النهارده؟')}>🏆 نجوم الفريق</button>
+                <button type="button" onClick={() => void send('أوامر الشراء المعلقة')}>🚚 أوامر معلقة</button>
+                <button type="button" onClick={() => { go('pos'); onOpenChange(false); }}>🛒 الكاشير</button>
+                <button type="button" onClick={() => { go('settings'); onOpenChange(false); }}>⚙️ الإعدادات</button>
+              </div>
+            )}
+
+{imageDraft && (
               <div className="asst-imgdraft">
                 <img src={imageDraft.dataUrl} alt="صورة جاهزة للإرسال" />
                 <span>📷 صورة جاهزة — ستُرسل للنموذج السحابي البصري عند الضغط على إرسال</span>
@@ -846,7 +877,39 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               </div>
             )}
 
-            <div className="asst-inputrow">
+                        {showVoiceCfg && (
+              <div className="asst-voicecfg riseIn" role="group" aria-label="إعدادات صوت جنة">
+                <div className="asst-voicecfg-h">
+                  <span>🎧 صوت جنة</span>
+                  <button type="button" onClick={() => setShowVoiceCfg(false)} aria-label="إغلاق إعدادات الصوت">✕</button>
+                </div>
+                <div className="asst-voicecfg-row">
+                  <span className="asst-voicecfg-lbl">محرك الصوت</span>
+                  <div className="asst-engine-pills">
+                    {TTS_ENGINES.map((e) => (
+                      <button key={e.id} type="button" className={enginePref === e.id ? 'on' : ''} onClick={() => { setEnginePref(e.id); setTtsEngine(e.id); }}>{e.icon} {e.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="asst-voicecfg-row">
+                  <span className="asst-voicecfg-lbl">صوت الجهاز الاحتياطي</span>
+                  <select className="input asst-voice-sel" value={deviceVoiceURI} onChange={(ev) => { setDeviceVoiceURI(ev.target.value); try { localStorage.setItem('jannah-device-voice-uri', ev.target.value); } catch { } }}>
+                    <option value="">{deviceVoices.length ? 'تلقائي — أفضل صوت عربي على الجهاز' : 'تلقائي (ستظهر الأصوات العربية فور اكتشافها)'}</option>
+                    {deviceVoices.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} [{v.lang}]</option>)}
+                  </select>
+                </div>
+                <div className="asst-voicecfg-row">
+                  <span className="asst-voicecfg-lbl">السرعة: {speechRate >= 1.15 ? 'أسرع ≫' : speechRate >= 1.05 ? 'سريعة طبيعية' : 'عادية'}</span>
+                  <input type="range" min="0.8" max="1.3" step="0.01" value={speechRate} className="asst-rate-range" aria-label="سرعة صوت جنة" onChange={(ev) => { const v = Number(ev.target.value); setSpeechRate(v); try { localStorage.setItem('jannah-market-speech-rate-v1', String(v)); } catch { } }} />
+                </div>
+                <div className="asst-voicecfg-row">
+                  <button type="button" className="btn sm gold" onClick={() => speakText('أهلاً بيك في جنة ماركت. أنا جنة، مساعدتك الذكية، وصوتي الطبيعي المصري باين كده واضح وسلس؟', { id: 'voice-test' })}>▶ جرّب صوت جنة</button>
+                  <small className="asst-voicecfg-note">{engineNow ? `آخر محرك نطق: ${providerLabel(engineNow)}` : '«تلقائي ذكي» يجرّب أسرع صوت بشري ويتذكّره — الصوت الروبوتي ملوش مكان.'}</small>
+                </div>
+              </div>
+            )}
+
+<div className="asst-inputrow">
               <div className="asst-tools">
               <button type="button" className="btn ghost asst-mic" onClick={() => fileRef.current?.click()} title="إرفاق صورة: فاتورة مورد أو صنف" aria-label="إرفاق صورة">
                 📷
@@ -869,6 +932,9 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               </button>
               <button type="button" className="btn ghost asst-mic" onClick={cycleSpeechRate} title="سرعة صوت جنة — دوس للتبديل بين عادية / سريعة طبيعية / أسرع" aria-label="تغيير سرعة صوت جنة">
                 🔊<span className="asst-rate-lbl">{speechRate >= 1.15 ? ' أسرع' : speechRate >= 1.05 ? ' سريعة' : ' عادية'}</span>
+              </button>
+              <button type="button" className={`btn ghost asst-mic ${showVoiceCfg ? 'voiceloop-on' : ''}`} onClick={() => setShowVoiceCfg((v) => !v)} title="إعدادات صوت جنة (المحرك والصوت والسرعة)" aria-label="إعدادات صوت جنة">
+                🎚️
               </button>
               </div>
               <input
