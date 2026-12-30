@@ -141,8 +141,8 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     !speech.includes('retryDelays') && speech.includes('fetchVercelSource') && speech.includes('fetchGeminiFast'));
   check('واجهة صوت 2.47: لوحة إعدادات (محرك/صوت جهاز/سرعة/تجربة) وشريط محرك حي موصولان',
     asst.includes('asst-voicecfg') && asst.includes('إعدادات صوت جنة') && asst.includes('asst-enginebar') && asst.includes('setTtsEngine(e.id)'));
-  check('واجهة 2.47/2.55: ترحيب حي مختصر (حُذفت كتلة hero المكررة في 2.55) + رصيف إجراءات سريعة + فقاعة ناطقة متوهجة',
-    asst.includes('migrateWelcome') && asst.includes('asst-dock') && asst.includes('speaking-now'));
+  check('واجهة 2.47/2.55/2.59: ترحيب حي مختصر وفقاعة ناطقة متوهجة — وحُذف رصيف الإجراءات السريعة نهائياً في 2.59',
+    asst.includes('migrateWelcome') && !asst.includes('asst-dock') && asst.includes('speaking-now'));
   check('ذكاء 2.47: نوايا تنقّل فوري + مصاريف شهر + ترتيب موظفين + أكبر مديون + نقاط إجمالية',
     asstJs.includes('NAV_INTENTS') && asstJs.includes("'expenses.month'") && asstJs.includes("'employees.rank'") && asstJs.includes("'customer.topdebt'") && asstJs.includes("'points.total'"));
 }
@@ -230,8 +230,8 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const css = read('src/styles.css');
   check('جنة 2.53: شريط أدوات واحد (وضع ذكاء منبثق + محادثات دائرية) بدل صفوف الشرائح المتنافسة',
     asst.includes('asst-toolbar') && asst.includes('asst-modemenu') && asst.includes('showModes') && !asst.includes('asst-modes chips'));
-  check('جنة 2.53: بطاقات بداية بالحالة الفارغة فقط ومُلخِّص إدخال موحّد بلا زر سرعة مكرر',
-    asst.includes('asst-starters-grid') && asst.includes('messages.length <= 1 && suggestions') && asst.includes('asst-composer') && asst.includes('asst-cfgbtn'));
+  check('جنة 2.53/2.59: شريط أدوات ومُلخِّص إدخال موحّد — وبطاقات الاقتراحات محذوفة نهائياً في 2.59 (لا «جرّب تسألني عن»)',
+    asst.includes('asst-toolbar') && asst.includes('asst-composer') && asst.includes('asst-cfgbtn') && !asst.includes('asst-starters-grid') && !asst.includes('جرّب تسألني عن'));
   check('راحة 2.53: تنفس سطح مكتب (حشوات أكبر وتباعد أوسع) وخلفية محيطية أهدأ وتذييل سايدبار أخف',
     css.includes('html[data-form="desktop"] .main{padding:24px 28px 70px}') && css.includes('html[data-form="desktop"] .set-stack{gap:20px}') && css.includes('.ambient{opacity:.55}'));
 }
@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v93') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v94') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -252,8 +252,8 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const css = read('src/styles.css');
   check('جنة 2.55: ترحيب مختصر مع ترحيل تلقائي للنص القديم من المحادثات المحفوظة',
     asst.includes('migrateWelcome') && asst.includes('OLD_WELCOME_CONTENT') && asst.includes('اسألني عن المبيعات والمخزون والخزنة') && !asst.includes('asst-hero'));
-  check('جنة 2.55: لوحة بلا قصّ (min-height:0) واقتراحات مدمجة بتباين سليم بالوضعين (var(--ink))',
-    css.includes('.assistant-messages{min-height:0}') && css.includes('.asst-starter-tx{color:var(--ink)') && css.includes('.asst-starter{padding:8px 10px'));
+  check('جنة 2.55/2.59: لوحة بلا قصّ (min-height:0) — وبطاقات الاقتراحات غائبة كلياً عن الواجهة منذ 2.59',
+    css.includes('.assistant-messages{min-height:0}') && !asst.includes('asst-starter'));
 }
 
 {
@@ -285,6 +285,19 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     !sp.includes('function lastGoodProvider') && !sp.includes('LASTGOOD_KEY') &&
     !ui.includes('fmtDate, fmtDateTime, barcodeRuns') && !read('src/views/Purchases.jsx').includes('ConfirmButton, ') &&
     !read('src/views/Sales.jsx').includes('InvoiceA4, '));
+}
+
+{
+  // جنة 2.59: تصميم جديد بلا اقتراحات وبلا رصيف، صوت بلا قفل (ترحيل اليدوي القديم + تفضيل أول بسقوط للجودة)، ومهارات ذكاء موسّعة
+  const asst59 = read('src/components/Assistant.jsx');
+  const sp59 = read('src/lib/speech.js');
+  const aj59 = read('src/lib/assistant.js');
+  check('جنة 2.59: بطاقة ترحيب بطل أفقية (asst-banner59) بلا بطاقات اقتراحات وبلا رصيف وبلا «جرّب تسألني عن»',
+    asst59.includes('asst-banner59') && asst59.includes('asst-medal') && !asst59.includes('asst-starters') && !asst59.includes('asst-dock') && !asst59.includes('جرّب تسألني عن') && !asst59.includes('DEFAULT_SUGGESTIONS'));
+  check('صوت 2.59: ترحيل دائم لاختيار قوقل اليدوي القديم، والاختيار اليدوي تفضيل أول (pp(engine)) لا قفل',
+    sp59.includes('ENGINE_MIGRATED_KEY') && sp59.includes('pp(engine)') && sp59.includes('ensureVoicesReady'));
+  check('ذكاء 2.59: مهارات جديدة — أرخص/أغلى صنف وعدد الأصناف وأعلى هامش وأكبر مورد وإغلاق ودود',
+    aj59.includes("'product.extremes'") && aj59.includes("'products.count'") && aj59.includes("'margin.best'") && aj59.includes("'supplier.top'") && aj59.includes("'thanks'"));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

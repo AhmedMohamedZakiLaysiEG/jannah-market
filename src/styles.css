@@ -2705,3 +2705,12 @@ html[data-form="tablet"] .main{padding:20px 20px 44px}
 .asst-composer .asst-send:disabled{opacity:.35}
 .asst-composer .asst-send:not(:disabled):hover{transform:scale(1.07)}
 .asst-composer .asst-mic:hover{background:color-mix(in srgb,var(--gold) 17%,transparent)}
+
+/* ===== جنة 2.59: تصميم جديد كلياً — بطاقة ترحيب أفقية بطلية، بلا اقتراحات وبلا رصيف إجراءات، تنفّس كامل قبل المُدخِل ===== */
+.asst-banner59{flex-direction:row;align-items:center;text-align:start;gap:14px;margin:14px 8px 6px;padding:16px 18px;border-radius:20px;background:linear-gradient(135deg,color-mix(in srgb,var(--green) 17%,transparent),color-mix(in srgb,var(--gold) 15%,transparent));border:1px solid color-mix(in srgb,var(--gold) 48%,transparent);box-shadow:0 12px 30px rgba(6,63,34,.13)}
+.asst-banner59 .asst-medal{flex:0 0 auto;width:64px;height:64px;font-size:31px}
+.asst-banner59-tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+.asst-banner59 .asst-w2-title{margin:0;font-size:19px;text-align:start}
+.asst-banner59 .asst-w2-date{text-align:start}
+.asst-banner59 .asst-w2-pitch{margin:4px 0 0;text-align:start;max-width:none;font-size:12.5px;line-height:1.7}
+@media (max-width:520px){.asst-banner59{padding:13px 14px;gap:11px;margin:12px 4px 4px}.asst-banner59 .asst-medal{width:54px;height:54px;font-size:26px}.asst-banner59 .asst-w2-title{font-size:17px}.asst-banner59 .asst-w2-pitch{font-size:12px}}
