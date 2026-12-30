@@ -165,5 +165,20 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     read('src/lib/assistant.js').includes("'cash.forecast'") && read('src/views/Dashboard.jsx').includes('dataHealth(db)') && read('src/views/Dashboard.jsx').includes('صحة البيانات'));
 }
 
+{
+  // تطوير 2.49: دمج حقلي ثلاثي + قائد مزامنة Web Locks + اعتماد تبويبات + صحة موسّعة + مسح صورة + تنبيهات
+  const data = read('src/lib/data.js');
+  const app = read('src/App.jsx');
+  const health = read('src/lib/health.js');
+  check('دمج 2.49: حقلي عند تعارض نفس السجل (mergeRecFields) بلا فقدان تعديلات الطرف الآخر',
+    data.includes('mergeRecFields') && data.includes("winner === 'r' ? sr : sl") && data.includes('alertNotifications: false'));
+  check('مزامنة 2.49: قائد واحد للتبويبات عبر Web Locks + اعتماد نسخة التبويب الآخر عند غياب تعديلات معلّقة',
+    app.includes('jannah-market-sync-leader') && app.includes('syncNowInner') && app.includes('lastSavedSerRef') && app.includes("window.addEventListener('storage'"));
+  check('صحة 2.49: صلاحية منتهية/قريبة + أسماء مكررة مطبّعة + بلا باركود + هواتف مكررة',
+    health.includes('daysUntilLocal') && health.includes('dupNames') && health.includes('noBarcode') && health.includes('dupPhones') && health.includes('منتهي الصلاحية بالمخزون'));
+  check('كاشير 2.49: مسح باركود من صورة (BarcodeDetector على Bitmap + jsQR احتياطي) وتنبيهات صحة اختيارية',
+    read('src/views/POS.jsx').includes('scanImageFile') && read('src/views/POS.jsx').includes('createImageBitmap') && read('src/views/Settings.jsx').includes('alertNotifications') && app.includes('jannah-health-alert'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

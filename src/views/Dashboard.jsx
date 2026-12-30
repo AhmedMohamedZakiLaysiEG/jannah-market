@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts } from '../lib/utils.js';
+import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts, daysUntil } from '../lib/utils.js';
 import { Stat, Empty, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
@@ -101,6 +101,7 @@ export default function Dashboard({ db, go, askJanna }) {
         <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
         <Stat onClick={() => go('settings')} label="صحة البيانات" value={health ? `${num(health.score, 0)}٪` : '—'} hint={health ? (health.issues.length ? `${num(health.issues.length, 0)} ملاحظة للمراجعة` : 'متسقة بالكامل ✓') : 'جارٍ الفحص'} icon="🩺" cls={health && health.score < 70 ? 'red' : 'gold'} />
         <Stat onClick={() => go('products')} label="أصناف تحتاج طلب" value={num(db.products.filter((p) => p.active !== false && productAlerts(p).length).length, 0)} hint="عند حد إعادة الطلب أو تحته" icon="📦" cls="red" />
+        <Stat onClick={() => go('inventory')} label="منتهي الصلاحية" value={num(db.products.filter((p) => p.active !== false && p.expiry && daysUntil(p.expiry) < 0 && Number(p.stock) > 0).length, 0)} hint="أصناف مخزنة تجاوزت صلاحيتها" icon="⏰" cls="red" />
       </div>
 
       <div className="card" style={{ marginBottom: 16 }}>

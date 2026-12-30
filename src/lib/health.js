@@ -6,6 +6,14 @@ import { verifyAuditChain } from './audit.js';
 
 const arr = (db, k) => (Array.isArray(db?.[k]) ? db[k] : []);
 const numOf = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const daysUntilLocal = (dateStr) => {
+  if (!dateStr) return Infinity;
+  const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return Infinity;
+  const now = new Date(); now.setHours(0, 0, 0, 0);
+  return Math.round((d - now) / 86400000);
+};
+const normKey = (s) => String(s || '').trim().toLowerCase().replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ');
 
 export function dataHealth(db) {
   const issues = [];
@@ -77,6 +85,42 @@ export function dataHealth(db) {
   const noCat = arr(db, 'expenses').filter((e) => !(e.category || e.name));
   if (noCat.length > 3) {
     issues.push({ sev: 'low', icon: '💸', units: noCat.length, view: 'treasury', title: `${noCat.length} مصروف بلا تصنيف`, detail: 'تصنيف المصاريف يجعل تحليلات التكلفة أدق وأسرع' });
+  }
+
+
+  // صلاحية: منتهية مخزنة (خطر مباشر) وقريبة الانتهاء خلال ٣٠ يوماً
+  const expired = activeP.filter((x) => x.expiry && daysUntilLocal(x.expiry) < 0 && numOf(x.stock) > 0);
+  if (expired.length) {
+    issues.push({ sev: 'high', icon: '⏰', units: expired.length, view: 'inventory', title: `${expired.length} صنف منتهي الصلاحية بالمخزون`, detail: `أمثلة: ${expired.slice(0, 3).map((x) => x.name).join('، ')} — أخرجها من الرف فوراً وسوِّ المخزون` });
+  }
+  const nearExp = activeP.filter((x) => x.expiry && daysUntilLocal(x.expiry) >= 0 && daysUntilLocal(x.expiry) <= 30 && numOf(x.stock) > 0);
+  if (nearExp.length) {
+    issues.push({ sev: 'med', icon: '⏳', units: nearExp.length, view: 'inventory', title: `${nearExp.length} صنف ينتهي خلال ٣٠ يوماً`, detail: `أمثلة: ${nearExp.slice(0, 3).map((x) => `${x.name} (${numOf(daysUntilLocal(x.expiry))} يوم)`).join('، ')} — روّجها أو أعد طلبها بكميات أصغر` });
+  }
+
+  // اسم مكرر (مطبّع عربياً) بين الأصناف النشطة — يربك البحث والكاشير
+  const nm = new Map();
+  for (const x of activeP) { const k = normKey(x.name); if (k) nm.set(k, (nm.get(k) || 0) + 1); }
+  const dupNames = [...nm.entries()].filter(([, n]) => n > 1);
+  if (dupNames.length) {
+    issues.push({ sev: 'med', icon: '📛', units: dupNames.length, view: 'products', title: `اسم صنف مكرر (${dupNames.length})`, detail: `أمثلة: ${dupNames.slice(0, 3).map(([k]) => k).join('، ')} — وحّد الأسماء أو أضف حجم/عبوة للتمييز` });
+  }
+
+  // أصناف نشطة بلا باركود — لا تُمسح بالكاميرا ولا بقارئ الباركود
+  const noBarcode = activeP.filter((x) => !String(x.barcode || '').trim() && numOf(x.stock) > 0);
+  if (noBarcode.length) {
+    issues.push({ sev: 'low', icon: '🔢', units: noBarcode.length, view: 'products', title: `${noBarcode.length} صنف مخزن بلا باركود`, detail: `أمثلة: ${noBarcode.slice(0, 3).map((x) => x.name).join('، ')} — أضف باركوداً داخلياً لتسريع الكاشير والجرد` });
+  }
+
+  // هاتف عميل مكرر برقمين مختلفين — قد يكون طبيعياً (نفس العميل مرتين) لكنه يستحق التوحيد
+  const ph = new Map();
+  for (const c of arr(db, 'customers')) {
+    const dg = String(c.phone || '').replace(/[^0-9]/g, '');
+    if (dg.length >= 8) ph.set(dg, (ph.get(dg) || 0) + 1);
+  }
+  const dupPhones = [...ph.entries()].filter(([, n]) => n > 1);
+  if (dupPhones.length) {
+    issues.push({ sev: 'low', icon: '📱', units: dupPhones.length, view: 'people', title: `هاتف عميل مسجل مرتين (${dupPhones.length})`, detail: 'وحّد سجلات العميل المكررة لتجميع نقاطه ومديونيته في حساب واحد' });
   }
 
   const deduct = issues.reduce((a, i) => a + (i.sev === 'high' ? Math.min(i.units || 1, 3) * 10 : i.sev === 'med' ? Math.min(i.units || 1, 5) * 4 : Math.min(i.units || 1, 5) * 1), 0);

@@ -23,7 +23,7 @@ const SETTING_DEFAULTS = {
   driveClientId: '', driveAuto: true, driveIntervalHours: 24, lastDriveBackup: 0,
   leadDays: 3, orderCost: 50, holdingPct: 25, monthlyTarget: 0, appPinHash: '',
   managerPinHash: '', sensitiveDiscountPct: 30, sensitiveReturnValue: 5000, requirePoApproval: false,
-  autoLockMinutes: 5, lockoutBaseSec: 30, lockoutMaxSec: 300, maskPhones: false,
+  autoLockMinutes: 5, lockoutBaseSec: 30, lockoutMaxSec: 300, maskPhones: false, alertNotifications: false,
   poApprovalThreshold: 0, vatFiledMonths: [], bankSettlements: {}, rolePermissions: null, closedPeriods: [],
 };
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -140,6 +140,33 @@ const recTs = (r) => {
 };
 const sameRec = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+
+const isPlainObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+// دمج حقلي ثلاثي عند تعارض نفس السجل من الطرفين: كلٌّ يكسب الحقول التي غيّرها وحده عن الأساس،
+// والحقل الذي تغيّر من الطرفين يفوز فيه صاحب أحدث طابع زمني. الكائنات البسيطة تُدمج بمستوى فرعي ثانٍ،
+// والمصفوفات (items) ذرّية حفاظاً على اتساق الفواتير. هذا يمنع فقدان تعديلات لم يلمسها الطرف الآخر.
+const mergeRecFields = (b, r, l, winner) => {
+  const out = { ...r };
+  const keys = new Set([...Object.keys(r || {}), ...Object.keys(l || {}), ...Object.keys(b || {})]);
+  for (const k of keys) {
+    const bk = b ? b[k] : undefined, rk = r ? r[k] : undefined, lk = l ? l[k] : undefined;
+    if (sameRec(rk, lk)) { out[k] = cloneSafe(lk); continue; }
+    if (b && sameRec(lk, bk)) { out[k] = cloneSafe(rk); continue; }
+    if (b && sameRec(rk, bk)) { out[k] = cloneSafe(lk); continue; }
+    if (isPlainObj(rk) && isPlainObj(lk) && isPlainObj(bk)) {
+      const sub = { ...rk };
+      for (const sk of new Set([...Object.keys(rk), ...Object.keys(lk), ...Object.keys(bk)])) {
+        const sb = bk[sk], sr = rk[sk], sl = lk[sk];
+        sub[sk] = sameRec(sr, sl) ? cloneSafe(sl) : (sameRec(sl, sb) ? cloneSafe(sr) : (sameRec(sr, sb) ? cloneSafe(sl) : cloneSafe(winner === 'r' ? sr : sl)));
+        if (sub[sk] === undefined) delete sub[sk];
+      }
+      out[k] = sub;
+    } else out[k] = cloneSafe(winner === 'r' ? rk : lk);
+    if (out[k] === undefined) delete out[k];
+  }
+  return out;
+};
+
 export const mergeDBs3 = (baseDb, remoteDb, localDb) => {
   const base = baseDb && typeof baseDb === 'object' ? normalizeDB(cloneSafe(baseDb)) : null;
   const remote = normalizeDB(cloneSafe(remoteDb && typeof remoteDb === 'object' ? remoteDb : {}));
@@ -163,7 +190,8 @@ export const mergeDBs3 = (baseDb, remoteDb, localDb) => {
         else if (b !== undefined && sameRec(r, b)) pick = l;
         else {
           const tr = recTs(r), tl = recTs(l);
-          pick = tr !== tl ? (tr > tl ? r : l) : l;
+          // تعارض حقيقي على نفس السجل: دمج حقلي بأساس ثلاثي (لا فقدان لتعديلات الطرف الآخر)، وبدونه حسم بالطابع الزمني
+          pick = b !== undefined ? mergeRecFields(b, r, l, tr > tl ? 'r' : 'l') : (tr !== tl ? (tr > tl ? r : l) : l);
         }
       } else if (r !== undefined || l !== undefined) {
         const only = r !== undefined ? r : l;
