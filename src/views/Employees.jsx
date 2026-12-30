@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { money, num, uid, todayStr, fmtDate, dayStrOf } from '../lib/utils.js';
+import { money, num, uid, todayStr, fmtDate, dayStrOf, maskPhone } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, Stat, SmartEntry } from '../components/ui.jsx';
 import { parseSmartEmployee } from '../lib/smart.js';
 import { cashierKpis, posExceptions, labourProductivity } from '../lib/science.js';
@@ -100,7 +100,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
                     : isLegacyHash(e.pin)
                       ? <span className="badge warn" title="هاش تراثي — سيُرقّى تلقائياً إلى v2 عند دخول الموظف التالي">PIN تراثي — سيُرقّى عند الدخول</span>
                       : <span className="badge warn" title="PIN مخزّن كنص تراثي — افتح تعديل الموظف واحفظه لترقيته فوراً إلى تجزئة قوية">PIN نصي تراثي ⚠️</span>}</div></td><td><span className="badge">{e.role}</span></td><td>{e.shift}</td>
-                <td dir="ltr" style={{ textAlign: 'right' }}>{e.phone}</td><td>{money(e.salary || 0)}</td><td>{e.hireDate ? fmtDate(e.hireDate) : '—'}</td>
+                <td dir="ltr" style={{ textAlign: 'right' }}>{maskPhone(e.phone || '—', db.settings.maskPhones)}</td><td>{money(e.salary || 0)}</td><td>{e.hireDate ? fmtDate(e.hireDate) : '—'}</td>
                 <td><span className={`badge ${e.active === false ? 'grey' : 'ok'}`}>{e.active === false ? 'غير نشط' : 'نشط'}</span></td>
                 <td>
                   <div className="row" style={{ gap: 5, flexWrap: 'nowrap' }}>

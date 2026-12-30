@@ -301,3 +301,10 @@ export const decodeEgyptianInvoiceQR = (code) => {
     return { seller: fields[1] || '', taxId: fields[2] || '', date: fields[3] || '', total: fields[4] || '', vat: fields[5] || '' };
   } catch { return null; }
 };
+
+// إخفاء وسط رقم الهاتف بالعرض فقط (البيانات الأصلية لا تُمس) — 0100•••21
+export const maskPhone = (v, enabled) => {
+  const s = String(v || '');
+  if (!enabled || s.length <= 5) return s;
+  return `${s.slice(0, 4)}•••${s.slice(-2)}`;
+};

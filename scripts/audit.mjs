@@ -147,5 +147,23 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     asstJs.includes('NAV_INTENTS') && asstJs.includes("'expenses.month'") && asstJs.includes("'employees.rank'") && asstJs.includes("'customer.topdebt'") && asstJs.includes("'points.total'"));
 }
 
+{
+  // حماية بيانات 2.48: journal + تحقق بصمة + حارس سباق IDB + تدقيق قفل + صحة منطقية + خصوصية + قوة PIN
+  const app = read('src/App.jsx');
+  const health = read('src/lib/health.js');
+  const settings = read('src/views/Settings.jsx');
+  const crypto = read('src/lib/crypto.js');
+  check('بيانات 2.48: journal آخر كتابة سليمة + تحقق بصمة عند التحميل + حارس سباق مرآة IDB',
+    app.includes('JOURNAL_KEY') && app.includes('fingerprint(raw) === meta.hash') && app.includes('bootIdbCheckedRef') && app.includes('prevOk'));
+  check('أمان 2.48: أحداث القفل المؤقت موثقة بسلسلة التدقيق SHA-256',
+    app.includes('onLockoutEngaged') && app.includes('appendSecurityAudit') && app.includes("type: 'security'"));
+  check('صحة 2.48: محرك الصحة المنطقي (باركود/يتامى/فواتير مكررة/سلسلة) بدرجة موزونة',
+    health.includes('export function dataHealth') && health.includes('verifyAuditChain') && health.includes('dupBc') && health.includes('dupInv'));
+  check('خصوصية 2.48: إخفاء الهواتف (إعداد + بطاقة + قناع عرض) وقوة الرقم السري الحيّة',
+    settings.includes('maskPhones') && settings.includes('privacySec') && settings.includes('pin-strength') && crypto.includes('export function pinStrengthScore') && read('src/lib/utils.js').includes('export const maskPhone'));
+  check('ذكاء 2.48: توقع سيولة محلي + بطاقتا صحة البيانات وطلب المخزون باللوحة',
+    read('src/lib/assistant.js').includes("'cash.forecast'") && read('src/views/Dashboard.jsx').includes('dataHealth(db)') && read('src/views/Dashboard.jsx').includes('صحة البيانات'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);

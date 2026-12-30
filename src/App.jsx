@@ -41,32 +41,50 @@ const agoText = (ts) => {
 
 const cloneDB = (v) => { try { return structuredClone(v); } catch { try { return JSON.parse(JSON.stringify(v)); } catch { return v; } } };
 const DB_META_KEY = 'jannah-market-db-meta-v1';
+const JOURNAL_KEY = 'jannah-market-db-journal-v1';
 
 const loadDB = () => {
+  const tryParse = (raw) => {
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      return normalizeDB(parsed);
+    } catch { return null; }
+  };
+  // ١) النسخة الرئيسية — مع تحقق البصمة ضد meta (يكشف الكتابة الناقصة أو المشوّهة)
   try {
     const raw = localStorage.getItem(EXISTING_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        const db = normalizeDB(parsed);
-        try {
-          if (!Object.keys(db.attendance).length) {
-            const legacy = JSON.parse(localStorage.getItem('jannah-attendance-v1') || '{}');
-            if (legacy && typeof legacy === 'object') db.attendance = legacy;
-          }
-          if (!db.heldBills.length) {
-            const held = JSON.parse(localStorage.getItem('jannah-held') || '[]');
-            if (Array.isArray(held) && held.length) db.heldBills = held;
-          }
-        } catch {  }
-        return db;
-      }
+    let hashOk = true;
+    try {
+      const meta = JSON.parse(localStorage.getItem(DB_META_KEY) || 'null');
+      if (meta?.hash && raw) hashOk = fingerprint(raw) === meta.hash;
+    } catch { /* meta تالف — نثق بسلامة النسخة نفسها إن صلح تحليلها */ }
+    const db = hashOk ? tryParse(raw) : null;
+    if (db) {
+      try {
+        if (!Object.keys(db.attendance).length) {
+          const legacy = JSON.parse(localStorage.getItem('jannah-attendance-v1') || '{}');
+          if (legacy && typeof legacy === 'object') db.attendance = legacy;
+        }
+        if (!db.heldBills.length) {
+          const held = JSON.parse(localStorage.getItem('jannah-held') || '[]');
+          if (Array.isArray(held) && held.length) db.heldBills = held;
+        }
+      } catch { }
+      return db;
     }
-  } catch {  }
+  } catch { }
+  // ٢) سجل آخر كتابة سليمة (journal) — درع فوري ضد نسخة رئيسية مشوّهة
+  try {
+    const jdb = tryParse(localStorage.getItem(JOURNAL_KEY));
+    if (jdb) return jdb;
+  } catch { }
+  // ٣) أحدث نقطة استعادة محفوظة
   try {
     const snap = latestSnapshot();
     if (snap?.db) return normalizeDB(snap.db);
-  } catch {  }
+  } catch { }
   return normalizeDB(seedDB());
 };
 
@@ -132,7 +150,7 @@ const loadRecentViews = () => {
 };
 
 const LOCKOUT_KEY = 'jm-lock-until';
-function LockScreen({ storeName, tryUnlock, lockoutBaseSec = 30, lockoutMaxSec = 300 }) {
+function LockScreen({ storeName, tryUnlock, onLockoutEngaged, onUnlockedAfterFails, lockoutBaseSec = 30, lockoutMaxSec = 300 }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
   const [attempts, setAttempts] = useState(0);
@@ -150,6 +168,7 @@ function LockScreen({ storeName, tryUnlock, lockoutBaseSec = 30, lockoutMaxSec =
   const submit = () => {
     if (lockedOut) return;
     if (tryUnlock(pin)) {
+      try { if (fails >= 3) onUnlockedAfterFails?.(fails); } catch { }
       setFails(0);
       try { sessionStorage.removeItem(LOCKOUT_KEY); } catch { }
       return;
@@ -162,6 +181,7 @@ function LockScreen({ storeName, tryUnlock, lockoutBaseSec = 30, lockoutMaxSec =
       const until = Date.now() + delaySec * 1000;
       setLockUntil(until); setNow(Date.now());
       try { sessionStorage.setItem(LOCKOUT_KEY, String(until)); } catch { }
+      try { onLockoutEngaged?.(nf, delaySec); } catch { }
     }
   };
   const pressKey = (d) => { if (lockedOut) return; setErr(false); setPin((p) => (p.length < 12 ? p + d : p)); };
@@ -296,6 +316,8 @@ export default function App() {
   const toastId = useRef(0);
   const storageWarned = useRef(false);
   const idbTimerRef = useRef(null);
+  const journalAtRef = useRef(0);
+  const bootIdbCheckedRef = useRef(false);
   // لقطة بيانات تعريف الحفظ لحظة أول رسم — قبل أن تكتب تأثيرات التحميل أي شيء (حتى لا تفسد مقارنة «الأحدث»)
   const mountMetaRef = useRef(undefined);
   if (mountMetaRef.current === undefined) {
@@ -340,6 +362,15 @@ export default function App() {
   useEffect(() => {
     const serDb = JSON.stringify(db);
     let savedLocal = false;
+    try {
+      const nowJ = Date.now();
+      if (nowJ - journalAtRef.current > 30000) {
+        const prevRaw = localStorage.getItem(EXISTING_KEY);
+        let prevOk = false;
+        try { const mPrev = JSON.parse(localStorage.getItem(DB_META_KEY) || 'null'); prevOk = !!prevRaw && (!mPrev?.hash || fingerprint(prevRaw) === mPrev.hash); } catch { prevOk = false; }
+        if (prevOk && prevRaw !== serDb) { localStorage.setItem(JOURNAL_KEY, prevRaw); journalAtRef.current = nowJ; }
+      }
+    } catch { }
     try { localStorage.setItem(EXISTING_KEY, serDb); savedLocal = true; }
     catch {
       // مساحة ممتلئة — سلّم تحرير تدريجي: كاش الصوت ← أقدم لقطات الاستعادة ← لقطات المحادثات، ثم إعادة محاولة
@@ -367,7 +398,11 @@ export default function App() {
     }
     // مرآة دائمة في IndexedDB بعد ٤٠٠ms من آخر تعديل — تعمل مهما كبرت البيانات
     if (idbTimerRef.current) clearTimeout(idbTimerRef.current);
-    idbTimerRef.current = setTimeout(() => { idbSetDb(db).catch(() => { }); }, 400);
+    const scheduleIdb = () => {
+      if (!bootIdbCheckedRef.current) { idbTimerRef.current = setTimeout(scheduleIdb, 300); return; }
+      idbSetDb(db).catch(() => { });
+    };
+    idbTimerRef.current = setTimeout(scheduleIdb, 400);
     if (syncInfoRef.current.storeId) {
       if (serDb !== lastSyncedRef.current) {
         lastLocalEditRef.current = Date.now();
@@ -401,7 +436,9 @@ export default function App() {
           setDb(restored);
           notify('🛟 تم العثور على نسختك الأحدث في التخزين الدائم الاحتياطي واستعادتها — لم تُفقد أي بيانات');
         }
-      } catch { }
+      } catch { } finally {
+        bootIdbCheckedRef.current = true;
+      }
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -523,6 +560,15 @@ export default function App() {
       }
     } catch { }
   }, [db]);
+
+  const appendSecurityAudit = (label, detail) => {
+    try {
+      mutate((d) => {
+        const ev = chainAuditEvents(d.auditLog || [], [{ id: `aud-${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`, date: new Date().toISOString(), type: 'security', label, detail }]);
+        d.auditLog = [...(d.auditLog || []), ...ev].slice(-800);
+      });
+    } catch { }
+  };
 
   const replaceDB = (newDb) => {
     try { createSnapshot(dbRef.current, 'قبل الاستبدال الكامل للبيانات'); } catch { }
@@ -1004,6 +1050,8 @@ export default function App() {
         storeName={db.settings.storeName}
         lockoutBaseSec={Number(db.settings.lockoutBaseSec) || 30}
         lockoutMaxSec={Number(db.settings.lockoutMaxSec) || 300}
+        onLockoutEngaged={(nf, delaySec) => appendSecurityAudit('قفل مؤقت ضد التخمين — محاولات فاشلة', `${nf} محاولات متتالية خاطئة — فُرض قفل ${delaySec} ثانية`)}
+        onUnlockedAfterFails={(nf) => appendSecurityAudit('فتح ناجح بعد محاولات فاشلة', `${nf} محاولات فاشلة قبل الفتح الصحيح`)}
         tryUnlock={(pin) => {
           if (verifySecret(pin, db.settings.appPinHash)) {
             // ترحيل شفاف: هاش قديم مقبول يُستبدل فوراً بصيغة v2 المملّحة
