@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { money, num, uid, fmtDateTime, todayStr, dayStrOf, exportCSV } from '../lib/utils.js';
-import { Modal, Empty, Receipt, InvoiceA4, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
+import { Modal, Empty, Receipt, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
 import { hashSecret } from '../lib/crypto.js';
 const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 

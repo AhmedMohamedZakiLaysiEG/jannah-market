@@ -299,7 +299,6 @@ export const TTS_ENGINES = [
   { id: 'device', label: 'صوت الجهاز', icon: '🔊' },
 ];
 const ENGINE_KEY = 'jannah-tts-engine-v2';
-const LASTGOOD_KEY = 'jannah-tts-lastgood-v2';
 export function getTtsEngine() {
   try { const v = localStorage.getItem(ENGINE_KEY); return TTS_ENGINES.some((e) => e.id === v) ? v : 'auto'; } catch { return 'auto'; }
 }
@@ -316,8 +315,7 @@ function cooldownMsFor(e) {
 }
 function markBroken(id, e) { providerBrokenUntil.set(id, Date.now() + cooldownMsFor(e)); }
 function isBroken(id) { return (providerBrokenUntil.get(id) || 0) > Date.now(); }
-function markGood(id) { providerBrokenUntil.delete(id); try { localStorage.setItem(LASTGOOD_KEY, id); } catch { } }
-function lastGoodProvider() { try { return localStorage.getItem(LASTGOOD_KEY) || ''; } catch { return ''; } }
+function markGood(id) { providerBrokenUntil.delete(id); }
 
 // قوقل TTS مباشر من الجهاز: رابط MP3 يُشغَّل بعنصر Audio — لا مفتاح ولا خادم ولا مشكلة CORS للتشغيل
 const GOOGLE_TTS_MAX = 180;

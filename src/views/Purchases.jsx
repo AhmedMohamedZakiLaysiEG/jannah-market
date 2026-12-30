@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, addDays, todayStr, resolveProductByCode } from '../lib/utils.js';
-import { Modal, Empty, Field, ConfirmButton, CameraScanModal, PinPromptModal } from '../components/ui.jsx';
+import { Modal, Empty, Field, CameraScanModal, PinPromptModal } from '../components/ui.jsx';
 import { hashSecret } from '../lib/crypto.js';
 const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, lastPurchaseCost, weightedAvgCost, findExactProductByName, genUniqueBarcode } from '../lib/smartEntry.js';
