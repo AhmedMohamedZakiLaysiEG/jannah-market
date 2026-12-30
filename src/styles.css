@@ -2549,3 +2549,41 @@ table tbody tr:hover td{box-shadow:inset 3px 0 0 var(--green)}
   body{background:#fff !important}
   .card,.set-card{box-shadow:none !important;border:1px solid #ccc !important;break-inside:avoid}
 }
+
+/* ─── تجربة المنصات 2.50: جوّال / تابلت / سطح مكتب / ويندوز / APK مخصصة لكل جهاز ─── */
+/* جوّال: الشريط السفلي العائم وورقة «المزيد» هما التنقل — لا سايدبار لاصقاً ولا تكدّس علوي */
+html[data-form="mobile"] .sidebar{display:none}
+html[data-form="mobile"] .main{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+html[data-form="mobile"] .topbar{padding:9px 12px;margin-bottom:10px}
+html[data-form="mobile"] .topbar .sub{display:none}
+html[data-form="mobile"] .topbar .live-clock-chip{display:none}
+html[data-form="mobile"] .pal-lbl{display:none}
+html[data-form="mobile"] .input, html[data-form="mobile"] select, html[data-form="mobile"] textarea{font-size:16px}
+html[data-form="mobile"] .btn:not(.sm){min-height:44px}
+html[data-form="mobile"] .bb-btn{min-height:60px}
+html[data-form="mobile"] td, html[data-form="mobile"] th{padding:8px 10px}
+html[data-form="mobile"] .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+html[data-form="mobile"] .pos-products{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}
+html[data-form="mobile"] .pos-item{min-height:62px}
+html[data-form="mobile"] .modal-card{width:calc(100vw - 18px);border-radius:22px 22px 14px 14px;max-height:calc(var(--app-vh,100dvh) - 24px)}
+html[data-form="mobile"] .tbl-wrap{-webkit-overflow-scrolling:touch}
+/* تابلت: سكة أيقونات ضيقة بلا تسميات — مساحة محتوى أكبر من الجوال وتركيز من سطح المكتب */
+html[data-form="tablet"] .sidebar{display:flex;flex-direction:column;width:82px;flex-basis:82px;padding-inline:8px}
+html[data-form="tablet"] .mobile-brand{display:none}
+html[data-form="tablet"] .brand-txt, html[data-form="tablet"] .nav-grp, html[data-form="tablet"] .nav-lbl,
+html[data-form="tablet"] .foot, html[data-form="tablet"] .side-status-tx, html[data-form="tablet"] .nl-txt,
+html[data-form="tablet"] .side-kbd, html[data-form="tablet"] .nav-collapse-btn{display:none}
+html[data-form="tablet"] .brand{justify-content:center;padding-inline:2px}
+html[data-form="tablet"] .nav button{justify-content:center;padding:13px 4px}
+html[data-form="tablet"] .side-status{justify-content:center}
+html[data-form="tablet"] .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+html[data-form="tablet"] .pos-products{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))}
+/* سطح مكتب وويندوز: كثافة مريحة للفأرة + بلاطات كاشير أوسع + تلميحات اختصارات ظاهرة */
+html[data-form="desktop"] tbody td{padding-top:10px;padding-bottom:10px}
+html[data-form="desktop"] .pos-products{grid-template-columns:repeat(auto-fill,minmax(172px,1fr))}
+html[data-form="desktop"] .nav button{min-height:42px}
+/* لمس خشن (جوّال/تابلت/شاشة لمسية): تلميحات لوحة المفاتيح لا معنى لها */
+html[data-touch="coarse"] .side-kbd{display:none}
+html[data-touch="coarse"] .kbd-hint{display:none}
+/* منصات أصلية (ويندوز Electron / أندرويد APK): مناطق آمنة كاملة الاتجاهات */
+html[data-platform="windows"] .main, html[data-platform="android"] .main{padding-inline-end:max(20px, env(safe-area-inset-right))}

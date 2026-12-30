@@ -16,6 +16,7 @@ import { normalizeArabic } from '../lib/assistant.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { dataHealth } from '../lib/health.js';
 import { pinStrengthScore } from '../lib/crypto.js';
+import { platformInfo, PLATFORM_LABELS, FORM_LABELS } from '../lib/platform.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
 
 export default function Settings({ db, mutate, notify, replaceDB, sync, openAssistant, openPalette, go, currentEmp, themeMode = 'auto', theme = 'light', autoTheme, setThemeMode, uiPrefs = { textSize: 'normal', density: 'comfortable', motion: 'system', touchTargets: 'normal' }, setUiPrefs }) {
@@ -1153,6 +1154,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
                 ))}
               </div>
             )}
+            {(() => { const pi = platformInfo(); return (
+              <div style={{ marginTop: 14, borderTop: '1px dashed var(--line)', paddingTop: 10, fontSize: 13, lineHeight: 2 }}>
+                <div className="spread"><span>🖥️ منصة التشغيل الحالية</span><b>{PLATFORM_LABELS[pi.platform] || pi.platform}</b></div>
+                <div className="spread"><span>نموذج العرض المكيّف</span><b>{FORM_LABELS[pi.form] || pi.form} · {num(pi.width, 0)}×{num(pi.height, 0)}</b></div>
+                <p style={{ color: 'var(--muted)', margin: '2px 0 0', fontSize: 12.5, lineHeight: 1.9 }}>
+                  الواجهة تتكيّف تلقائياً: {pi.form === 'mobile' ? 'شريط سفلي عائم وأهداف لمس كبيرة وخطوط إدخال ١٦px وحارس زر رجوع' : pi.form === 'tablet' ? 'سكة تنقل أيقونات وشبكات متوازنة' : 'سايدبار كامل وكثافة مريحة واختصارات لوحة مفاتيح ظاهرة'} — مسح الباركود الأصلي: {pi.barcodeNative ? 'مدعوم ✓' : 'عبر بديل QR'} · قفل إبقاء الشاشة: {pi.wakeLock ? 'مدعوم ✓' : 'غير متاح'} · اللمس: {pi.touch ? 'خشن (جوال/تابلت)' : 'دقيق (فأرة)'}
+                </p>
+              </div>
+            ); })()}
             {health && (
               <div style={{ marginTop: 12 }}>
                 <div className="alertbox warn" style={{ marginBottom: 12 }}>
