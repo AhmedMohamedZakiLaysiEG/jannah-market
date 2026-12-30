@@ -676,8 +676,6 @@ function CameraScan({ db, onClose, onFound, notify }) {
   const [err, setErr] = useState('');
   const [detected, setDetected] = useState('');
   const [qrOnly, setQrOnly] = useState(false);
-  useEffect(() => {
-    let alive = true; let raf;
     const handleCode = (raw) => {
       const code = String(raw || '').trim();
       if (!code) return;
@@ -697,6 +695,42 @@ function CameraScan({ db, onClose, onFound, notify }) {
         notify('الكود غير مسجل كصنف — أضفه بـ«صنف سريع» ثم أعد مسحه');
       }
     };
+
+  // مسح من صورة ثابتة: يغطي المتصفحات بلا BarcodeDetector حي (مكتبي) — يفك الباركود الخطي وQR من ملف الصورة
+  const scanImageFile = async (file) => {
+    if (!file) return;
+    try {
+      setDetected('جارٍ فحص الصورة بحثاً عن باركود أو QR…');
+      let code = '';
+      if ('BarcodeDetector' in window) {
+        try {
+          const bmp = await createImageBitmap(file);
+          const wanted = ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e', 'codabar', 'itf'];
+          let formats = wanted;
+          if (window.BarcodeDetector.getSupportedFormats) { const sup = await window.BarcodeDetector.getSupportedFormats(); formats = wanted.filter((f) => sup.includes(f)); }
+          if (formats.length) { const det = new window.BarcodeDetector({ formats }); const codes = await det.detect(bmp); if (codes?.length) code = codes[0].rawValue; }
+          try { bmp.close?.(); } catch { }
+        } catch { }
+      }
+      if (!code) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = new Image();
+          await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+          const cvs = document.createElement('canvas'); cvs.width = img.naturalWidth; cvs.height = img.naturalHeight;
+          const cx = cvs.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0);
+          const idata = cx.getImageData(0, 0, cvs.width, cvs.height);
+          const r = jsQR(idata.data, idata.width, idata.height, { inversionAttempts: 'attemptBoth' });
+          if (r?.data) code = r.data;
+        } finally { URL.revokeObjectURL(url); }
+      }
+      if (code) handleCode(code);
+      else { setDetected('لم يُعثر على باركود أو QR مقروء في هذه الصورة — جرّب صورة أوضح بإضاءة أفضل ومن مسافة أقرب'); notify('لم يُقرأ أي كود من الصورة', 'err'); }
+    } catch { setDetected('تعذّر قراءة الصورة المختارة — جرّب ملف صورة آخر'); }
+  };
+
+  useEffect(() => {
+    let alive = true; let raf;
     (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
@@ -751,6 +785,9 @@ function CameraScan({ db, onClose, onFound, notify }) {
       {err ? <div className="alertbox warn">{err}</div> : <video ref={videoRef} style={{ width: '100%', borderRadius: 14, background: '#000' }} muted playsInline />}
       {qrOnly && !err && <div className="alertbox warn" style={{ marginTop: 10 }}>ℹ️ هذا المتصفح/التطبيق لا يدعم مسح الباركود الخطي بالكاميرا — المسح هنا لـQR فقط. للباركود الخطي استخدم قارئ USB/بلوتوث أو البحث.</div>}
       {detected && <div className="alertbox warn" style={{ marginTop: 10, wordBreak: 'break-all' }}>{detected}</div>}
+      <label className="btn ghost block" style={{ marginTop: 10, cursor: 'pointer' }}>🖼️ أو امسح من صورة على الجهاز (باركود خطي / QR)
+        <input type="file" accept="image/*" style={{ display: 'none' }} aria-label="مسح باركود من صورة" onChange={(ev) => { scanImageFile(ev.target.files?.[0]); ev.target.value = ''; }} />
+      </label>
       <button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>إغلاق الكاميرا</button>
     </Modal>
   );

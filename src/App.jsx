@@ -7,6 +7,7 @@ import { idbGet, idbSet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
+import { dataHealth } from './lib/health.js';
 import { verifySecret, hashSecret, needsUpgrade, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
@@ -318,6 +319,7 @@ export default function App() {
   const idbTimerRef = useRef(null);
   const journalAtRef = useRef(0);
   const bootIdbCheckedRef = useRef(false);
+  const lastSavedSerRef = useRef('');
   // لقطة بيانات تعريف الحفظ لحظة أول رسم — قبل أن تكتب تأثيرات التحميل أي شيء (حتى لا تفسد مقارنة «الأحدث»)
   const mountMetaRef = useRef(undefined);
   if (mountMetaRef.current === undefined) {
@@ -393,6 +395,7 @@ export default function App() {
       savedLocal = recovered;
     }
     if (savedLocal) {
+      lastSavedSerRef.current = serDb;
       storageWarned.current = false;
       try { localStorage.setItem(DB_META_KEY, JSON.stringify({ writeAt: Date.now(), hash: fingerprint(serDb) })); } catch { }
     }
@@ -413,6 +416,43 @@ export default function App() {
       maybeAutoProvision(db);
     }
   }, [db]);
+
+
+  // تعدد التبويبات: تبويب آخر حفظ نسخة أحدث بينما هذا بلا تعديلات معلّقة ← تُعتمد فوراً بدل أن يكتب فوقها لاحقاً
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== EXISTING_KEY || !e.newValue) return;
+      try {
+        if (lastSavedSerRef.current && JSON.stringify(dbRef.current) !== lastSavedSerRef.current) return; // تعديلات محلية لم تُحفظ بعد — لا نستبدلها
+        if (e.newValue === lastSavedSerRef.current) return;
+        const incoming = normalizeDB(JSON.parse(e.newValue));
+        dbRef.current = incoming;
+        setDb(incoming);
+        lastSavedSerRef.current = e.newValue;
+        notify('🔄 تم اعتماد أحدث نسخة من التبويب المفتوح الآخر — بياناتك متزامنة بين النوافذ');
+        if (syncInfoRef.current.storeId) setTimeout(() => { void syncNowRef.current?.(); }, 300);
+      } catch { }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // تنبيهات سطح المكتب الاختيارية: ملاحظات صحة حرجة (High) مرة واحدة يومياً عند تفعيلها ومنح إذن المتصفح
+  const healthNotifiedRef = useRef('');
+  useEffect(() => {
+    if (locked || !db.settings.alertNotifications) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    const dayKey = new Date().toISOString().slice(0, 10);
+    if (healthNotifiedRef.current === dayKey) return;
+    try {
+      const h = dataHealth(dbRef.current);
+      const crit = (h.issues || []).filter((i) => i.sev === 'high');
+      if (crit.length) {
+        healthNotifiedRef.current = dayKey;
+        new Notification('🧬 تنبيه صحة البيانات — جنة ماركت', { body: crit.slice(0, 3).map((i) => `${i.icon} ${i.title}`).join('\n'), tag: 'jannah-health-alert' });
+      }
+    } catch { }
+  }, [locked, db.settings.alertNotifications, db]);
 
   // نقطة استعادة عند كل تشغيل (تُمنع التكرار إن لم تتغير البيانات) + نسخ درايف التلقائي الدوري
   const driveCheckedRef = useRef(0);
@@ -661,7 +701,7 @@ export default function App() {
   };
 
   // محرك المزامنة التلقائية: سحب ← دمج ثلاثي (أبداً لا استبدال أعمى) ← رفع ← تحقق — وحلقات إعادة عند السباق بين الأجهزة
-  const syncNow = async () => {
+  const syncNowInner = async () => {
     const st0 = syncInfoRef.current;
     if (!st0.storeId) { setSyncStatus('off'); return false; }
     if (syncInFlightRef.current) return false;
@@ -738,6 +778,21 @@ export default function App() {
     } finally {
       syncInFlightRef.current = false;
     }
+  };
+
+  // قائد مزامنة واحد لكل تبويبات المتصفح (Web Locks): تبويب واحد يتولى المزامنة والبقية تتخطى —
+  // يمنع سباق رفع/سحب متزامن بين النوافذ. عند غياب الدعم (بيئة قديمة) يُتابع كالمعتاد.
+  const syncNow = async () => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        const res = await navigator.locks.request('jannah-market-sync-leader', { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+          if (!lock) return null;
+          return syncNowInner();
+        });
+        return res === null ? false : res;
+      }
+    } catch { }
+    return syncNowInner();
   };
   syncNowRef.current = syncNow;
 

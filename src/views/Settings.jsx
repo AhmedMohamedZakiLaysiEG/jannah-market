@@ -967,6 +967,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               <input type="checkbox" className="perm-check" checked={!!db.settings.maskPhones} aria-label="إخفاء أرقام الهواتف بالعرض" onChange={(e) => mutate((d) => { d.settings.maskPhones = e.target.checked; })} />
             </label>
             <p style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.8 }}>المخوّلون يرون الرقم كاملاً عند التعديل من بيانات العميل/الموظف — الإخفاء للعرض العام فقط ولا يؤثر على الاتصال أو واتساب.</p>
+            <label className="set-switch-row" style={{ marginTop: 8 }}>
+              <span>تنبيهات سطح المكتب لملاحظات الصحة الحرجة</span>
+              <input type="checkbox" className="perm-check" checked={!!db.settings.alertNotifications} aria-label="تنبيهات الصحة الحرجة" onChange={(e) => mutate((d) => { d.settings.alertNotifications = e.target.checked; })} />
+            </label>
+            <div style={{ marginTop: 4 }}>
+              <button type="button" className="btn ghost sm" onClick={async () => { try { if (typeof Notification === 'undefined') { notify('هذا المتصفح لا يدعم إشعارات سطح المكتب', 'err'); return; } const perm = await Notification.requestPermission(); notify(perm === 'granted' ? 'تم منح إذن الإشعارات 🔔 — فعّل المفتاح أعلاه لتصلك تنبيهات الصحة الحرجة' : 'لم يُمنح إذن الإشعارات — اسمح به من إعدادات متصفحك ثم حاول مجدداً', perm === 'granted' ? '' : 'err'); } catch { notify('تعذّر طلب إذن الإشعارات في هذا المتصفح', 'err'); } }}>🔔 تفعيل إشعارات المتصفح</button>
+              <span style={{ fontSize: 12, color: 'var(--muted)', marginInlineStart: 8 }}>تصلك مرة يومياً بحد أقصى عند وجود ملاحظات خطورة عالية (صلاحية منتهية، باركود مكرر…)</span>
+            </div>
           </div>
       )}
       {secVisible('appLock') && (
