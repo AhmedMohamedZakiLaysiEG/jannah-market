@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { answerLocal, buildContext, proactiveInsights, DEFAULT_SUGGESTIONS, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
-import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, pickArabicDeviceVoice, listArabicDeviceVoices, getTtsEngine, setTtsEngine, TTS_ENGINES, providerLabel } from '../lib/speech.js';
+import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, pickArabicDeviceVoice, listArabicDeviceVoices, ensureVoicesReady, getTtsEngine, setTtsEngine, TTS_ENGINES, providerLabel } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { uid, money, num, todayStr, download } from '../lib/utils.js';
 import { createChatSnapshot } from '../lib/backup.js';
@@ -652,7 +652,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
         u.onerror = () => speakPart(i + 1);
         try { window.speechSynthesis.speak(u); } catch { speakPart(i + 1); }
       };
-      speakPart(start);
+      // أصوات الجهاز تصل غير متزامنة في Chrome — الانتظار يمنع السقوط للصوت الافتراضي الروبوتي
+      ensureVoicesReady().then(() => { if (speakTokenRef.current === token) speakPart(start); }).catch(() => { if (speakTokenRef.current === token) speakPart(start); });
     };
     try { window.speechSynthesis?.cancel(); } catch { }
     stopNeuralSpeech();
