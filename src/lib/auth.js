@@ -1,21 +1,12 @@
-// ─── قفل التطبيق برقم سري (App Lock) ───
-// رادع عملي على مستوى الجهاز: الرقم السري يُخزَّن كهاش فقط (لا النص الصريح)،
-// ويُطلب عند فتح التطبيق في جلسة جديدة. لا يُستخدم لحماية بيانات خادمية —
-// المزامنة السحابية محمية أصلاً بكود المتجر السري 128-بت.
-export function hashPin(pin) {
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  const s = String(pin ?? '');
-  for (let i = 0; i < s.length; i++) {
-    const ch = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
-}
+// ─── قفل التطبيق برقم سري (App Lock) — 2.45: تجزئة مؤسسية قوية ───
+// الأسرار تُخزّن بصيغة v2 (ملح عشوائي + ٢٠ ألف تكرار SHA-256) في crypto.js.
+// verifySecret يقبل الصيغ القديمة ترحيلياً (هاش 16-hex ونص صريح أقدم) وعلى
+// المستدعي ترقية السر فور قبول دخول ناجح. hashPin القديمة تبقى للتحقق
+// الترحيلي من هاشات الأرشيف وسلسلة التدقيق التاريخية فقط.
+import { hashPin, verifySecret } from './crypto.js';
+export { hashPin, hashSecret, verifySecret, needsUpgrade, isV2Secret, isLegacyHash, sha256Hex } from './crypto.js';
 
-export const verifyPin = (pin, hash) => !!hash && hashPin(pin) === hash;
+export const verifyPin = (pin, hash) => !!hash && hashPin(pin) === hash; // مهجورة — توافق خلفي فقط
 
 // ─── صلاحيات الأدوار (RBAC) ───
 // كل موظف له PIN خاص ودور وظيفي؛ عند فتح التطبيق به يرى الأقسام المسموحة لدوره فقط.
@@ -69,9 +60,9 @@ export function firstAccessibleView(role, matrix) {
   return order.find((v) => roleCan(role, v, matrix)) || 'dashboard';
 }
 
-// إيجاد الموظف النشط صاحب PIN المدخل (يقبل الهاش الحالي والنص الصريح القديم ترحيلياً)
+// إيجاد الموظف النشط صاحب PIN المدخل (v2 مملّح أو تراثي يُرقّى عند الدخول)
 export function employeeByPin(db, pin) {
   const p = String(pin ?? '');
   if (!p) return null;
-  return (db?.employees || []).find((e) => e && e.active !== false && e.pin && (verifyPin(p, e.pin) || e.pin === p)) || null;
+  return (db?.employees || []).find((e) => e && e.active !== false && e.pin && verifySecret(p, e.pin)) || null;
 }

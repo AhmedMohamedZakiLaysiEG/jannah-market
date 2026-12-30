@@ -7,7 +7,7 @@ import { idbGet, idbSet, idbSetDb } from './lib/idb.js';
 import { maybeAutoDriveBackup } from './lib/driveBackup.js';
 import { diffAudit, chainAuditEvents } from './lib/audit.js';
 import { bootOta, checkAndDownloadOta, isNativeOta } from './lib/ota.js';
-import { verifyPin, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
+import { verifySecret, hashSecret, needsUpgrade, employeeByPin, roleCan, firstAccessibleView } from './lib/auth.js';
 import { sunThemeAt, getStoredCoords } from './lib/prayer.js';
 import Dashboard from './views/Dashboard.jsx';
 import POS from './views/POS.jsx';
@@ -131,12 +131,40 @@ const loadRecentViews = () => {
   } catch { return []; }
 };
 
-function LockScreen({ storeName, tryUnlock }) {
+const LOCKOUT_KEY = 'jm-lock-until';
+function LockScreen({ storeName, tryUnlock, lockoutBaseSec = 30, lockoutMaxSec = 300 }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
   const [attempts, setAttempts] = useState(0);
-  const submit = () => { if (!tryUnlock(pin)) { setErr(true); setAttempts((a) => a + 1); setPin(''); } };
-  const pressKey = (d) => { setErr(false); setPin((p) => (p.length < 12 ? p + d : p)); };
+  const [fails, setFails] = useState(0);
+  const [lockUntil, setLockUntil] = useState(() => { try { return Number(sessionStorage.getItem(LOCKOUT_KEY)) || 0; } catch { return 0; } });
+  const [now, setNow] = useState(Date.now());
+  const lockedOut = lockUntil > now;
+  const remainSec = Math.max(0, Math.ceil((lockUntil - now) / 1000));
+  useEffect(() => {
+    if (!lockedOut) return undefined;
+    const iv = setInterval(() => setNow(Date.now()), 400);
+    return () => clearInterval(iv);
+  }, [lockedOut]);
+  useEffect(() => { if (lockUntil && lockUntil <= now) { setLockUntil(0); try { sessionStorage.removeItem(LOCKOUT_KEY); } catch { } } }, [lockUntil, now]);
+  const submit = () => {
+    if (lockedOut) return;
+    if (tryUnlock(pin)) {
+      setFails(0);
+      try { sessionStorage.removeItem(LOCKOUT_KEY); } catch { }
+      return;
+    }
+    setErr(true); setAttempts((a) => a + 1); setPin('');
+    const nf = fails + 1;
+    setFails(nf);
+    if (nf >= 5) {
+      const delaySec = Math.min(Math.max(5, lockoutMaxSec || 300), (Math.max(5, lockoutBaseSec || 30)) * Math.pow(2, nf - 5));
+      const until = Date.now() + delaySec * 1000;
+      setLockUntil(until); setNow(Date.now());
+      try { sessionStorage.setItem(LOCKOUT_KEY, String(until)); } catch { }
+    }
+  };
+  const pressKey = (d) => { if (lockedOut) return; setErr(false); setPin((p) => (p.length < 12 ? p + d : p)); };
   return (
     <div className="lock-shell">
       <div className={`card lock-card${err ? ' shake-x' : ''}`} key={attempts} style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
@@ -144,24 +172,29 @@ function LockScreen({ storeName, tryUnlock }) {
         <div className="lock-ic" aria-hidden="true">🔒</div>
         <h2 style={{ margin: '6px 0 2px' }}>{storeName || 'جنة ماركت'}</h2>
         <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 0 }}>التطبيق مقفل — أدخل رقم المالك السري للدخول الكامل، أو PIN موظفك للدخول بصلاحيات دورك</p>
+        {lockedOut && (
+          <div className="alertbox warn" role="alert" style={{ marginBottom: 10 }}>
+            🛡️ قفل مؤقت ضد محاولات التخمين — إعادة المحاولة بعد <b>{remainSec}</b> ثانية. المحاولات الفاشلة المتتالية تُضاعف مدة القفل تدريجياً.
+          </div>
+        )}
         <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <input
-            className="input" type="password" inputMode="numeric" autoFocus autoComplete="off"
+            className="input" type="password" inputMode="numeric" autoFocus autoComplete="off" disabled={lockedOut}
             placeholder="الرقم السري" value={pin} aria-label="الرقم السري"
             onChange={(e) => { setPin(e.target.value); setErr(false); }}
             style={{ textAlign: 'center', fontSize: 20, letterSpacing: 4, marginBottom: 10 }}
           />
           <div className="pin-dots" aria-hidden="true">{[0,1,2,3,4,5].map((i) => <span key={i} className={pin.length > i ? 'on' : ''} />)}</div>
-          {err && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 8 }}>الرقم السري غير صحيح — حاول مجدداً</div>}
-          <div className="pin-pad" aria-label="لوحة أرقام القفل">
+          {err && !lockedOut && <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 8 }}>الرقم السري غير صحيح — حاول مجدداً{fails > 0 && fails < 5 ? ` (تبقّت ${5 - fails} محاولات قبل القفل المؤقت)` : ''}</div>}
+          <div className="pin-pad" aria-label="لوحة أرقام القفل" style={lockedOut ? { opacity: .45, pointerEvents: 'none' } : undefined}>
             {[1,2,3,4,5,6,7,8,9].map((d) => <button key={d} type="button" aria-label={`رقم ${d}`} onClick={() => pressKey(String(d))}>{d}</button>)}
             <span aria-hidden="true" />
             <button type="button" aria-label="رقم صفر" onClick={() => pressKey('0')}>0</button>
             <button type="button" aria-label="مسح رقم" onClick={() => { setErr(false); setPin((p) => p.slice(0, -1)); }}>⌫</button>
           </div>
-          <button type="submit" className="btn block" disabled={!pin}>🔓 فتح التطبيق</button>
+          <button type="submit" className="btn block" disabled={!pin || lockedOut}>🔓 فتح التطبيق</button>
         </form>
-        <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 12, lineHeight: 1.9 }}>البيانات محفوظة بأمان على الجهاز والسحابة — القفل يمنع العبث العابر بالشاشات.</p>
+        <p style={{ color: 'var(--muted)', fontSize: 12, marginTop: 12, lineHeight: 1.9 }}>البيانات محفوظة بأمان على الجهاز والسحابة — القفل يمنع العبث العابر بالشاشات، والقفل المؤقت يمنع التخمين الآلي للرقم السري.</p>
       </div>
     </div>
   );
@@ -210,6 +243,23 @@ export default function App() {
     } catch { }
   };
   const lockNow = () => { try { sessionStorage.removeItem('jm-unlocked'); sessionStorage.removeItem('jm-current-employee'); } catch { } setCurrentEmp(null); setLocked(true); };
+
+  // قفل تلقائي بالخمول (أمان مؤسسي): بعد autoLockMinutes بلا نشاط يُقفل التطبيق
+  // تلقائياً ويُطلب الرقم السري مجدداً — يعمل فقط عند وجود قفل مفعّل.
+  useEffect(() => {
+    if (locked) return undefined;
+    let last = Date.now();
+    const bump = () => { last = Date.now(); };
+    const evs = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    const iv = setInterval(() => {
+      const mins = Number(dbRef.current.settings.autoLockMinutes ?? 5);
+      if (!dbRef.current.settings.appPinHash || !(mins > 0)) return;
+      if (Date.now() - last > mins * 60000) { notify('🔒 قفل تلقائي — انتهت مهلة الخمول'); lockNow(); }
+    }, 4000);
+    return () => { evs.forEach((e) => window.removeEventListener(e, bump)); clearInterval(iv); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked]);
   const [view, setView] = useState('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem('jannah-nav-collapsed-v1') === '1'; } catch { return false; } });
   const toggleNavCollapsed = () => setNavCollapsed((v) => { const nv = !v; try { localStorage.setItem('jannah-nav-collapsed-v1', nv ? '1' : '0'); } catch { } return nv; });
@@ -952,8 +1002,12 @@ export default function App() {
     return (
       <LockScreen
         storeName={db.settings.storeName}
+        lockoutBaseSec={Number(db.settings.lockoutBaseSec) || 30}
+        lockoutMaxSec={Number(db.settings.lockoutMaxSec) || 300}
         tryUnlock={(pin) => {
-          if (verifyPin(pin, db.settings.appPinHash)) {
+          if (verifySecret(pin, db.settings.appPinHash)) {
+            // ترحيل شفاف: هاش قديم مقبول يُستبدل فوراً بصيغة v2 المملّحة
+            if (needsUpgrade(db.settings.appPinHash)) mutate((d) => { d.settings.appPinHash = hashSecret(pin); });
             applyEmployee(null);
             try { sessionStorage.setItem('jm-unlocked', '1'); } catch { }
             setLocked(false);
@@ -962,6 +1016,7 @@ export default function App() {
           }
           const emp = employeeByPin(db, pin);
           if (emp) {
+            if (needsUpgrade(emp.pin)) mutate((d) => { const e = (d.employees || []).find((x) => x.id === emp.id); if (e) e.pin = hashSecret(pin); });
             applyEmployee(emp);
             try { sessionStorage.setItem('jm-unlocked', '1'); } catch { }
             setLocked(false);

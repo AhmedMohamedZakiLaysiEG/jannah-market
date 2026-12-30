@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { money, num, uid, fmtDate, productAlerts, addDays, todayStr, resolveProductByCode } from '../lib/utils.js';
 import { Modal, Empty, Field, ConfirmButton, CameraScanModal, PinPromptModal } from '../components/ui.jsx';
+import { hashSecret } from '../lib/crypto.js';
+const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, lastPurchaseCost, weightedAvgCost, findExactProductByName, genUniqueBarcode } from '../lib/smartEntry.js';
 import { smartIcon } from '../lib/smart.js';
 import { supplierScorecards } from '../lib/science.js';
@@ -524,8 +526,8 @@ export default function Purchases({ db, mutate, notify }) {
           <button type="button" className="btn block" onClick={payPO}>💸 تأكيد السداد</button>
         </Modal>
       )}
-      {approveFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — أمر شراء" sub={`اعتماد أمر الشراء ${approveFor.poNo} بقيمة ${money(approveFor.total)} يتطلب رقم المدير السري.`} onClose={() => setApproveFor(null)} onSuccess={() => { const po = approveFor; setApproveFor(null); approvePO(po, true); }} />}
-      {payPinGate && payFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — سداد كبير" sub={`هذا السداد يتجاوز حد الاعتماد (${money(Number(db.settings.sensitiveReturnValue) || 5000)}) — أدخل رقم المدير للتنفيذ.`} onClose={() => setPayPinGate(false)} onSuccess={() => { setPayPinGate(false); payPO(true); }} />}
+      {approveFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — أمر شراء" sub={`اعتماد أمر الشراء ${approveFor.poNo} بقيمة ${money(approveFor.total)} يتطلب رقم المدير السري.`} onClose={() => setApproveFor(null)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { const po = approveFor; setApproveFor(null); approvePO(po, true); }} />}
+      {payPinGate && payFor && <PinPromptModal hash={db.settings.managerPinHash} title="👨‍💼 اعتماد المدير — سداد كبير" sub={`هذا السداد يتجاوز حد الاعتماد (${money(Number(db.settings.sensitiveReturnValue) || 5000)}) — أدخل رقم المدير للتنفيذ.`} onClose={() => setPayPinGate(false)} onUpgrade={upgradeManagerPin(mutate)} onSuccess={() => { setPayPinGate(false); payPO(true); }} />}
     </div>
   );
 }

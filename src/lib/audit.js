@@ -4,10 +4,11 @@
 // تسويات مخزون يدوية، واستبدال قاعدة البيانات. يُدمج بالاتحاد عند المزامنة.
 import { uid, money } from './utils.js';
 import { hashPin } from './auth.js';
+import { sha256Hex } from './crypto.js';
 
 export const AUDIT_TYPES = {
   sale: '🧾 مبيعات', ret: '↩️ مرتجعات', po: '🚚 مشتريات', shift: '🧾 ورديات الخزنة',
-  price: '🏷️ أسعار', stock: '📦 مخزون', finance: '💰 مالية', data: '🗄️ بيانات', settings: '⚙️ إعدادات',
+  price: '🏷️ أسعار', stock: '📦 مخزون', finance: '💰 مالية', data: '🗄️ بيانات', settings: '⚙️ إعدادات', security: '🛡️ أمان',
 };
 
 const byId = (list) => { const m = new Map(); (list || []).forEach((x) => { if (x?.id) m.set(x.id, x); }); return m; };
@@ -90,7 +91,24 @@ export function diffAudit(prev, next) {
   if (P.settings?.taxIncluded !== N.settings?.taxIncluded) stChanged.push(`الضريبة ضمن السعر ${N.settings?.taxIncluded ? 'مفعّلة' : 'مضافة'}`);
   if ((P.settings?.closedPeriods || []).length !== (N.settings?.closedPeriods || []).length) stChanged.push(`الفترات المحاسبية المقفلة: ${(P.settings?.closedPeriods || []).length} ← ${(N.settings?.closedPeriods || []).length} شهر`);
   if (JSON.stringify(P.settings?.rolePermissions || null) !== JSON.stringify(N.settings?.rolePermissions || null)) stChanged.push('مصفوفة صلاحيات الأدوار');
+  if (P.settings?.autoLockMinutes !== N.settings?.autoLockMinutes) stChanged.push(`القفل التلقائي عند الخمول ← ${N.settings?.autoLockMinutes ?? 5} دقيقة`);
   if (stChanged.length) push('settings', 'تغيّر إعداد أساسي', stChanged.join('؛ '));
+
+  // أحداث أمنية: تدوير/ترحيل/إلغاء الأرقام السرية — تُوثَّق دون أي قيم سرية
+  const appPinWas = P.settings?.appPinHash || '', appPinNow = N.settings?.appPinHash || '';
+  if (appPinWas !== appPinNow) push('security', appPinNow ? 'تغيّر رقم قفل التطبيق (تدوير/ترحيل تشفيري)' : 'أُلغي قفل التطبيق بالرقم السري', 'لا تُسجَّل القيم السرية في السجل');
+  const mgrPinWas = P.settings?.managerPinHash || '', mgrPinNow = N.settings?.managerPinHash || '';
+  if (mgrPinWas !== mgrPinNow) push('security', mgrPinNow ? 'تغيّر رقم اعتماد المدير (تدوير/ترحيل تشفيري)' : 'أُلغي اعتماد المدير', 'لا تُسجَّل القيم السرية في السجل');
+  const pEmpPins = byId(P.employees);
+  let empPinEvents = 0;
+  (N.employees || []).forEach((e) => {
+    const before = pEmpPins.get(e.id);
+    if (before && (before.pin || '') !== (e.pin || '')) {
+      empPinEvents++;
+      if (empPinEvents <= 3) push('security', `تغيّر PIN الموظف «${e.name || ''}»`, 'تدوير/ترحيل تشفيري — القيم غير مسجلة');
+    }
+  });
+  if (empPinEvents > 3) push('security', `تغيّر PIN عدد ${empPinEvents} موظف`, 'تجميع تلقائي');
 
   return ev.slice(0, 25);
 }
@@ -117,12 +135,16 @@ export function chainAuditEvents(existing, fresh) {
   let prev = '';
   for (let i = (existing || []).length - 1; i >= 0; i--) { if (existing[i]?.hash) { prev = existing[i].hash; break; } }
   return (fresh || []).map((e) => {
-    const chained = { ...e, prev };
-    chained.hash = hashPin(chainPayload(chained, prev));
+    // من 2.45: أحداث جديدة بـSHA-256 (hv:2). القديمة (16-hex) تُتحقق بالخوارزمية
+    // التاريخية عند المراجعة فلا ينكسر أي أرشيف قائم.
+    const chained = { ...e, prev, hv: 2 };
+    chained.hash = sha256Hex(chainPayload(chained, prev));
     prev = chained.hash;
     return chained;
   });
 }
+
+const chainHashOf = (e) => (e.hv === 2 ? sha256Hex(chainPayload(e, e.prev || '')) : hashPin(chainPayload(e, e.prev || '')));
 
 export function verifyAuditChain(list) {
   const arr = list || [];
@@ -133,7 +155,7 @@ export function verifyAuditChain(list) {
     if (!e?.hash) { legacy++; continue; }
     if (!anchor) {
       anchor = true;
-      if (hashPin(chainPayload(e, e.prev || '')) !== e.hash) { brokenIndex = i; break; }
+      if (chainHashOf(e) !== e.hash) { brokenIndex = i; break; }
       checked++; seen.add(e.hash); lastHash = e.hash;
       continue;
     }
@@ -141,7 +163,7 @@ export function verifyAuditChain(list) {
       if (seen.has(e.prev)) forks++; // تفرع دمج أجهزة متزامنة — مشروع
       else { brokenIndex = i; break; }
     }
-    if (hashPin(chainPayload(e, e.prev || '')) !== e.hash) { brokenIndex = i; break; }
+    if (chainHashOf(e) !== e.hash) { brokenIndex = i; break; }
     checked++; seen.add(e.hash); lastHash = e.hash;
   }
   return { ok: brokenIndex < 0, checked, legacy, forks, brokenIndex, total: arr.length };

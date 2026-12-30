@@ -85,5 +85,34 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   check('مساعد 2.44: زر ثابت أسفل ورد محلي فوري', asst.includes('replaceProvisional') && asst.includes('جنة بتفكر') && fabRules.some((r) => r.includes('position:fixed')) && fabRules.every((r) => !r.includes('position:relative')));
 }
 
+{
+  // أمان مؤسسي 2.45: تجزئة مملّحة v2 + ترحيل + قفل خمول + قفل تخمين + نسخ مشفّرة
+  const crypto = fs.existsSync(path.join(root, 'src/lib/crypto.js')) ? read('src/lib/crypto.js') : '';
+  const auth = read('src/lib/auth.js');
+  const app = read('src/App.jsx');
+  const ui = read('src/components/ui.jsx');
+  const settings = read('src/views/Settings.jsx');
+  const auditJs = read('src/lib/audit.js');
+  const employees = read('src/views/Employees.jsx');
+  const secretSites = [app, ui, settings, employees,
+    read('src/views/POS.jsx'), read('src/views/Purchases.jsx'), read('src/views/Reports.jsx'), read('src/views/Sales.jsx')].join('\n');
+  check('أمان 2.45: SHA-256 نقي وv2 مملّح و20 ألف تكرار في crypto.js',
+    crypto.includes('export const sha256Hex') && crypto.includes('export function hashSecret')
+    && crypto.includes("`v2$${SECRET_ITERS}$") && crypto.includes('SECRET_ITERS = 20000')
+    && crypto.includes('export async function encryptBackupJSON') && crypto.includes('export async function decryptBackupJSON'));
+  check('أمان 2.45: لا تجزئة قديمة بأي موقع سرّي (verifySecret/hashSecret فقط)',
+    !secretSites.includes('hashPin(') && !secretSites.includes('hashPin (') && secretSites.includes('verifySecret(') && secretSites.includes('hashSecret(')
+    && auth.includes('verifySecret(p, e.pin)') && !auth.includes('verifyPin(p, e.pin)'));
+  check('أمان 2.45: ترحيل تلقائي عند الدخول والاعتماد',
+    app.includes('needsUpgrade(db.settings.appPinHash)') && app.includes('onUpgrade') === false
+    && ui.includes('onUpgrade && needsUpgrade(hash)') && settings.includes('pinStrength'));
+  check('أمان 2.45: قفل تلقائي بالخمول + قفل مؤقت ضد التخمين',
+    app.includes('autoLockMinutes') && app.includes('LOCKOUT_KEY') && app.includes('قفل مؤقت ضد محاولات التخمين'));
+  check('أمان 2.45: نسخة احتياطية مشفّرة وبوابة مدير للجلسات غير المالكة',
+    settings.includes('encryptBackupJSON') && settings.includes('guardSec') && settings.includes('isEncryptedBackup'));
+  check('أمان 2.45: سلسلة تدقيق SHA-256 (hv:2) مع تحقق تراثي مزدوج',
+    auditJs.includes('hv: 2') && auditJs.includes('e.hv === 2 ? sha256Hex') && auditJs.includes('hashPin(chainPayload'));
+}
+
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
 process.exit(fails.length ? 1 : 0);
