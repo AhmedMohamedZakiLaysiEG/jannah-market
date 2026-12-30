@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, isValidElement, cloneElement } from
 import jsQR from 'jsqr';
 import JsBarcode from 'jsbarcode';
 import { gtinCheckDigitValid } from '../lib/gs1.js';
-import { money, num, fmtDate, fmtDateTime, barcodeRuns } from '../lib/utils.js';
+import { money, num, fmtDateTime } from '../lib/utils.js';
 import { SYNC_API_URL } from '../lib/sync.js';
 import { renderInvoiceImageBlob, shareInvoiceImage, downloadInvoiceImage, copyInvoiceText, whatsappInvoiceLink } from '../lib/invoiceImage.js';
 import { parseCloudActions } from '../lib/assistant.js';

@@ -1,4 +1,4 @@
-const CACHE = 'jannah-market-v92';
+const CACHE = 'jannah-market-v93';
 const CORE = ['./', './index.html', './manifest.webmanifest', './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './fonts/cairo-400-arabic.woff2', './fonts/cairo-400-latin.woff2', './fonts/cairo-700-arabic.woff2', './fonts/cairo-700-latin.woff2', './fonts/cairo-800-arabic.woff2', './fonts/cairo-800-latin.woff2', './fonts/cairo-900-arabic.woff2', './fonts/cairo-900-latin.woff2'];
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

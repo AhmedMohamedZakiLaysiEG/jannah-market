@@ -135,8 +135,8 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const speech = read('src/lib/speech.js');
   const asst = read('src/components/Assistant.jsx');
   const asstJs = read('src/lib/assistant.js');
-  check('صوت 2.47: سلسلة مزوّدات (قوقل مباشر ← خادم ← جيميني) مع ذاكرة آخر ناجح وعزل الفاشل',
-    speech.includes('translate.google.com/translate_tts') && speech.includes('providerOrder') && speech.includes('markGood') && speech.includes('markBroken') && speech.includes('LASTGOOD_KEY'));
+  check('صوت 2.47/2.57: سلسلة مزوّدات بعزل الفاشل — ترتيب جودة ثابت بلا ذاكرة lastGood (أُلغي قفلها في 2.57)',
+    speech.includes('translate.google.com/translate_tts') && speech.includes('providerOrder') && speech.includes('markGood') && speech.includes('markBroken') && !speech.includes('LASTGOOD_KEY'));
   check('صوت 2.47: بلا مسارات عقيمة (لا انتظار إعادة خادم طويل ولا جيميني بطيء)',
     !speech.includes('retryDelays') && speech.includes('fetchVercelSource') && speech.includes('fetchGeminiFast'));
   check('واجهة صوت 2.47: لوحة إعدادات (محرك/صوت جهاز/سرعة/تجربة) وشريط محرك حي موصولان',
@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v92') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v93') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -275,6 +275,16 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     gi("push('gemini')") > -1 && gi("push('gemini')") < gi("push('vercel')") && gi("push('vercel')") < gi("push('google')") && !sp.includes('push(lastGoodProvider())'));
   check('صوت 2.57: مفتاح ميت 401/403 يُعزل ساعة و429 ربع ساعة، وأصوات الجهاز تُنتظَر وتُرفض espeak',
     sp.includes('60 * 60 * 1000') && sp.includes('15 * 60 * 1000') && sp.includes('ensureVoicesReady') && sp.includes("name.includes('espeak')") && asst.includes('ensureVoicesReady()'));
+}
+
+{
+  // فحص شامل 2.58: لا كود ميت (lastGood المحذوف في 2.57 لا يعود)، ولا استيرادات يتيمة في الملفات المنظفة
+  const sp = read('src/lib/speech.js');
+  const ui = read('src/components/ui.jsx');
+  check('فحص 2.58: الكود الميت محذوف نهائياً (لا lastGood ولا استيرادات يتيمة في ui/Purchases/Sales)',
+    !sp.includes('function lastGoodProvider') && !sp.includes('LASTGOOD_KEY') &&
+    !ui.includes('fmtDate, fmtDateTime, barcodeRuns') && !read('src/views/Purchases.jsx').includes('ConfirmButton, ') &&
+    !read('src/views/Sales.jsx').includes('InvoiceA4, '));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');
