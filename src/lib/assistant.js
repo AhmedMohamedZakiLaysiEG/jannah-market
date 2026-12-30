@@ -519,6 +519,28 @@ export function answerLocal(db, question, opts = {}) {
     return reply(`🏆 أعلى هامش ربح عندك: «${best.name}» بهامش ${m.toFixed(1)}% (بيع ${money(best.price)} · تكلفة ${money(best.cost)}).`, 'margin.best', { actions: [{ type: 'navigate', view: 'products', label: 'مراجعة الأصناف ←' }] });
   }
 
+  // مبيعات بحسب النوع (2.61): تجزئة (سعر الرف) مقابل جملة (سعر الجملة) — للفترة المطلوبة في السؤال
+  const modeSalesAnswer = (mode) => {
+    const per = period;
+    const inMode = (s) => (s.saleType === 'wholesale' ? 'wholesale' : 'retail') === mode;
+    const list = arr(db, 'sales').filter((s) => inMode(s) && per.test(dayOf(s)));
+    const sold = list.filter((s) => s.type !== 'return');
+    const netV = round2(list.reduce((x, s) => x + signedTotal(s), 0));
+    const profitV = round2(list.reduce((x, s) => x + signedProfit(s), 0));
+    const all = summarizeSales(db, per.test);
+    const share = all.net > 0 ? ((netV / all.net) * 100).toFixed(1) : '0.0';
+    const otherMode = mode === 'wholesale' ? 'retail' : 'wholesale';
+    const otherName = otherMode === 'wholesale' ? 'الجملة' : 'التجزئة';
+    const thisName = mode === 'wholesale' ? 'الجملة' : 'التجزئة';
+    const thisIcon = mode === 'wholesale' ? '📦' : '🛍️';
+    const lines = [
+      `${thisIcon} مبيعات ${thisName} ${per.id === 'today' ? 'النهارده' : per.label}: ${money(netV)} صافي من ${num(sold.length, 0)} فاتورة.`,
+      `• الربح التقديري: ${money(profitV)} · نسبتها من إجمالي مبيعات الفترة: ${share}٪.`,
+      `• للمقارنة: مبيعات ${otherName} ${per.id === 'today' ? 'النهارده' : per.label} صافيها ${money(round2(all.net - netV))}.`,
+    ];
+    return reply(lines.join('\n'), 'mode.sales', { actions: [{ type: 'navigate', view: 'reports', label: 'فصل التجزئة والجملة في التقارير ←' }] });
+  };
+
   const salesAnswer = (per, focus) => {
     const s = summarizeSales(db, per.test);
     const lines = [];
@@ -772,6 +794,9 @@ export function answerLocal(db, question, opts = {}) {
   if (supplierHit && /(مورد|مستحق|علينا|عليه|رصيده|للمورد)/.test(q)) {
     return reply(`🚚 «${supplierHit.e.name}»: مستحق له في حساب الموردين ${money(supplierHit.e.balance)}.`, 'supplier.lookup', { actions: [{ type: 'navigate', view: 'people', label: 'فتح العملاء والموردين ←' }] });
   }
+
+  if (/(جمله|جملة)/.test(q) && /(مبيعات|بيعنا|بعت|بيع كام|فاتور|شغل)/.test(q)) return modeSalesAnswer('wholesale');
+  if (/(تجزيه|تجزئة|تجزئه)/.test(q) && /(مبيعات|بيعنا|بعت|بيع كام|فاتور|شغل)/.test(q)) return modeSalesAnswer('retail');
 
   if (/مبيعات|بيعنا|بعت كام|بيع كام|دخل/.test(q)) {
     const focus = /ربح|ارباح|مكسب/.test(q) ? 'profit' : (/ضريب/.test(q) ? 'tax' : null);

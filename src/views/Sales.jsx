@@ -8,6 +8,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
   const [q, setQ] = useState('');
   const [shown, setShown] = useState(120);
   const [payF, setPayF] = useState('all');
+  const [typeF, setTypeF] = useState('all'); // نوع البيع: الكل | تجزئة | جملة (2.61)
   const [pinGate, setPinGate] = useState(false);
   const [dateF, setDateF] = useState('');
   const [detail, setDetail] = useState(null);
@@ -21,18 +22,19 @@ export default function Sales({ db, mutate, notify, printDoc }) {
 
   const filtered = useMemo(() => db.sales.filter((s) => {
     if (payF !== 'all' && s.payment !== payF) return false;
+    if (typeF !== 'all' && (s.saleType === 'wholesale' ? 'wholesale' : 'retail') !== typeF) return false;
     if (dateF && dayStrOf(s.date) !== dateF) return false;
     if (q && !(s.invoiceNo.toLowerCase().includes(q.toLowerCase()) || custName(s.customerId).includes(q) || cashierName(s.cashierId).includes(q))) return false;
     return true;
-  }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, db.customers, db.employees, q, payF, dateF]);
+  }).sort((a, b) => b.date.localeCompare(a.date)), [db.sales, db.customers, db.employees, q, payF, typeF, dateF]);
 
   const today = todayStr();
   const todayNet = db.sales.filter((s) => dayStrOf(s.date) === today).reduce((a, s) => a + (s.type === 'return' ? -Math.abs(s.total) : s.total), 0);
   const returnsCount = db.sales.filter((s) => s.type === 'return').length;
 
   const exportSales = () => exportCSV('sales.csv',
-    ['رقم الفاتورة', 'التاريخ', 'النوع', 'العميل', 'الكاشير', 'عدد الأصناف', 'المجموع', 'الخصم', 'الضريبة', 'الإجمالي', 'الدفع', 'الحالة'],
-    filtered.map((s) => [s.invoiceNo, s.date, s.type === 'return' ? 'مرتجع' : 'بيع', custName(s.customerId), cashierName(s.cashierId), s.items.length, s.subtotal, s.discount, s.tax, s.total, s.payment, s.status]));
+    ['رقم الفاتورة', 'التاريخ', 'النوع', 'نوع البيع', 'العميل', 'الكاشير', 'عدد الأصناف', 'المجموع', 'الخصم', 'الضريبة', 'الإجمالي', 'الدفع', 'الحالة'],
+    filtered.map((s) => [s.invoiceNo, s.date, s.type === 'return' ? 'مرتجع' : 'بيع', s.saleType === 'wholesale' ? 'جملة' : 'تجزئة', custName(s.customerId), cashierName(s.cashierId), s.items.length, s.subtotal, s.discount, s.tax, s.total, s.payment, s.status]));
 
   const openReturn = (sale) => {
     const m = {};
@@ -74,7 +76,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
       subtotal: Math.round(refundSubtotal * 100) / 100, discount: Math.round(refundDisc * 100) / 100,
       tax: Math.round(refundTax * 100) / 100, total: Math.round(refundTotal * 100) / 100, profit: Math.round(refundProfit * 100) / 100,
       payment: sale.payment === 'آجل' ? 'آجل' : sale.payment, tendered: 0, change: 0,
-      customerId: sale.customerId, cashierId: sale.cashierId, status: 'مرتجع بيع', type: 'return', pointsEarned: 0, pointsRedeemed: 0,
+      customerId: sale.customerId, cashierId: sale.cashierId, status: 'مرتجع بيع', type: 'return', saleType: sale.saleType === 'wholesale' ? 'wholesale' : 'retail', pointsEarned: 0, pointsRedeemed: 0,
     };
     mutate((d) => {
       d.sales.push(retRecord);
@@ -112,6 +114,9 @@ export default function Sales({ db, mutate, notify, printDoc }) {
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
           <div className="search"><span className="sic">🔍</span><input placeholder="بحث برقم الفاتورة أو العميل أو الكاشير..." value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <select className="select" style={{ width: 150 }} value={typeF} onChange={(e) => setTypeF(e.target.value)} aria-label="نوع البيع">
+            <option value="all">كل أنواع البيع</option><option value="retail">🛍️ تجزئة — سعر الرف</option><option value="wholesale">📦 جملة — سعر الجملة</option>
+          </select>
           <select className="select" style={{ width: 150 }} value={payF} onChange={(e) => setPayF(e.target.value)}>
             <option value="all">كل طرق الدفع</option>{['نقدي', 'بطاقة', 'محفظة إلكترونية', 'آجل'].map((m) => <option key={m}>{m}</option>)}
           </select>
@@ -124,7 +129,7 @@ export default function Sales({ db, mutate, notify, printDoc }) {
             <tbody>
               {filtered.slice(0, shown).map((s, i) => (
                 <tr key={s.id} style={{ animation: i < 12 ? `riseIn .35s var(--ease-out) ${0.025 * i}s backwards` : undefined, ...(s.type === 'return' ? { background: 'var(--danger-bg)' } : {}) }}>
-                  <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}</td>
+                  <td><b>{s.invoiceNo}</b>{s.type === 'return' && <span className="badge red" style={{ marginInlineStart: 5 }}>مرتجع</span>}{s.saleType === 'wholesale' && <span className="badge gold" style={{ marginInlineStart: 5 }} title="بيع بالجملة — أسعار الجملة">📦 جملة</span>}</td>
                   <td style={{ fontSize: 13 }}>{fmtDateTime(s.date)}</td>
                   <td>{custName(s.customerId)}</td><td>{cashierName(s.cashierId)}</td>
                   <td>{s.items.length}</td><td>{s.payment}</td>

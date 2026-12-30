@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v95') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v96') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -308,6 +308,23 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     health60.includes('s.invoiceNo') && !health60.includes('.invNo'));
   check('كتالوج 2.60: لا ماركات معلّقة (TODO/Unknown) في بيانات الكتالوج',
     !catalog60.includes('"TODO"') && !catalog60.includes('"Unknown"'));
+}
+
+{
+  // بيع بالتجزئة والجملة 2.61: مفتاح نوع البيع في الكاشير + نوع الفاتورة محفوظ + فصل التقارير والجنة + اعتماد مدير اختياري للجملة
+  const pos61 = read('src/views/POS.jsx');
+  const data61 = read('src/lib/data.js');
+  const sales61 = read('src/views/Sales.jsx');
+  const rep61 = read('src/views/Reports.jsx');
+  const ast61 = read('src/lib/assistant.js');
+  check('بيع 2.61: الكاشير يبدّل بين التجزئة والجملة (saleMode + إعادة تسعير + مزامنة مع نوع العميل)',
+    pos61.includes("useState('retail')") && pos61.includes('switchSaleMode') && pos61.includes('priceForMode') && pos61.includes("setSaleMode(c.type === 'جملة' ? 'wholesale' : 'retail')"));
+  check('بيع 2.61: الفاتورة تخزّن saleType وبنود الجملة wmode (توافق خلفي: القديم تجزئة)',
+    pos61.includes('saleType: saleMode') && pos61.includes('c.wmode') && data61.includes("saleType: s?.saleType === 'wholesale' ? 'wholesale' : 'retail'") && data61.includes('wmode: it?.wmode === true'));
+  check('بيع 2.61: المبيعات تفلتر بالنوع وتُظهر شارة الجملة، والتقارير تفصل التجزئة عن الجملة',
+    sales61.includes('typeF') && sales61.includes('📦 جملة') && rep61.includes('modeAgg') && rep61.includes('مبيعات التجزئة') && rep61.includes('مبيعات الجملة'));
+  check('بيع 2.61: جنة تجيب عن مبيعات كل نوع، واعتماد المدير للجملة إعداد اختياري مغلق افتراضياً',
+    ast61.includes("'mode.sales'") && pos61.includes('wsGate') && data61.includes('wholesaleNeedsManager: false'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

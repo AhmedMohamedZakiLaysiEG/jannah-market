@@ -432,6 +432,9 @@ export function Receipt({ db, sale }) {
       <div className="spread" style={{ fontSize: 12 }}>
         <span>الكاشير: {cashier || '—'}</span><span>{customer ? `العميل: ${customer}` : 'زبون عابر'}</span>
       </div>
+      <div className="spread" style={{ fontSize: 12 }}>
+        <span>نوع البيع</span><span>{sale.saleType === 'wholesale' ? '📦 جملة — سعر الجملة' : '🛍️ تجزئة — سعر الرف'}</span>
+      </div>
       <div className="dash" />
       <table>
         <tbody>
@@ -483,7 +486,7 @@ export function InvoiceA4({ db, sale }) {
       <div className="dash" style={{ borderTop: '2px solid #0b6b3a', margin: '14px 0' }} />
       <div className="spread" style={{ fontSize: 13 }}>
         <span>العميل: <b>{customer ? customer.name : 'زبون عابر'}</b>{customer?.phone && ` — ${customer.phone}`}</span>
-        <span>الكاشير: {cashier || '—'} · الدفع: {sale.payment}</span>
+        <span>الكاشير: {cashier || '—'} · الدفع: {sale.payment} · {sale.saleType === 'wholesale' ? '📦 بيع جملة' : '🛍️ بيع تجزئة'}</span>
       </div>
       <div className="tbl-wrap" style={{ marginTop: 12 }}>
         <table>
