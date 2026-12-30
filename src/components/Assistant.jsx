@@ -206,6 +206,17 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
     }),
   }));
 
+  const replaceProvisional = (finalMsg) => setBook((prev) => ({
+    ...prev,
+    conversations: prev.conversations.map((c) => {
+      if (c.id !== prev.activeId) return c;
+      const msgs = [...(c.messages || [])];
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i]?.provisional) { msgs[i] = finalMsg; break; }
+      }
+      return { ...c, messages: msgs, updatedAt: Date.now() };
+    }),
+  }));
   const sortedChats = [...book.conversations].sort((a, b) => (Number(Boolean(b.pinned)) - Number(Boolean(a.pinned))) || (Number(b.updatedAt || 0) - Number(a.updatedAt || 0)));
   const switchChat = (id) => { setBook((prev) => ({ ...prev, activeId: id })); setShowChats(false); setDoneActions(new Set()); lastIntentRef.current = ''; };
   const newChat = () => {
@@ -242,7 +253,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
       history.push({ role: 'user', content: text });
     }
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 55000);
+    const timer = setTimeout(() => ctl.abort(), imageObj ? 40000 : 16000);
     try {
       const res = await fetch(`${SYNC_API_URL}/api/assistant`, {
         method: 'POST',
@@ -284,6 +295,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
         return { role: 'assistant', content: parsed.cleanText, source: c.source, actions: parsed.actions.length ? parsed.actions : undefined };
       };
       let assistantMsg = null;
+      let provisionalShown = false;
       if (img) {
         if (mode !== 'local') {
           try { assistantMsg = await tryCloud(); } catch { assistantMsg = null; }
@@ -298,6 +310,8 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
       } else {
         const wantCloud = mode === 'strong' || mode === 'fast' || (mode === 'auto' && (local.needsCloud || !local.confident));
         if (wantCloud) {
+          append({ role: 'assistant', content: local.text, source: '📱 رد محلي فوري — جارٍ التحقق من السحابة…', actions: local.actions, provisional: true });
+          provisionalShown = true;
           try { assistantMsg = await tryCloud(); } catch { assistantMsg = null; }
         }
         if (!assistantMsg) {
@@ -312,7 +326,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
         }
       }
       if (assistantMsg.source && assistantMsg.source.startsWith('☁️')) lastIntentRef.current = 'cloud';
-      append(assistantMsg);
+      if (provisionalShown) replaceProvisional(assistantMsg); else append(assistantMsg);
       if (voiceLoopRef.current) {
         speakText(assistantMsg.content, { onDone: () => maybeStartListening() });
       }
@@ -796,7 +810,7 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
               {busy && (
                 <div className="amsg assistant">
                   <div className="bubble ai typing" aria-label="المساعد يفكر">
-                    <span /><span /><span />
+                    <span /><span /><span /><small>جنة بتفكر…</small>
                   </div>
                 </div>
               )}
