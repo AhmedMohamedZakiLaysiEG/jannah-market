@@ -16,6 +16,7 @@ import { normalizeArabic } from '../lib/assistant.js';
 import { integrityCheck, integrityReportText } from '../lib/integrity.js';
 import { dataHealth } from '../lib/health.js';
 import { pinStrengthScore } from '../lib/crypto.js';
+import { GEMINI_USER_KEY } from '../lib/speech.js';
 import { platformInfo, PLATFORM_LABELS, FORM_LABELS } from '../lib/platform.js';
 import { enrollBiometric, webauthnAvailable } from '../lib/webauthn.js';
 import { requestDriveToken, uploadBackupToDrive, listDriveBackups, downloadDriveBackup, getStoredDriveToken } from '../lib/driveBackup.js';
@@ -24,6 +25,15 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   const [form, setForm] = useState({ ...db.settings });
   const [couponForm, setCouponForm] = useState(null);
   const importRef = useRef(null);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(() => { try { return localStorage.getItem(GEMINI_USER_KEY) || ''; } catch { return ''; } });
+  const saveGeminiKey = () => {
+    try { localStorage.setItem(GEMINI_USER_KEY, geminiKeyDraft.trim()); notify('🔐 حُفظ مفتاح صوت جنة المباشر على هذا الجهاز فقط'); }
+    catch { notify('تعذّر حفظ المفتاح على هذا الجهاز', 'err'); }
+  };
+  const clearGeminiKey = () => {
+    try { localStorage.removeItem(GEMINI_USER_KEY); } catch { }
+    setGeminiKeyDraft(''); notify('أُزيل مفتاح الصوت المباشر — صوت جنة الآن عبر خادم الصوت (سلمى)');
+  };
   const [pairCode, setPairCode] = useState(sync?.pendingCode || '');
   const [syncBusy, setSyncBusy] = useState(false);
   const [apiHealth, setApiHealth] = useState('checking');
@@ -896,6 +906,14 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               يدعم المساعد أيضاً <span dir="ltr">OPENAI_API_KEY</span> و<span dir="ltr">ANTHROPIC_API_KEY</span> و<span dir="ltr">XAI_API_KEY</span> (Grok) و<span dir="ltr">DEEPSEEK_API_KEY</span> و<span dir="ltr">OPENROUTER_API_KEY</span> و<span dir="ltr">MISTRAL_API_KEY</span> و<span dir="ltr">NVIDIA_API_KEY</span> و<span dir="ltr">GROQ_API_KEY</span> بنفس الطريقة — أضف أياً منها وسيُفضّل الأقوى المتاح دائماً، مع رجوع فوري للمحلي عند أي عطل. كما يدعم التطبيق مزوّد Pollinations المجاني تماماً وبدون أي مفتاح أو بطاقة كخط أخير قبل الرجوع للمحلي — لا يُستخدم أي مزوّد مدفوع في التطبيق إطلاقاً.
               في نافذة المساعد يمكنك اختيار الوضع: تلقائي / الأقوى سحابياً / سريع سحابياً / محلي فقط.
             </p>
+            <div className="form-grid" style={{ marginBottom: 10 }}>
+              <Field label="مفتاح Gemini لصوت جنة المباشر (Aoede) — اختياري"><input className="input" type="password" dir="ltr" autoComplete="off" placeholder="الصق المفتاح من Google AI Studio" value={geminiKeyDraft} onChange={(e) => setGeminiKeyDraft(e.target.value)} /></Field>
+            </div>
+            <div className="row" style={{ marginBottom: 12 }}>
+              <button type="button" className="btn sm" onClick={saveGeminiKey}>💾 حفظ المفتاح على هذا الجهاز</button>
+              {geminiKeyDraft && <button type="button" className="btn ghost sm" onClick={clearGeminiKey}>🗑️ إزالة المفتاح</button>}
+              <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>🔒 يُحفظ على جهازك فقط — لا يُرفع لأي حزمة ولا يُزامَن. بدونه يعمل صوت جنة بسلمى العصبية عبر خادم الصوت تلقائياً.</span>
+            </div>
             <button type="button" className="btn sm gold" onClick={() => openAssistant?.()}>👩‍💼 كلّم جنة الآن</button>
           </div>
       )}

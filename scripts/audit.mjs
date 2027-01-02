@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v96') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v97') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -325,6 +325,14 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     sales61.includes('typeF') && sales61.includes('📦 جملة') && rep61.includes('modeAgg') && rep61.includes('مبيعات التجزئة') && rep61.includes('مبيعات الجملة'));
   check('بيع 2.61: جنة تجيب عن مبيعات كل نوع، واعتماد المدير للجملة إعداد اختياري مغلق افتراضياً',
     ast61.includes("'mode.sales'") && pos61.includes('wsGate') && data61.includes('wholesaleNeedsManager: false'));
+}
+
+{
+  // أمان 2.62: لا مفاتيح API تُحقن وقت البناء في الحزم العامة — مفتاح الصوت يُدخله المستخدم ويبقى على جهازه
+  const sp62 = read('src/lib/speech.js');
+  const set62 = read('src/views/Settings.jsx');
+  check('أمان 2.62: لا VITE_GEMINI_KEY وقت البناء — مفتاح الصوت من جهاز المستخدم فقط (localStorage)',
+    !sp62.includes('VITE_GEMINI_KEY') && !sp62.includes('import.meta.env') && sp62.includes('GEMINI_USER_KEY') && sp62.includes('geminiKeys()') && set62.includes('GEMINI_USER_KEY'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

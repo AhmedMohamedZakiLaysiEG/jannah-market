@@ -147,16 +147,18 @@ const TTS_API_URL = 'https://jannah-market-api-cyan.vercel.app/api/tts';
 // ─── المسار المباشر من جهاز المستخدم إلى جيميني (Aoede) ───
 // خوادم Vercel تُحجب عن Gemini TTS المجاني (429 دائم من IP الخادم — مثبت حياً بقياسات
 // متكررة بنفس المفتاح الحي خارجها)، لذا يُولَّد الصوت الطبيعي من جهاز المستخدم مباشرة.
-// المفتاح يُحقن وقت البناء من متغيرات البيئة (VITE_GEMINI_KEY) ولا يُحفظ في المستودع
-// أبداً — يُبنى محلياً من .env.local ويُبنى في CI من أسرار المستودع. الضرر الأقصى عند
-// تسرّبه من الحزمة محصور بحصة المشروع اليومية (10 طلبات/يوم لكل موديل). يُفضّل تقييد
-// المفتاح في لوحة جوجل على Generative Language API فقط.
+// المفتاح يدخله المستخدم بنفسه من «الإعدادات ← جنة» ويُحفظ على جهازه فقط (localStorage)
+// — لا يُحقن وقت البناء أبداً حتى لا يتسرّب أي مفتاح حيّ داخل الحزم العامة (2.62).
+// بدونه يسقط التسلسل تلقائياً لسلمى العصبية عبر خادم الصوت. يُفضّل تقييد المفتاح في
+// لوحة جوجل على Generative Language API فقط.
 const TTS_WORKER_URL = ''; // يُفعَّل تلقائياً عند نشر Cloudflare Worker (نفس عقد /api/tts)
-const GEMINI_DIRECT_KEYS = [
-  import.meta.env?.VITE_GEMINI_KEY,
-  import.meta.env?.VITE_GEMINI_KEY_2,
-  import.meta.env?.VITE_GEMINI_KEY_3,
-].map((k) => String(k || '').trim()).filter(Boolean);
+export const GEMINI_USER_KEY = 'jannah-gemini-key-v1';
+export function geminiKeys() {
+  try {
+    const raw = localStorage.getItem(GEMINI_USER_KEY) || '';
+    return raw.split(/[\s,;]+/).map((k) => k.trim()).filter((k) => k.length >= 20);
+  } catch { return []; }
+}
 const GEMINI_DIRECT_MODELS = [
   { name: 'gc38voice', model: 'gemini-3.8-flash-tts', shape: 'voice', ms: 25000 },
   { name: 'gc38lite', model: 'gemini-3.8-flash-lite-tts', shape: 'voice', ms: 25000 },
@@ -382,7 +384,7 @@ async function fetchVercelSource(text, ratePct, pitchPct, voice, signal) {
 const geminiDeadKeys = new Set();
 async function fetchGeminiFast(text, signal) {
   let lastErr = null;
-  for (const key of GEMINI_DIRECT_KEYS) {
+  for (const key of geminiKeys()) {
     if (geminiDeadKeys.has(key)) continue;
     for (const md of GEMINI_DIRECT_MODELS.slice(0, 2)) {
       if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
@@ -454,7 +456,7 @@ async function fetchChunkSource(text, { ratePct, pitchPct, voice, signal }) {
   let lastErr = null;
   for (const pid of providerOrder(engine)) {
     if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
-    if (pid === 'gemini' && !GEMINI_DIRECT_KEYS.length) continue;
+    if (pid === 'gemini' && !geminiKeys().length) continue;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), PROVIDER_TIMEOUTS[pid] || 10000);
     const onAbort = () => ctrl.abort();
