@@ -142,7 +142,7 @@ export function pitchForChunk(chunk) {
 // المسار الأساسي دائماً جيميني طبيعي؛ سلمى على الخادم شبكة أمان أخيرة فقط (تُكشف بهيدر
 // gemini-failed فيعيد العميل الطلب)، وعند أي فشل كامل يرجع المستهلك لصوت الجهاز من نفس النقطة.
 
-const TTS_API_URL = 'https://jannah-market-api-cyan.vercel.app/api/tts';
+const TTS_API_URL = 'https://jannah-market-api.vercel.app/api/tts';
 
 // ─── المسار المباشر من جهاز المستخدم إلى جيميني (Aoede) ───
 // خوادم Vercel تُحجب عن Gemini TTS المجاني (429 دائم من IP الخادم — مثبت حياً بقياسات
