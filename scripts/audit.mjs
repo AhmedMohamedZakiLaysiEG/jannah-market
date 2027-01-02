@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v98') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v' + swV) && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -362,6 +362,21 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
     set63.includes('pinForm.next.length < 6') && set63.includes('mPinForm.next.length < 6') && emp63.includes('form.pin.length < 6'));
   check('أمان 2.63: المنصات والاستضافة — حارس مسار بفاصل + DevTools مطفأة + allowBackup=false + رؤوس إطار وحماية',
     main63.includes('distDir + path.sep') && main63.includes('devTools: !app.isPackaged') && !main63.includes('display-capture') && mani63.includes('android:allowBackup="false"') && fb63.includes("frame-ancestors 'none'") && fb63.includes('microphone=(self)') && fb63.includes('X-Frame-Options'));
+}
+
+// ─── حراس 2.64: لغة حركة موحدة + أرقام متحركة + ترتيب لوحة بالسحب ───
+{
+  const motionLib = read('src/lib/motion.js');
+  const ui64 = read('src/components/ui.jsx');
+  const dash64 = read('src/views/Dashboard.jsx');
+  const css64 = read('src/styles.css');
+  const main64 = read('src/main.jsx');
+  check('حركة 2.64: منحنيات موحدة من نقاط تحكم واحدة (Motion + CSS + bezier-easing) + MotionConfig يحترم تقليل الحركة',
+    motionLib.includes("outQuint: [0.22, 1, 0.36, 1]") && motionLib.includes('bezier-easing') && main64.includes('reducedMotion="user"') && ui64.includes("from 'motion/react'") && ui64.includes('SPRING.panel'));
+  check('أرقام 2.64: NumberFlow في الإحصاءات وإجماليات الكاشير مع حماية قصّ التدرج النصي عبر Shadow DOM',
+    ui64.includes('@number-flow/react') && ui64.includes('splitFormatted') && css64.includes('number-flow-react') && css64.includes('.stat .val:has(> number-flow-react)'));
+  check('لوحة 2.64: ترتيب البطاقات بالسحب (dnd-kit) محفوظ محلياً + مودالات بلا أنيميشن CSS متعارض',
+    dash64.includes("from '@dnd-kit/sortable'") && dash64.includes('saveDashOrder') && dash64.includes('closestCenter') && !css64.includes('.modal{animation:modalIn') && !css64.includes('.assistant-panel{animation:panelIn') && !css64.includes('.modal{animation:pop'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

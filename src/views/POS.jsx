@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { money, num, uid, todayStr, resolveProductByCode, decodeEgyptianInvoiceQR } from '../lib/utils.js';
 import jsQR from 'jsqr';
-import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal } from '../components/ui.jsx';
+import { Modal, Receipt, Empty, InvoiceShareButtons, PinPromptModal, AnimatedNumber } from '../components/ui.jsx';
 import { hashSecret } from '../lib/crypto.js';
 const upgradeManagerPin = (mutate) => (pin) => mutate((d) => { d.settings.managerPinHash = hashSecret(pin); });
 import { smartFilter, parseQtyPrefix } from '../lib/smartEntry.js';
@@ -606,11 +606,11 @@ export default function POS({ db, mutate, notify, printDoc, go, jumpProductId = 
           )}
 
           <div className="totals" style={{ marginTop: 10 }}>
-            <div><span>المجموع</span><span>{money(subtotal)}</span></div>
-            {discount > 0 && <div><span>الخصومات{coupon ? ` (${coupon.code})` : ''}</span><span style={{ color: 'var(--danger)' }}>- {money(discount)}</span></div>}
-            <div><span>منه ضريبة القيمة المضافة {s.taxRate}٪ {s.taxIncluded ? '(شامل)' : '(يُضاف)'}</span><span>{money(tax)}</span></div>
-            <div className="grand"><span>الإجمالي المستحق</span><span>{money(total)}</span></div>
-            {payment === 'نقدي' && tenderedNum > 0 && <div><span>الباقي للعميل</span><b style={{ color: 'var(--green)' }}>{money(Math.max(0, change))}</b></div>}
+            <div><span>المجموع</span><span><AnimatedNumber fast value={subtotal} suffix=" ج.م" /></span></div>
+            {discount > 0 && <div><span>الخصومات{coupon ? ` (${coupon.code})` : ''}</span><span style={{ color: 'var(--danger)' }}><AnimatedNumber fast value={discount} prefix="- " suffix=" ج.م" /></span></div>}
+            <div><span>منه ضريبة القيمة المضافة {s.taxRate}٪ {s.taxIncluded ? '(شامل)' : '(يُضاف)'}</span><span><AnimatedNumber fast value={tax} suffix=" ج.م" /></span></div>
+            <div className="grand"><span>الإجمالي المستحق</span><span><AnimatedNumber fast value={total} suffix=" ج.م" /></span></div>
+            {payment === 'نقدي' && tenderedNum > 0 && <div><span>الباقي للعميل</span><b style={{ color: 'var(--green)' }}><AnimatedNumber fast value={Math.max(0, change)} suffix=" ج.م" /></b></div>}
           </div>
 
           <div className="field" style={{ marginTop: 10 }}>

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { SPRING, EASE } from '../lib/motion.js';
 import { answerLocal, buildContext, proactiveInsights, matchProductByName, normalizeArabic, parseCloudActions } from '../lib/assistant.js';
 import { polishForSpeech, chunkForSpeech, pitchForChunk, speakChunksNeural, stopNeuralSpeech, pickArabicDeviceVoice, listArabicDeviceVoices, ensureVoicesReady, getTtsEngine, setTtsEngine, TTS_ENGINES, providerLabel } from '../lib/speech.js';
 import { SYNC_API_URL } from '../lib/sync.js';
@@ -690,13 +692,14 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
 
   return (
     <>
-      <button type="button" className="assistant-fab" onClick={() => onOpenChange(true)} title="جنة — مستشارتك الذكية" aria-label="فتح جنة، مستشارتك الذكية">
+      <motion.button type="button" className="assistant-fab" whileTap={{ scale: 0.93 }} transition={SPRING.tap} onClick={() => onOpenChange(true)} title="جنة — مستشارتك الذكية" aria-label="فتح جنة، مستشارتك الذكية">
         👩‍💼<span>جنة</span>
-      </button>
+      </motion.button>
 
+      <AnimatePresence>
       {open && (
-        <div className="assistant-overlay" onClick={(e) => { if (e.target === e.currentTarget) onOpenChange(false); }}>
-          <div className="assistant-panel" role="dialog" aria-label="جنة — المساعد الذكي">
+        <motion.div className="assistant-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE.inOut }} onClick={(e) => { if (e.target === e.currentTarget) onOpenChange(false); }}>
+          <motion.div className="assistant-panel" role="dialog" aria-label="جنة — المساعد الذكي" initial={{ opacity: 0, y: 22, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.98, transition: { duration: 0.18, ease: EASE.inOut } }} transition={SPRING.panel}>
             <div className="asst-head">
               <div className="asst-head-main">
                 <div className={`asst-avatar${speakingId !== null ? ' talking' : ''}`} aria-hidden="true">👩‍💼</div>
@@ -940,9 +943,10 @@ export default function Assistant({ db, mutate, notify, go, open, onOpenChange, 
             <div className="asst-note">
               🔒 المحلي لا يغادر جهازك · السحابي يرسل ملخصات مجمّعة فقط بلا أرقام هواتف
             </div>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </>
   );
 }
