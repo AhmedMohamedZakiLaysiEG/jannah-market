@@ -241,7 +241,7 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const sw = read('public/sw.js');
   const inv = read('src/views/Inventory.jsx');
   check('أوفلاين 2.54: الـSW يخزّن حزم التطبيق (رئيسية + كسولة عبر خريطة Vite) مسبقاً عند التثبيت فيقلع أول تشغيل دون اتصال',
-    sw.includes('jannah-market-v97') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
+    sw.includes('jannah-market-v98') && sw.includes('matchAll') && sw.includes("fetch('./index.html')") && sw.includes('ignoreVary'));
   check('مخزون 2.54: نسبة الأصناف السليمة تُحسب بعدّ الأصناف ذات التنبيهات (productAlerts) بلا ازدواج عدّ',
     inv.includes('productAlerts(p).length > 0') && !inv.includes('stats.out + stats.low + stats.expSoon + stats.expired'));
 }
@@ -333,6 +333,35 @@ check('تفاعل 2.41: Ripple وSparklines واتجاهات موصولة', read
   const set62 = read('src/views/Settings.jsx');
   check('أمان 2.62: لا VITE_GEMINI_KEY وقت البناء — مفتاح الصوت من جهاز المستخدم فقط (localStorage)',
     !sp62.includes('VITE_GEMINI_KEY') && !sp62.includes('import.meta.env') && sp62.includes('GEMINI_USER_KEY') && sp62.includes('geminiKeys()') && set62.includes('GEMINI_USER_KEY'));
+}
+
+{
+  // أمان 2.63: جدار دفاعي شامل — قواعد RTDB صارمة + حدود خادم + تشفير سحابة + تحييد CSV + سياسة PIN + منصات
+  const rules63 = read('database.rules.json');
+  const syncS63 = read('vercel-api/api/sync.js');
+  const ttsS63 = read('vercel-api/api/tts.js');
+  const astS63 = read('vercel-api/api/assistant.js');
+  const cloud63 = read('cloudflare/tts-worker.js');
+  const utils63 = read('src/lib/utils.js');
+  const auth63 = read('src/lib/auth.js');
+  const set63 = read('src/views/Settings.jsx');
+  const emp63 = read('src/views/Employees.jsx');
+  const main63 = read('desktop/main.cjs');
+  const mani63 = read('android/app/src/main/AndroidManifest.xml');
+  const fb63 = read('firebase.json');
+  const syncC63 = read('src/lib/sync.js');
+  check('أمان 2.63: قواعد RTDB — مراجعة أحادية التصاعد + نمط كود المتجر + منع الحذف (لا .read/.write مفتوح)',
+    rules63.includes("data.child('rev').val() + 1") && rules63.includes('$storeId.matches') && rules63.includes('newData.exists()') && !rules63.includes('".read": true') && !rules63.includes('".write": true'));
+  check('أمان 2.63: خادم التزامن — سقف بث للجسم + 409 تعارض مراجعة + حدود معدل + تشفير AES-GCM سحابي + قائمة أصول',
+    syncS63.includes('payload_too_large') && syncS63.includes('rev_conflict') && syncS63.includes('rate_limited') && syncS63.includes('JM_SYNC_KEY') && syncS63.includes('aes-256-gcm') && syncS63.includes('origin_not_allowed'));
+  check('أمان 2.63: الصوت والمساعد — لا تفاصيل أخطاء للعميل + حد معدل بلا تصفير شامل + لا أسماء نماذج علناً',
+    !ttsS63.includes('detail:') && !ttsS63.includes('hits.clear()') && !ttsS63.includes('X-TTS-Gemini-Error') && ttsS63.includes('origin_not_allowed') && astS63.includes('rate_limited') && !astS63.includes('all_providers_failed\', tried') && !astS63.includes('strongModel') && cloud63.includes('origin_not_allowed'));
+  check('أمان 2.63: العميل — تحييد حقن صيغ CSV + كشف العقد المشفرة + 409 بلا رفع مباشر أعمى + إزالة verifyPin',
+    utils63.includes("[=+\\-@]") && syncC63.includes('JMENC1:') && syncC63.includes('REV_CONFLICT') && !auth63.includes('export const verifyPin'));
+  check('أمان 2.63: سياسة PIN — ٦ أحرف على الأقل لأرقام المالك والمدير والموظفين عند التعيين الجديد',
+    set63.includes('pinForm.next.length < 6') && set63.includes('mPinForm.next.length < 6') && emp63.includes('form.pin.length < 6'));
+  check('أمان 2.63: المنصات والاستضافة — حارس مسار بفاصل + DevTools مطفأة + allowBackup=false + رؤوس إطار وحماية',
+    main63.includes('distDir + path.sep') && main63.includes('devTools: !app.isPackaged') && !main63.includes('display-capture') && mani63.includes('android:allowBackup="false"') && fb63.includes("frame-ancestors 'none'") && fb63.includes('microphone=(self)') && fb63.includes('X-Frame-Options'));
 }
 
 console.log(fails.length ? `\n✗ فشل ${fails.length}: ${fails.join(' | ')}` : '\n✓ كل فحوص التدقيق ناجحة');

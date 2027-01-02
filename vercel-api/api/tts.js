@@ -444,6 +444,37 @@ async function synthesizeGemini(text, { voiceName, ratePct }) {
   throw (res?.error) || new Error('gemini failed');
 }
 
+// ─── أصل الطلب: تطبيقاتنا فقط (ويب/أندرويد/سطح مكتب/تطوير محلي) ───
+const ALLOWED_ORIGINS = new Set([
+  'https://ganaamarket.web.app',
+  'https://ahmed-planner-705c5.web.app',
+  'https://jannah-market-api-cyan.vercel.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'app://jannah-market',
+]);
+const isLocalOrigin = (o) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
+const originOk = (req) => {
+  const o = String(req.headers?.origin || '');
+  if (!o || o === 'null') return true;
+  return ALLOWED_ORIGINS.has(o) || isLocalOrigin(o);
+};
+const corsHeaders = (req) => {
+  const h = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '86400',
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  };
+  const o = String(req.headers?.origin || '');
+  if (o && (ALLOWED_ORIGINS.has(o) || isLocalOrigin(o))) {
+    h['Access-Control-Allow-Origin'] = o;
+    h['Vary'] = 'Origin';
+  }
+  return h;
+};
+
 // حد حماية بسيط من الإساءة (لكل نسخة دافئة من الدالة)
 const hits = new Map();
 // كاش ذاكرة لصوت جيميني المولّد: نفس النص بنفس السرعة لا يحرق الحصة مرتين (حتى ٤٠ مقطعاً / ٣٢MB)
@@ -456,32 +487,58 @@ function rateLimited(ip) {
   const arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
   arr.push(now);
   hits.set(ip, arr);
-  if (hits.size > 500) hits.clear();
+  if (hits.size > 4000) {
+    // مسح المنتهية فقط — التصفير الشامل السابق كان يمحو عدادات المخالفين ويفتح تجاوز الحد
+    for (const [k, v] of hits) if (!v.length || now - v[v.length - 1] > 60000) hits.delete(k);
+    if (hits.size > 4000) {
+      const it = hits.keys();
+      for (let i = 0; i < 2000; i++) { const n = it.next(); if (n.done) break; hits.delete(n.value); }
+    }
+  }
   return arr.length > 90;
 }
 
+const MAX_BODY_BYTES = 128 * 1024; // النص الأقصى 1600 حرف — أي جسم أكبر إساءة/خطأ
 function readBody(req) {
   if (req.body && typeof req.body === 'object') return Promise.resolve(req.body);
   if (typeof req.body === 'string' && req.body) {
+    if (req.body.length > MAX_BODY_BYTES) return Promise.reject(Object.assign(new Error('payload_too_large'), { status: 413 }));
     try { return Promise.resolve(JSON.parse(req.body)); } catch { return Promise.resolve({}); }
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let total = 0;
+    let done = false;
+    req.on('data', (c) => {
+      if (done) return;
+      total += c.length;
+      if (total > MAX_BODY_BYTES) {
+        done = true;
+        reject(Object.assign(new Error('payload_too_large'), { status: 413 }));
+        try { req.destroy?.(); } catch { }
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
+      if (done) return;
+      done = true;
       try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); }
       catch { resolve({}); }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', () => { if (!done) { done = true; resolve({}); } });
   });
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Max-Age', '86400');
+  const ch = corsHeaders(req);
+  for (const [k, v] of Object.entries(ch)) res.setHeader(k, v);
   if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
+  if (!originOk(req)) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.statusCode = 403;
+    return res.end(JSON.stringify({ error: 'origin_not_allowed' }));
+  }
   if (req.method !== 'POST') {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.statusCode = 405;
@@ -493,7 +550,17 @@ export default async function handler(req, res) {
     res.statusCode = 429;
     return res.end(JSON.stringify({ error: 'too many requests' }));
   }
-  const body = await readBody(req).catch(() => ({}));
+  let body;
+  try {
+    body = await readBody(req);
+  } catch (e) {
+    if (e && e.status === 413) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.statusCode = 413;
+      return res.end(JSON.stringify({ error: 'payload_too_large' }));
+    }
+    body = {};
+  }
   const text = String(body.text || '').replace(/\s+/g, ' ').trim();
   if (!text || text.length > 1600) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -551,12 +618,13 @@ export default async function handler(req, res) {
     res.setHeader('Content-Length', String(buf.length));
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-TTS-Provider', `edge:${edgeVoice}${geminiFailed ? ':gemini-failed' : ''}`);
-    if (geminiFailed && geminiError) res.setHeader('X-TTS-Gemini-Error', encodeURIComponent(geminiError));
+    if (geminiFailed && geminiError) console.error('gemini tts fallback (edge used):', geminiError); // للسجل فقط — لا هيدر للعميل
     res.statusCode = 200;
     return res.end(buf);
   } catch (e) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.statusCode = 502;
-    return res.end(JSON.stringify({ error: 'tts failed', detail: String(e?.message || e).slice(0, 120) }));
+    console.error('tts failed:', e?.message || e); // التفاصيل في سجل الخادم فقط — لا تُسرَّب للعميل
+    return res.end(JSON.stringify({ error: 'tts failed' }));
   }
 }

@@ -284,7 +284,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
   }, [db.settings, db.auditLog, snapshots, roleCustom]);
   const applyPin = () => guardSec(() => {
     if (pinActive && !verifySecret(pinForm.cur, db.settings.appPinHash)) return notify('الرقم السري الحالي غير صحيح', 'err');
-    if (!pinForm.next || pinForm.next.length < 4) return notify('الرقم السري الجديد يجب أن يكون ٤ أرقام/حروف على الأقل', 'err');
+    if (!pinForm.next || pinForm.next.length < 6) return notify('الرقم السري الجديد يجب أن يكون ٦ أرقام/حروف على الأقل (سياسة أمان 2.63)', 'err');
     if (pinForm.next !== pinForm.confirm) return notify('تأكيد الرقم السري غير مطابق', 'err');
     mutate((d) => { d.settings.appPinHash = hashSecret(pinForm.next); });
     setPinForm({ cur: '', next: '', confirm: '' });
@@ -298,7 +298,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
 });
   const applyManagerPin = () => guardSec(() => {
     if (managerPinActive && !verifySecret(mPinForm.cur, db.settings.managerPinHash)) return notify('رقم المدير الحالي غير صحيح', 'err');
-    if (!mPinForm.next || mPinForm.next.length < 4) return notify('رقم المدير الجديد يجب أن يكون ٤ أحرف على الأقل', 'err');
+    if (!mPinForm.next || mPinForm.next.length < 6) return notify('رقم المدير الجديد يجب أن يكون ٦ أحرف على الأقل (سياسة أمان 2.63)', 'err');
     if (mPinForm.next !== mPinForm.confirm) return notify('تأكيد رقم المدير غير مطابق', 'err');
     mutate((d) => { d.settings.managerPinHash = hashSecret(mPinForm.next); });
     setMPinForm({ cur: '', next: '', confirm: '' });
@@ -897,7 +897,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
               {assistantProviders === null
                 ? 'جارٍ التحقق من حالة النماذج السحابية…'
                 : assistantProviders.some((p) => p.configured)
-                  ? <>النماذج السحابية المتاحة الآن: <b>{assistantProviders.filter((p) => p.configured).map((p) => `${p.name} (${p.strongModel})`).join(' · ')}</b> — يختار التطبيق الأقوى منها تلقائياً مع رجوع فوري للمحلي عند أي عطل.</>
+                  ? <>النماذج السحابية المتاحة الآن: <b>{assistantProviders.filter((p) => p.configured).map((p) => p.name).join(' · ')}</b> — يختار التطبيق الأقوى منها تلقائياً مع رجوع فوري للمحلي عند أي عطل.</>
                   : <>يعمل حالياً بالمحلي الفوري 📱 — أضف مفتاح نموذج سحابي (الخطوات بالأسفل) لتفعيل قدرات أعمق.</>}
             </div>
             <p style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.9 }}>
@@ -1024,7 +1024,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             </p>
             <div className="form-grid">
               {pinActive && <Field label="الرقم السري الحالي"><input className="input" type="password" autoComplete="off" value={pinForm.cur} onChange={(e) => setPinForm({ ...pinForm, cur: e.target.value })} /></Field>}
-              <Field label={pinActive ? 'الرقم السري الجديد (٤+)' : 'الرقم السري الجديد (٤+)' }><input className="input" type="password" autoComplete="off" value={pinForm.next} onChange={(e) => setPinForm({ ...pinForm, next: e.target.value })} /></Field>
+              <Field label={pinActive ? 'الرقم السري الجديد (٦+)' : 'الرقم السري الجديد (٦+)' }><input className="input" type="password" autoComplete="off" value={pinForm.next} onChange={(e) => setPinForm({ ...pinForm, next: e.target.value })} /></Field>
               {pinForm.next && <div className={`pin-strength s${appPinStrength.score}`} role="status"><b>قوة الرقم الجديد: {appPinStrength.label}</b>{appPinStrength.score < 4 && <span> — {appPinStrength.hint}</span>}</div>}
               <Field label="تأكيد الرقم السري الجديد"><input className="input" type="password" autoComplete="off" value={pinForm.confirm} onChange={(e) => setPinForm({ ...pinForm, confirm: e.target.value })} /></Field>
             </div>
@@ -1053,7 +1053,7 @@ export default function Settings({ db, mutate, notify, replaceDB, sync, openAssi
             </p>
             <div className="form-grid">
               {managerPinActive && <Field label="رقم المدير الحالي"><input className="input" type="password" autoComplete="off" value={mPinForm.cur} onChange={(e) => setMPinForm({ ...mPinForm, cur: e.target.value })} /></Field>}
-              <Field label="رقم المدير الجديد (٤+)"><input className="input" type="password" autoComplete="off" value={mPinForm.next} onChange={(e) => setMPinForm({ ...mPinForm, next: e.target.value })} /></Field>
+              <Field label="رقم المدير الجديد (٦+)"><input className="input" type="password" autoComplete="off" value={mPinForm.next} onChange={(e) => setMPinForm({ ...mPinForm, next: e.target.value })} /></Field>
               {mPinForm.next && <div className={`pin-strength s${mgrPinStrength.score}`} role="status"><b>قوة رقم المدير الجديد: {mgrPinStrength.label}</b>{mgrPinStrength.score < 4 && <span> — {mgrPinStrength.hint}</span>}</div>}
               <div style={{ borderTop: '1px dashed var(--line)', marginTop: 12, paddingTop: 10 }}>
                 <div className="spread" style={{ fontSize: 13.5 }}><span>🔐 الفتح بالبصمة / الوجه (WebAuthn)</span><b>{db.settings.biometric?.credId ? 'مفعّل ✓' : 'غير مفعّل'}</b></div>

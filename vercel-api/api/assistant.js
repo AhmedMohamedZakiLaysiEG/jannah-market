@@ -133,14 +133,13 @@ const PROVIDERS = [
 const STRONG_ORDER = ['gemini', 'anthropic', 'openai', 'xai', 'deepseek', 'openrouter', 'mistral', 'nvidia', 'groq', 'pollinations'];
 const FAST_ORDER = ['gemini', 'groq', 'deepseek', 'openai', 'xai', 'anthropic', 'mistral', 'openrouter', 'nvidia', 'pollinations'];
 
+// حالة المزودين بلا أسماء النماذج: معلومات استطلاع لا داعي لبثها علناً (تُعرض في الإعدادات الأسماء والحالة فقط)
 export const providerStatus = () =>
   PROVIDERS.map((p) => ({
     id: p.id,
     name: p.name,
     configured: Boolean(p.key()),
     vision: Boolean(p.vision),
-    strongModel: p.strong(),
-    fastModel: p.fast(),
   }));
 
 const orderFor = (mode) => {
@@ -148,19 +147,64 @@ const orderFor = (mode) => {
   return ids.map((id) => PROVIDERS.find((p) => p.id === id)).filter(Boolean);
 };
 
-const cors = (res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+// ─── أصل الطلب: تطبيقاتنا فقط + حدود معدل (منع تحويل الواجهة إلى بروكسي مجاني للنماذج) ───
+const ALLOWED_ORIGINS = new Set([
+  'https://ganaamarket.web.app',
+  'https://ahmed-planner-705c5.web.app',
+  'https://jannah-market-api-cyan.vercel.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'app://jannah-market',
+]);
+const isLocalOrigin = (o) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o || '');
+const originOk = (req) => {
+  const o = String(req.headers?.origin || '');
+  if (!o || o === 'null') return true;
+  return ALLOWED_ORIGINS.has(o) || isLocalOrigin(o);
+};
+const cors = (req, res) => {
+  const o = String(req.headers?.origin || '');
+  if (o && (ALLOWED_ORIGINS.has(o) || isLocalOrigin(o))) {
+    res.setHeader('Access-Control-Allow-Origin', o);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
 };
 
+const buckets = new Map();
+const clientIp = (req) => String(req.headers?.['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+const rateOk = (keyName, limit, windowMs = 60000) => {
+  const now = Date.now();
+  const arr = (buckets.get(keyName) || []).filter((t) => now - t < windowMs);
+  arr.push(now);
+  buckets.set(keyName, arr);
+  if (buckets.size > 4000) {
+    for (const [k, v] of buckets) if (!v.length || now - v[v.length - 1] > windowMs) buckets.delete(k);
+    if (buckets.size > 4000) {
+      const it = buckets.keys();
+      for (let i = 0; i < 2000; i++) { const n = it.next(); if (n.done) break; buckets.delete(n.value); }
+    }
+  }
+  return arr.length <= limit;
+};
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const readBody = async (req) => {
   if (req.body && typeof req.body === 'object') return req.body;
   if (typeof req.body === 'string' && req.body) {
+    if (req.body.length > MAX_BODY_BYTES) { const e = new Error('payload_too_large'); e.status = 413; throw e; }
     try { return JSON.parse(req.body); } catch { return {}; }
   }
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_BODY_BYTES) { const e = new Error('payload_too_large'); e.status = 413; throw e; }
+    chunks.push(chunk);
+  }
   const text = Buffer.concat(chunks).toString('utf8');
   if (!text) return {};
   try { return JSON.parse(text); } catch { return {}; }
@@ -347,8 +391,9 @@ const sanitizeImage = (raw) => {
 };
 
 export default async function handler(req, res) {
-  cors(res);
+  cors(req, res);
   if (req.method === 'OPTIONS') return res.status(204).end();
+  if (!originOk(req)) return res.status(403).json({ error: 'origin_not_allowed' });
 
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -361,12 +406,16 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' });
 
+  const ipNow = clientIp(req);
+  if (!rateOk(`as:${ipNow}`, 30)) return res.status(429).json({ error: 'rate_limited' });
+
   try {
     const body = await readBody(req);
     const messages = sanitizeMessages(body?.messages);
     if (!messages) return res.status(400).json({ error: 'invalid_messages' });
     const image = sanitizeImage(body?.image);
     if (image === 'invalid') return res.status(400).json({ error: 'invalid_image' });
+    if (image && !rateOk(`ai:${ipNow}`, 10)) return res.status(429).json({ error: 'rate_limited' });
     const mode = body?.mode === 'fast' ? 'fast' : 'strong';
 
     let contextText = '';
@@ -413,8 +462,9 @@ export default async function handler(req, res) {
       }
     }
     console.error('assistant providers failed:', tried.join(', '));
-    return res.status(502).json({ error: 'all_providers_failed', tried });
+    return res.status(502).json({ error: 'all_providers_failed' });
   } catch (e) {
+    if (e && e.status === 413) return res.status(413).json({ error: 'payload_too_large' });
     console.error('assistant api error:', e);
     return res.status(502).json({ error: 'upstream_unavailable' });
   }

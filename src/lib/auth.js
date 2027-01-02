@@ -3,10 +3,11 @@
 // verifySecret يقبل الصيغ القديمة ترحيلياً (هاش 16-hex ونص صريح أقدم) وعلى
 // المستدعي ترقية السر فور قبول دخول ناجح. hashPin القديمة تبقى للتحقق
 // الترحيلي من هاشات الأرشيف وسلسلة التدقيق التاريخية فقط.
-import { hashPin, verifySecret } from './crypto.js';
+import { verifySecret } from './crypto.js';
 export { hashPin, hashSecret, verifySecret, needsUpgrade, isV2Secret, isLegacyHash, sha256Hex } from './crypto.js';
 
-export const verifyPin = (pin, hash) => !!hash && hashPin(pin) === hash; // مهجورة — توافق خلفي فقط
+// (أُزيل verifyPin المهجور في 2.63 — كان يقبل هاشات SHA-256 القديمة الضعيفة بلا ملح؛
+// كل التحقق الحي يمر عبر verifySecret الأقوى، وبقايا hashPin تراثية لسلسلة التدقيق فقط)
 
 // ─── صلاحيات الأدوار (RBAC) ───
 // كل موظف له PIN خاص ودور وظيفي؛ عند فتح التطبيق به يرى الأقسام المسموحة لدوره فقط.

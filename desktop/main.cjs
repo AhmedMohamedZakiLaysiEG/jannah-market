@@ -34,13 +34,19 @@ const MIME = {
 };
 
 async function serveAppFile(request) {
-  const url = new URL(request.url);
-  let pathname = decodeURIComponent(url.pathname);
+  let pathname;
+  try {
+    const url = new URL(request.url);
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return new Response('Bad Request', { status: 400 });
+  }
   // مسارات المجلدات (مثل /download/) تُحلّ إلى index.html داخلها — وإلا دارت بوابة الترحيب بحلقة لا نهائية
   if (pathname.endsWith('/')) pathname += 'index.html';
   else if (!path.extname(pathname)) pathname += '/index.html';
   const filePath = path.join(distDir, pathname);
-  if (!filePath.startsWith(distDir)) return new Response('Forbidden', { status: 403 });
+  // حارس مسار صارم بفاصل مجلد: بادئة شقيقة (dist-evil) لا تمر أبداً
+  if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) return new Response('Forbidden', { status: 403 });
   try {
     const data = await fs.promises.readFile(filePath);
     return new Response(data, {
@@ -97,15 +103,20 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      devTools: !app.isPackaged, // لا DevTools في نسخة المستخدم النهائية — سطح هجوم مغلق
     },
   });
-  // الروابط الخارجية (واتساب/خرائط/…) تُفتح في متصفح النظام لا داخل التطبيق
+  // الروابط الخارجية (واتساب/خرائط/…) تُفتح في متصفح النظام لا داخل التطبيق — http(s) فقط، أي مخطط آخر يُرفض
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) { shell.openExternal(url); return { action: 'deny' }; }
-    return { action: 'allow' };
+    if (/^https?:\/\//i.test(url)) { try { shell.openExternal(url); } catch { } }
+    return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('app://')) { e.preventDefault(); shell.openExternal(url); }
+    if (url.startsWith('app://')) return;
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) { try { shell.openExternal(url); } catch { } }
   });
   win.loadURL('app://jannah-market/');
   return win;
@@ -116,9 +127,9 @@ if (!gotLock) app.quit();
 
 app.whenReady().then(() => {
   protocol.handle('app', serveAppFile);
-  // الكاميرا (باركود) والإشعارات مسموحة داخل التطبيق فقط
+  // الكاميرا (باركود) والميكروفون والإشعارات مسموحة داخل التطبيق فقط — لا التقاط شاشة أبداً
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    callback(['media', 'camera', 'microphone', 'notifications', 'display-capture'].includes(permission));
+    callback(['media', 'camera', 'microphone', 'notifications'].includes(permission));
   });
   createWindow();
   setupAutoUpdate();

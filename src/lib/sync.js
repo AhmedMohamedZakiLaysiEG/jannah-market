@@ -89,6 +89,8 @@ export const nodeUrl = (storeId) => `${RTDB_URL}/stores/${encodeURIComponent(sto
 const parseNode = (json) => {
   if (!json || typeof json !== 'object') return null;
   let db = json.db;
+  // عقدة مشفرة في RTDB (JMENC1): القراءة المباشرة لا تفكها — فشل صريح بدل «فارغ» وهمي يدفع للطمس
+  if (typeof db === 'string' && db.startsWith('JMENC1:')) throw new Error('بيانات السحابة مشفرة — يلزم الاتصال بالخادم لفكها');
   if (typeof db === 'string') {
     try { db = JSON.parse(db); } catch { return null; }
   }
@@ -180,11 +182,19 @@ export async function pushRemote(storeId, dbObj, deviceId, baseRev) {
       headers: { ...apiHeaders(storeId), 'Content-Type': 'application/json' },
       body: JSON.stringify({ db: ser, rev: (Number(baseRev) || 0) + 1, updatedAt: Date.now(), by: deviceId || '' }),
     });
+    if (res.status === 409) {
+      // تعارض مراجعات: جهاز آخر رفع بين سحبنا ورفعنا — لا رفع مباشر يطمس عمله؛
+      // الدورة التالية تعيد السحب والدمج الثلاثي بأمان
+      const e = new Error('REV_CONFLICT');
+      e.code = 'REV_CONFLICT';
+      throw e;
+    }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const node = parseNode(await res.json().catch(() => null));
     if (!node) throw new Error('invalid node');
     return node;
-  } catch {
+  } catch (e) {
+    if (e && e.code === 'REV_CONFLICT') throw e;
     return pushRemoteDirect(storeId, dbObj, deviceId, baseRev);
   }
 }

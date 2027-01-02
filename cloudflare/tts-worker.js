@@ -69,17 +69,39 @@ async function geminiOnce(md, key, text, ratePct) {
   }
 }
 
+const ALLOWED_ORIGINS = new Set([
+  'https://ganaamarket.web.app',
+  'https://ahmed-planner-705c5.web.app',
+  'https://jannah-market-api-cyan.vercel.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'app://jannah-market',
+]);
+const MAX_BODY_CHARS = 200000;
+
 export default {
   async fetch(req, env) {
+    const origin = String(req.headers.get('Origin') || '');
+    const originOk = !origin || origin === 'null' || ALLOWED_ORIGINS.has(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
     const CORS = {
-      'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
     };
+    if (origin && (ALLOWED_ORIGINS.has(origin) || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+      CORS['Access-Control-Allow-Origin'] = origin;
+      CORS['Vary'] = 'Origin';
+    }
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    if (!originOk) return new Response(JSON.stringify({ error: 'origin_not_allowed' }), { status: 403, headers: { ...CORS, 'Content-Type': 'application/json' } });
     if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'POST only' }), { status: 405, headers: CORS });
     let body = {};
-    try { body = await req.json(); } catch { }
+    try {
+      const raw = await req.text();
+      if (raw.length > MAX_BODY_CHARS) return new Response(JSON.stringify({ error: 'payload_too_large' }), { status: 413, headers: { ...CORS, 'Content-Type': 'application/json' } });
+      body = raw ? JSON.parse(raw) : {};
+    } catch { }
     const text = String(body.text || '').replace(/\s+/g, ' ').trim();
     if (!text || text.length > 1600) {
       return new Response(JSON.stringify({ error: 'text required (max 1600 chars)' }), { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } });
