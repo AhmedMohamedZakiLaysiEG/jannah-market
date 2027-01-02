@@ -62,6 +62,7 @@ export default function Employees({ db, mutate, notify, printDoc }) {
 
   const save = () => {
     if (!form.name.trim()) return notify('اكتب اسم الموظف', 'err');
+    if (form.pin && form.pin.length < 6) return notify('رقم الموظف السري الجديد يجب أن يكون ٦ أحرف/أرقام على الأقل (سياسة أمان 2.63)', 'err');
     const existingEmp = form.id ? db.employees.find((x) => x.id === form.id) : null;
     const existingPin = existingEmp?.pin || '';
     // ترحيل فوري حيث أمكن: النص التراثي معروف فيُهشَّر بقوة الآن؛ الهاش القديم

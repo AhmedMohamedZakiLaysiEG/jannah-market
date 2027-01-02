@@ -1,14 +1,16 @@
 {
   "rules": {
     "stores": {
+      ".read": false,
+      ".write": false,
       "$storeId": {
-        ".read": true,
-        ".write": true,
+        ".read": "$storeId.matches(/^jm-[0-9a-f]{32}$/)",
+        ".write": "$storeId.matches(/^jm-[0-9a-f]{32}$/) && newData.exists() && newData.child('rev').val() == (data.exists() ? data.child('rev').val() + 1 : 1) && newData.child('db').isString()",
         "db": {
-          ".validate": "newData.isString() && newData.val().length < 27000000"
+          ".validate": "newData.isString() && newData.val().length < 40000000"
         },
         "rev": {
-          ".validate": "newData.isNumber() && newData.val() >= 0"
+          ".validate": "newData.isNumber() && newData.val() >= 1"
         },
         "updatedAt": {
           ".validate": "newData.isNumber() && newData.val() > 0"

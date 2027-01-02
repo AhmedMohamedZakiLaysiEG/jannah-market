@@ -76,7 +76,14 @@ export const download = (filename, content, type = 'text/plain;charset=utf-8') =
 };
 
 export const exportCSV = (filename, headers, rows) => {
-  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // تحييد حقن الصيغ (CSV/Excel Formula Injection): خلايا تبدأ بـ = + - @ (بعد فراغات/تاب) تُنفَّذ كأوامر عند فتح الملف في Excel —
+  // نبدأها بعلامة اقتباس مفردة فتظهر كنص آمن. الأرقام الصافية الصرفة لا تُمَس حتى لا تنكسر القيم الرقمية.
+  const esc = (v) => {
+    let s = String(v ?? '');
+    if (!/^-?\d+(\.\d+)?$/.test(s) && /^[\t\r ]*[=+\-@]/.test(s)) s = `'${s}`;
+    else if (/^[\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const csv = '﻿' + [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
   download(filename, csv, 'text/csv;charset=utf-8');
 };
