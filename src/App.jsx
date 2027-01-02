@@ -1,4 +1,6 @@
 import { Component, Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { EASE, SPRING } from './lib/motion.js';
 import { seedDB, normalizeDB, EXISTING_KEY, mergeDBs3 } from './lib/data.js';
 import { getSyncState, saveSyncState, genStoreId, genDeviceId, normalizeStoreCode, isValidStoreCode, codeFromHash, fingerprint, fetchRemote, pushRemote, fetchRemoteMeta, createPairingCode, dbHasRealData } from './lib/sync.js';
 import { productAlerts, money, num } from './lib/utils.js';
@@ -191,7 +193,7 @@ function LockScreen({ storeName, tryUnlock, onLockoutEngaged, onUnlockedAfterFai
   const pressKey = (d) => { if (lockedOut) return; setErr(false); setPin((p) => (p.length < 12 ? p + d : p)); };
   return (
     <div className="lock-shell">
-      <div className={`card lock-card${err ? ' shake-x' : ''}`} key={attempts} style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
+      <div className={`card lock-card glass-liquid${err ? ' shake-x' : ''}`} key={attempts} style={{ width: 'min(380px, 100%)', textAlign: 'center' }}>
         <img className="lock-logo" src="./logo.png" alt="" />
         <div className="lock-ic" aria-hidden="true">🔒</div>
         <h2 style={{ margin: '6px 0 2px' }}>{storeName || 'جنة ماركت'}</h2>
@@ -1289,7 +1291,12 @@ export default function App() {
 
         <ErrorBoundary key={view}>
           <Suspense fallback={<div className="view-loading" role="status">⏳ جارٍ تحميل القسم بسرعة…</div>}>
-          <div className={`view-anim dir${viewDir}`} key={view}>
+          <AnimatePresence mode="wait" initial={false}>
+          <motion.div className={`view-anim dir${viewDir}`} key={view}
+            initial={{ opacity: 0, x: viewDir >= 0 ? 18 : -18, y: 8 }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
+            exit={{ opacity: 0, x: viewDir >= 0 ? -12 : 12, transition: { duration: 0.16, ease: EASE.inOut } }}
+            transition={{ duration: 0.26, ease: EASE.outQuint }}>
           {view === 'dashboard' && <Dashboard {...common} />}
           {view === 'pos' && <POS {...common} jumpProductId={posJump?.id || ''} jumpNonce={posJump?.nonce || 0} />}
           {view === 'products' && <Products {...common} />}
@@ -1301,7 +1308,8 @@ export default function App() {
           {view === 'treasury' && <Finance {...common} />}
           {view === 'reports' && <Reports {...common} />}
           {view === 'settings' && <Settings {...common} replaceDB={replaceDB} sync={{ info: syncInfo, status: syncStatus, pendingCode, onCreate: createSync, onPair: pairSync, onResume: resumeSync, onDisable: disableSync, onSyncNow: () => syncNow() }} />}
-          </div>
+          </motion.div>
+          </AnimatePresence>
           </Suspense>
         </ErrorBoundary>
       </main>
@@ -1374,12 +1382,14 @@ export default function App() {
       )}
 
       <div className="toast-wrap" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind === 'err' ? 'err' : ''}`} role="status">
-            <span className="toast-ic" aria-hidden="true">{t.kind === 'err' ? '⚠️' : '✓'}</span>
-            <span>{t.msg}</span>
-          </div>
-        ))}
+        <AnimatePresence>
+          {toasts.map((t) => (
+            <motion.div key={t.id} layout initial={{ opacity: 0, y: 16, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.96 }} transition={SPRING.toast} className={`toast ${t.kind === 'err' ? 'err' : ''}`} role="status">
+              <span className="toast-ic" aria-hidden="true">{t.kind === 'err' ? '⚠️' : '✓'}</span>
+              <span>{t.msg}</span>
+            </motion.div>
+          ))}
+        </AnimatePresence>
       </div>
       {paletteOpen && (
         <div className="palette-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setPaletteOpen(false); }}>

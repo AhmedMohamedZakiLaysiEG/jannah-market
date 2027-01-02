@@ -1,15 +1,56 @@
-import { useMemo } from 'react';
+import { useMemo, useState, cloneElement } from 'react';
 import { money, num, todayStr, addDays, fmtDate, dayStrOf, productAlerts, daysUntil } from '../lib/utils.js';
 import { Stat, Empty, ProgressRing, AnimatedBar } from '../components/ui.jsx';
 import LiveClock from '../components/LiveClock.jsx';
 import { analyzeStore } from '../lib/analyses.js';
 import { dataHealth } from '../lib/health.js';
 import { buildAlerts } from '../lib/alerts.js';
+import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core';
+import { SortableContext, useSortable, arrayMove, rectSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 const LEVEL_ICON = { urgent: '🔴', important: '🟠', opportunity: '💡', ok: '✅' };
 
+// ترتيب بطاقات اللوحة (2.64): وضع تحرير بالسحب عبر dnd-kit — يُحفظ على الجهاز فقط
+const TILE_IDS = ['salesToday', 'profitToday', 'monthSales', 'productsCount', 'stockValue', 'treasury', 'debtCustomers', 'paySuppliers', 'health', 'lowStock', 'expired'];
+const DASH_ORDER_KEY = 'jm-dash-order-v1';
+function loadDashOrder() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DASH_ORDER_KEY) || '[]');
+    const valid = TILE_IDS.filter((id) => Array.isArray(raw) && raw.includes(id));
+    return [...valid, ...TILE_IDS.filter((id) => !valid.includes(id))];
+  } catch { return [...TILE_IDS]; }
+}
+function saveDashOrder(ids) { try { localStorage.setItem(DASH_ORDER_KEY, JSON.stringify(ids)); } catch { /* noop */ } }
+
+function SortableTile({ id, arranging, children }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: !arranging });
+  return (
+    <div ref={setNodeRef} className="dash-sort-wrap" style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.55 : 1, zIndex: isDragging ? 6 : undefined }}>
+      {arranging && (
+        <button type="button" className="drag-handle" {...attributes} {...listeners} aria-label="اسحب لإعادة ترتيب البطاقة">⠿</button>
+      )}
+      {arranging ? cloneElement(children, { onClick: undefined }) : children}
+    </div>
+  );
+}
+
 export default function Dashboard({ db, go, askJanna }) {
   const today = todayStr();
+  const [arranging, setArranging] = useState(false);
+  const [order, setOrder] = useState(() => loadDashOrder());
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const onDragEnd = ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    setOrder((prev) => {
+      const next = arrayMove(prev, prev.indexOf(active.id), prev.indexOf(over.id));
+      saveDashOrder(next);
+      return next;
+    });
+  };
   const monthPrefix = today.slice(0, 7);
   const health = useMemo(() => { try { return dataHealth(db); } catch { return null; } }, [db]);
 
@@ -63,6 +104,20 @@ export default function Dashboard({ db, go, askJanna }) {
 
   const pendingApprovals = (db.purchases || []).filter((p) => p.status === 'بانتظار الاعتماد').length;
 
+  const tileById = {
+    salesToday: <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" spark={data.sparkSales} />,
+    profitToday: <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" spark={data.sparkProfit} />,
+    monthSales: <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />,
+    productsCount: <Stat onClick={() => go('products')} label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />,
+    stockValue: <Stat onClick={() => go('inventory')} label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />,
+    treasury: <Stat onClick={() => go('treasury')} label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />,
+    debtCustomers: <Stat onClick={() => go('people')} label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />,
+    paySuppliers: <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />,
+    health: <Stat onClick={() => go('settings')} label="صحة البيانات" value={health ? `${num(health.score, 0)}٪` : '—'} hint={health ? (health.issues.length ? `${num(health.issues.length, 0)} ملاحظة للمراجعة` : 'متسقة بالكامل ✓') : 'جارٍ الفحص'} icon="🩺" cls={health && health.score < 70 ? 'red' : 'gold'} />,
+    lowStock: <Stat onClick={() => go('products')} label="أصناف تحتاج طلب" value={num(db.products.filter((p) => p.active !== false && productAlerts(p).length).length, 0)} hint="عند حد إعادة الطلب أو تحته" icon="📦" cls="red" />,
+    expired: <Stat onClick={() => go('inventory')} label="منتهي الصلاحية" value={num(db.products.filter((p) => p.active !== false && p.expiry && daysUntil(p.expiry) < 0 && Number(p.stock) > 0).length, 0)} hint="أصناف مخزنة تجاوزت صلاحيتها" icon="⏰" cls="red" />,
+  };
+
   return (
     <div>
       <LiveClock />
@@ -90,19 +145,19 @@ export default function Dashboard({ db, go, askJanna }) {
           </div>
         </div>
       )}
-      <div className="grid g4 dash-stats stagger" style={{ marginBottom: 16 }}>
-        <Stat onClick={() => go('sales')} label="مبيعات اليوم (صافي)" value={money(data.todayNet)} hint={`${data.todayCount} فاتورة اليوم`} icon="💵" spark={data.sparkSales} />
-        <Stat onClick={() => go('reports')} label="ربح اليوم التقديري" value={money(data.todayProfit)} hint="بعد خصم تكلفة البضاعة" icon="📈" cls="gold" spark={data.sparkProfit} />
-        <Stat onClick={() => go('reports')} label="مبيعات هذا الشهر" value={money(data.monthNet)} hint={`ربح الشهر: ${money(data.monthProfit)}`} icon="🗓️" cls="blue" />
-        <Stat onClick={() => go('products')} label="عدد الأصناف" value={num(db.products.filter((p) => p.active !== false).length, 0)} hint={`${num(db.products.reduce((a, p) => a + p.stock, 0), 0)} وحدة في المخزون`} icon="📦" />
-        <Stat onClick={() => go('inventory')} label="قيمة المخزون (بالتكلفة)" value={money(data.stockValueCost)} hint={`بسعر البيع: ${money(data.stockValueSale)}`} icon="🏭" cls="blue" />
-        <Stat onClick={() => go('treasury')} label="خزنة اليوم (نقدي)" value={money(data.cashSales - data.expensesToday)} hint={`مصروفات اليوم: ${money(data.expensesToday)}`} icon="🧾" cls="gold" />
-        <Stat onClick={() => go('people')} label="آجل على العملاء" value={money(data.debtCustomers)} hint={`${db.customers.filter((c) => c.balance > 0).length} عميل مديون`} icon="👥" cls="red" />
-        <Stat onClick={() => go('people')} label="مستحق للموردين" value={money(data.paySuppliers)} hint={`${db.suppliers.length} مورد`} icon="🚚" />
-        <Stat onClick={() => go('settings')} label="صحة البيانات" value={health ? `${num(health.score, 0)}٪` : '—'} hint={health ? (health.issues.length ? `${num(health.issues.length, 0)} ملاحظة للمراجعة` : 'متسقة بالكامل ✓') : 'جارٍ الفحص'} icon="🩺" cls={health && health.score < 70 ? 'red' : 'gold'} />
-        <Stat onClick={() => go('products')} label="أصناف تحتاج طلب" value={num(db.products.filter((p) => p.active !== false && productAlerts(p).length).length, 0)} hint="عند حد إعادة الطلب أو تحته" icon="📦" cls="red" />
-        <Stat onClick={() => go('inventory')} label="منتهي الصلاحية" value={num(db.products.filter((p) => p.active !== false && p.expiry && daysUntil(p.expiry) < 0 && Number(p.stock) > 0).length, 0)} hint="أصناف مخزنة تجاوزت صلاحيتها" icon="⏰" cls="red" />
+      <div className="arrange-bar">
+        <button type="button" className={`btn sm ${arranging ? 'gold' : 'ghost'}`} onClick={() => setArranging((a) => !a)}>{arranging ? '✓ تم الترتيب' : '⇅ رتّب البطاقات'}</button>
+        {arranging && <span className="hint-note">اسحب مقبض ⠿ في أي بطاقة لإعادة ترتيبها — يُحفظ الترتيب على هذا الجهاز</span>}
       </div>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={order} strategy={rectSortingStrategy}>
+          <div className="grid g4 dash-stats stagger" style={{ marginBottom: 16 }}>
+            {order.map((id) => (
+              <SortableTile key={id} id={id} arranging={arranging}>{tileById[id]}</SortableTile>
+            ))}
+          </div>
+        </SortableContext>
+      </DndContext>
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="spread">

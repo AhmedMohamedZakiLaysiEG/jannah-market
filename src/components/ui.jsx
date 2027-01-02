@@ -1,5 +1,8 @@
 import { verifySecret, needsUpgrade } from '../lib/auth.js';
-import { useEffect, useId, useRef, useState, isValidElement, cloneElement } from 'react';
+import { useEffect, useLayoutEffect, useId, useRef, useState, isValidElement, cloneElement } from 'react';
+import { motion } from 'motion/react';
+import NumberFlow from '@number-flow/react';
+import { nfTiming, SPRING, EASE } from '../lib/motion.js';
 import jsQR from 'jsqr';
 import JsBarcode from 'jsbarcode';
 import { gtinCheckDigitValid } from '../lib/gs1.js';
@@ -15,6 +18,17 @@ export function Modal({ title, sub, onClose, children, wide }) {
   const modalIdRef = useRef(0);
   const boxRef = useRef(null);
   if (modalIdRef.current === 0) modalIdRef.current = ++modalSeq;
+  const [leaving, setLeaving] = useState(false);
+  const closingRef = useRef(false);
+  const requestClose = () => {
+    if (!onClose || closingRef.current) return;
+    closingRef.current = true;
+    setLeaving(true);
+    setTimeout(() => onClose?.(), 185);
+  };
+  const closeRef = useRef(requestClose);
+  closeRef.current = requestClose;
+  const [isMobileSheet] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(max-width: 860px)').matches);
   useEffect(() => {
     const id = modalIdRef.current;
     modalStack.push(id);
@@ -25,7 +39,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
     const prefer = f.find((el) => ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) || f[0];
     if (prefer) prefer.focus(); else box?.focus?.();
     const onKey = (e) => {
-      if (e.key === 'Escape' && onClose && modalStack[modalStack.length - 1] === id) { onClose(); return; }
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === id) { closeRef.current?.(); return; }
       if (e.key === 'Tab' && box) {
         const list = focusables();
         if (!list.length) return;
@@ -42,19 +56,23 @@ export function Modal({ title, sub, onClose, children, wide }) {
       try { prevFocus?.focus?.(); } catch { /* noop */ }
     };
   }, [onClose]);
+  const sheet = isMobileSheet;
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose && onClose(); }}>
-      <div ref={boxRef} tabIndex={-1} className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true">
+    <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={{ duration: leaving ? 0.18 : 0.2, ease: EASE.inOut }} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
+      <motion.div ref={boxRef} tabIndex={-1} className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true"
+        initial={{ opacity: 0, y: sheet ? 44 : 16, scale: sheet ? 1 : 0.97 }}
+        animate={leaving ? { opacity: 0, y: sheet ? 26 : 8, scale: sheet ? 1 : 0.98 } : { opacity: 1, y: 0, scale: 1 }}
+        transition={leaving ? { duration: 0.18, ease: EASE.inOut } : SPRING.panel}>
         <div className="spread">
           <div>
             <h3>{title}</h3>
             {sub && <div className="msub">{sub}</div>}
           </div>
-          <button type="button" className="btn ghost sm" onClick={onClose} aria-label="إغلاق">✕ إغلاق</button>
+          <button type="button" className="btn ghost sm" onClick={requestClose} aria-label="إغلاق">✕ إغلاق</button>
         </div>
         <div className="stagger modal-body">{children}</div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -124,35 +142,34 @@ export function ConfirmButton({ label = 'حذف', className = 'btn danger sm', t
   );
 }
 
+// رقم متحرك (NumberFlow 2.64): أرقام_localized بنفس تنسيق المال الحالي، يحترم تقليل الحركة ذاتياً
+export function AnimatedNumber({ value, prefix = '', suffix = '', decimals, format, fast = false, className }) {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return <span className={className}>{String(value ?? '')}</span>;
+  const minF = decimals ?? (Number.isInteger(v) ? 0 : 2);
+  const fmt = format || { minimumFractionDigits: minF, maximumFractionDigits: decimals ?? 2 };
+  return <NumberFlow className={className} value={v} locales="en-US" format={fmt} prefix={prefix} suffix={suffix} {...nfTiming(fast)} />;
+}
+
+// تحليل نص منسق مسبقاً (مثل money(...)) إلى (بادئة، قيمة، لاحقة) — تُبقي واجهات الاستدعاء كما هي
+function splitFormatted(str) {
+  const s = String(str ?? '');
+  const m = /-?[\d,]*\.?\d+/.exec(s);
+  if (!m) return null;
+  return {
+    pre: s.slice(0, m.index),
+    val: parseFloat(m[0].replace(/,/g, '')),
+    suf: s.slice(m.index + m[0].length),
+    dec: m[0].includes('.') ? Math.min(2, (m[0].split('.')[1] || '').length) : 0,
+  };
+}
+
 export function Stat({ label, value, hint, icon, cls = '', onClick, spark }) {
   const statId = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const str = String(value ?? '');
-  const m = /-?[\d,]*\.?\d+/.exec(str);
-  const target = m ? parseFloat(m[0].replace(/,/g, '')) : NaN;
-  const decimals = m && m[0].includes('.') ? Math.min(2, (m[0].split('.')[1] || '').length) : 0;
-  const [disp, setDisp] = useState(0);
-  const fromRef = useRef(0);
-  useEffect(() => {
-    if (!Number.isFinite(target)) return;
-    const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) { setDisp(target); fromRef.current = target; return; }
-    const from = fromRef.current;
-    const start = performance.now();
-    const dur = 650;
-    let raf = 0;
-    const step = (t) => {
-      const k = Math.max(0, Math.min(1, (t - start) / dur)); // ختم الإطار قد يسبق البدء بجزء من الثانية — لا أرقام سالبة
-      const e = 1 - Math.pow(1 - k, 3);
-      setDisp(from + (target - from) * e);
-      if (k < 1) raf = requestAnimationFrame(step);
-      else fromRef.current = target;
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target]);
-  const shown = Number.isFinite(target) && m
-    ? str.replace(m[0], (Math.round(disp * Math.pow(10, decimals)) / Math.pow(10, decimals)).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }))
-    : str;
+  const parts = splitFormatted(value);
+  const shown = parts
+    ? <AnimatedNumber value={parts.val} prefix={parts.pre} suffix={parts.suf} decimals={parts.dec} />
+    : String(value ?? '');
   const clickable = typeof onClick === 'function';
   const sparkSvg = (() => {
     if (!Array.isArray(spark) || spark.length < 2) return null;
@@ -303,6 +320,7 @@ export function AnimatedBar({ value = 0, max = 100, height = 10, color = 'var(--
 // بطاقة إحصاء ديناميكية معزّزة: تدعم spark وحلقة تقدم وأيقونات نبضية
 export function StatTile({ label, value, hint, icon, cls = '', onClick, spark, ring }) {
   const clickable = typeof onClick === 'function';
+  const valParts = splitFormatted(value);
   return (
     <div
       className={`stat tile-stat ${cls}${clickable ? ' clickable' : ''}`}
@@ -318,7 +336,7 @@ export function StatTile({ label, value, hint, icon, cls = '', onClick, spark, r
           <ProgressRing value={ring.value} max={ring.max || 100} size={ring.size || 64} color={ring.color} label={ring.label} sub={ring.sub} icon={ring.icon} />
         </div>
       ) : (
-        <div className="val">{value}</div>
+        <div className="val">{valParts ? <AnimatedNumber value={valParts.val} prefix={valParts.pre} suffix={valParts.suf} decimals={valParts.dec} /> : value}</div>
       )}
       {hint && <div className="hint">{hint}</div>}
       {spark && <Sparkline data={spark} />}
@@ -373,14 +391,31 @@ export function Field({ label, children, span, hint }) {
 
 // مفتاح تجزئة (Segmented Control): خيارات قصيرة متجاورة — أساس تفضيلات الواجهة والإعدادات السريعة
 export function Segmented({ options = [], value, onChange, ariaLabel }) {
+  const wrapRef = useRef(null);
+  const btnRefs = useRef(new Map());
+  const [thumb, setThumb] = useState(null);
+  const measure = () => {
+    const wrap = wrapRef.current; if (!wrap) return;
+    const btn = [...btnRefs.current.values()].find((b) => b && b.getAttribute('aria-pressed') === 'true');
+    if (!btn) { setThumb(null); return; }
+    setThumb({ x: btn.offsetLeft, w: btn.offsetWidth });
+  };
+  useLayoutEffect(measure, [value, options]);
+  useEffect(() => {
+    const wrap = wrapRef.current; if (!wrap || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="seg-ctl" role="group" aria-label={ariaLabel || 'خيارات'}>
+    <div ref={wrapRef} className="seg-ctl" role="group" aria-label={ariaLabel || 'خيارات'}>
+      {thumb && <span className="seg-thumb" aria-hidden="true" style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} />}
       {options.map((o) => {
         const v = (o && typeof o === 'object') ? o.value : o;
         const lbl = (o && typeof o === 'object') ? o.label : o;
         const sel = value === v;
         return (
-          <button key={String(v)} type="button" className={`seg-btn${sel ? ' sel' : ''}`} aria-pressed={sel} onClick={() => onChange?.(v)}>{lbl}</button>
+          <button key={String(v)} type="button" ref={(el) => { if (el) btnRefs.current.set(String(v), el); else btnRefs.current.delete(String(v)); }} className={`seg-btn${sel ? ' sel' : ''}`} aria-pressed={sel} onClick={() => onChange?.(v)}>{lbl}</button>
         );
       })}
     </div>
